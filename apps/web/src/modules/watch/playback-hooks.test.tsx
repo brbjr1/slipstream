@@ -207,6 +207,33 @@ describe("playlist token", () => {
   });
 });
 
+describe("leaving before the session is there", () => {
+  it("ends the session once the server answers", async () => {
+    const ended: unknown[] = [];
+    let respond: ((session: PlaybackSession) => void) | undefined;
+    const client: SlipstreamClient = Object.assign(Object.create(null), {
+      playback: {
+        createSession: () =>
+          Effect.promise(() => new Promise<PlaybackSession>((resolve) => (respond = resolve))),
+        endSession: (request: { params: unknown }) =>
+          Effect.sync(() => {
+            ended.push(request.params);
+          }),
+      },
+    });
+    const view = await mount(<Session />, {
+      call: (f) => Effect.runPromise(f(client)),
+      events: () => () => {},
+      dispose: async () => {},
+    });
+    await view.render(null);
+    respond?.(answer(0));
+    await vi.waitFor(() => expect(ended).toEqual([{ playbackSessionId: "session-1" }]));
+    await view.unmount();
+    expect(ended).toHaveLength(1);
+  });
+});
+
 /** A session for a recording asking for `language`, showing its playlist. */
 function LanguageSession({ language }: { language: string | null }) {
   const { session } = usePlaybackSession(
