@@ -82,6 +82,8 @@ export function usePlaybackSession(
     queryKey,
     enabled: source !== undefined,
     queryFn: async () => {
+      // This very query: another player on the same source may have replaced it in the cache.
+      const opening = queryClient.getQueryCache().find({ queryKey });
       const language = audio.opening();
       const result = await api.call((client) =>
         client.playback
@@ -114,7 +116,7 @@ export function usePlaybackSession(
       );
       // Left while the channel was still starting: nobody else would end it, and it would hold
       // the source's stream until the server finds it idle.
-      const wanted = queryClient.getQueryCache().find({ queryKey })?.isActive() ?? false;
+      const wanted = opening?.isActive() ?? false;
       if (!wanted && isSession(result)) end(result.id);
       return result;
     },
