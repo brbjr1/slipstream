@@ -48,6 +48,7 @@ export {
   seriesCardLine,
   seriesConditionKindLabel,
   seriesKeepKindLabel,
+  seriesEpisodesText,
   seriesSkipMark,
   seriesTemplateText,
 } from "./series-text.ts";
