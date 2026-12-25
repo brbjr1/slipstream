@@ -266,6 +266,8 @@ function SourceDialog({ sources }: { sources: readonly SourceView[] }) {
             }
             toast({ title: m.toast_saved_named({ name }) });
             void overlay.close();
+            // Another address or guide counts at once; a problem with it shows on the card.
+            if (source?.enabled === true) refresh.mutate(source.id);
           }}
         />
       </div>

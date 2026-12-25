@@ -135,7 +135,14 @@ const SourceFormBody = ({ source }: { readonly source: SourceView | undefined })
           )
         : runAction(sourceActions.updateSource(source.id, sourceEdit(source, draft)))
             .then(() => refreshAfter("sources"))
-            .then(() => done(m.toast_saved_named({ name })));
+            .then(() => {
+              done(m.toast_saved_named({ name }));
+              // Another address or guide counts at once; a problem with it shows on the card.
+              if (!source.enabled) return;
+              void runAction(sourceActions.refreshSource(source.id))
+                .catch(() => undefined)
+                .then(() => refreshAfter("sources"));
+            });
     write.catch((error: unknown) => {
       setSaveError(sourceProblem(error));
       setBusy(undefined);
