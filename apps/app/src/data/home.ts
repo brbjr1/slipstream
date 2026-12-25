@@ -9,6 +9,7 @@ import {
   type Programme,
   type Recording,
   type RecordingId,
+  visibleChannels,
 } from "@slipstream/domain";
 
 /** Why the hero shows this recording: it is running, it is next, or it is the latest. */
@@ -47,6 +48,15 @@ export interface OnNowItem {
   readonly channel: Channel;
   readonly programme: Programme;
   /** How far through the programme is, 0 to 1. */
+  readonly progress: number;
+}
+
+/** A channel in the player's strip: what airs now and next, where the guide knows it. */
+export interface ChannelStripItem {
+  readonly channel: Channel;
+  readonly now: Programme | undefined;
+  readonly next: Programme | undefined;
+  /** How far through the programme on now is, 0 to 1. */
   readonly progress: number;
 }
 
@@ -165,4 +175,33 @@ export const homeModel = (
     continueWatching: continueItems(states, recordings, names),
     onNow: onNowItems(channels, nowNext, now),
   };
+};
+
+/**
+ * The player's channel strip: every visible channel in guide order, also those without guide
+ * data. When the programme on now has ended since the server answered, the next one is on.
+ */
+export const channelStripItems = (
+  channels: readonly Channel[],
+  nowNext: readonly NowNext[],
+  now: number,
+): readonly ChannelStripItem[] => {
+  const slots = new Map(nowNext.map((entry) => [entry.channelId, entry]));
+  return visibleChannels(channels).map((channel) => {
+    const slot = slots.get(channel.id);
+    const airing = [slot?.now, slot?.next].find(
+      (programme) =>
+        programme !== undefined && epochMs(programme.start) <= now && epochMs(programme.end) > now,
+    );
+    const next = slot?.next;
+    return {
+      channel,
+      now: airing,
+      next: next !== undefined && epochMs(next.start) > now ? next : undefined,
+      progress:
+        airing === undefined
+          ? 0
+          : (now - epochMs(airing.start)) / (epochMs(airing.end) - epochMs(airing.start)),
+    };
+  });
 };

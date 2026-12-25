@@ -71,12 +71,14 @@ import {
 } from "./controls.ts";
 import {
   parsePlayerParams,
+  playerParams,
   positionForInstant,
   type PlayerParams,
   rungOfTrack,
   type SessionFailure,
 } from "./playback.ts";
 import { RecordSheet } from "../record/RecordSheet.tsx";
+import { ChannelStrip } from "./ChannelStrip.tsx";
 import { OptionsSheet } from "./OptionsSheet.tsx";
 import { RecordNowSheet } from "./RecordNowSheet.tsx";
 import {
@@ -183,11 +185,13 @@ const PlayerBody = ({ onRetry }: { readonly onRetry: () => void }) => {
   // Record's sheets: the full record options, or Extend and Stop while it records.
   const [recordSheet, setRecordSheet] = useState<"options" | "recording" | undefined>(undefined);
   const [recordBusy, setRecordBusy] = useState(false);
-  // While a sheet is open it has the remote.
+  // TV: the strip of channels over live TV (Down with the controls hidden).
+  const [channelsOpen, setChannelsOpen] = useState(false);
+  // While a sheet or the strip is open it has the remote.
   const optionsOpenRef = useRef(optionsOpen);
   useEffect(() => {
-    optionsOpenRef.current = optionsOpen || recordSheet !== undefined;
-  }, [optionsOpen, recordSheet]);
+    optionsOpenRef.current = optionsOpen || recordSheet !== undefined || channelsOpen;
+  }, [optionsOpen, recordSheet, channelsOpen]);
   const { runAction } = useSession();
   const queries = useApiQueries();
   const queryClient = useQueryClient();
@@ -286,6 +290,7 @@ const PlayerBody = ({ onRetry }: { readonly onRetry: () => void }) => {
   const recordingNow = recordingState === "recording";
   // A finished recording has no live edge: the read-out says what is left instead.
   const finished = target?._tag === "Recording" && !recordingNow;
+  const channelStrip = isTV && (target?._tag === "Live" || recordingNow);
   const recordingStateRef = useRef(recordingState);
   useEffect(() => {
     recordingStateRef.current = recordingState;
@@ -408,6 +413,9 @@ const PlayerBody = ({ onRetry }: { readonly onRetry: () => void }) => {
         case "CloseStats":
           savePrefs({ stats: false });
           return;
+        case "OpenChannels":
+          setChannelsOpen(true);
+          return;
         case "Exit":
           router.back();
           return;
@@ -431,12 +439,12 @@ const PlayerBody = ({ onRetry }: { readonly onRetry: () => void }) => {
   useEffect(() => stopRepeating, [stopRepeating]);
   const feed = useCallback(
     (key: PlayerKey, phase: "down" | "up") => {
-      const result = reduceKey(controlsRef.current, key, phase, Date.now());
+      const result = reduceKey(controlsRef.current, key, phase, Date.now(), channelStrip);
       controlsRef.current = result.state;
       setControls(result.state);
       apply(result.command);
     },
-    [apply],
+    [apply, channelStrip],
   );
   const onRemote = useCallback(
     (event: TVRemoteEvent) => {
@@ -835,7 +843,7 @@ const PlayerBody = ({ onRetry }: { readonly onRetry: () => void }) => {
         }}
         onError={() => setFailed(true)}
       />
-      {isTV && !chromeShown ? (
+      {isTV && !chromeShown && !channelsOpen ? (
         // While the controls are hidden (unmounted) something must hold the TV's focus:
         // without it Android hands OK to nobody and the first arrow only finds a focus, so
         // the first press did nothing. The remote handler acts on the keys; this only listens.
@@ -863,7 +871,7 @@ const PlayerBody = ({ onRetry }: { readonly onRetry: () => void }) => {
           onFit={(fit) => savePrefs({ fit })}
         />
       )}
-      {controls.pillUntil !== undefined && controls.mode === "hidden" ? (
+      {controls.pillUntil !== undefined && controls.mode === "hidden" && !channelsOpen ? (
         <View
           style={{
             position: "absolute",
@@ -1014,6 +1022,17 @@ const PlayerBody = ({ onRetry }: { readonly onRetry: () => void }) => {
           </View>
         </Animated.View>
       ) : null}
+      {channelsOpen ? (
+        <ChannelStrip
+          playing={channelOfTarget}
+          onPick={(picked) => {
+            setChannelsOpen(false);
+            // The new target remounts the body, which ends this session and starts the next.
+            if (picked !== undefined) router.setParams(playerParams(picked));
+          }}
+          onClose={() => setChannelsOpen(false)}
+        />
+      ) : null}
       {recordSheet === "recording" && record?.kind === "recording" ? (
         <RecordNowSheet
           title={record.programme?.title ?? record.recording.title}
@@ -1068,11 +1087,13 @@ const PlayerBody = ({ onRetry }: { readonly onRetry: () => void }) => {
 
 /**
  * The player (design doc "TV · Player"). "Try again" remounts the body, which starts a fresh
- * playback session with a newly signed playlist URL.
+ * playback session with a newly signed playlist URL; so does another channel from the strip.
  */
 export const Player = () => {
   const { isTV } = useTheme();
   const [attempt, setAttempt] = useState(0);
+  const { kind, channelId, recordingId } =
+    useLocalSearchParams<Record<keyof PlayerParams, string>>();
   // Phone: the picture turns sideways while the player is open, as Netflix's does, and the
   // screen it came from gets its own orientation back.
   useEffect(() => {
@@ -1085,7 +1106,10 @@ export const Player = () => {
   return (
     <SchemeOverride value="dark">
       {isTV ? null : <StatusBar hidden />}
-      <PlayerBody key={attempt} onRetry={() => setAttempt((value) => value + 1)} />
+      <PlayerBody
+        key={[attempt, kind, channelId, recordingId].join(":")}
+        onRetry={() => setAttempt((value) => value + 1)}
+      />
     </SchemeOverride>
   );
 };

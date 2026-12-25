@@ -57,6 +57,12 @@ describe("controls hidden", () => {
     expect(press(["down"]).state.mode).toBe("controls");
     expect(press(["back"]).commands).toEqual([{ _tag: "Exit" }]);
   });
+
+  it("opens the channel strip on Down while live, only with the controls hidden", () => {
+    const opened = reduceKey(initialControls, "down", "down", 0, true);
+    expect(opened).toEqual({ state: initialControls, command: { _tag: "OpenChannels" } });
+    expect(reduceKey(shownControls(0), "down", "down", 0, true).command).toBeUndefined();
+  });
 });
 
 describe("controls row", () => {

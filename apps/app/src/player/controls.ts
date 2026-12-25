@@ -40,6 +40,7 @@ export type PlayerCommand =
   | { readonly _tag: "SeekBy"; readonly seconds: number }
   | { readonly _tag: "TogglePause" }
   | { readonly _tag: "CloseStats" }
+  | { readonly _tag: "OpenChannels" }
   | { readonly _tag: "Exit" };
 
 /** Skip with hidden controls: 10 s each way. */
@@ -91,7 +92,12 @@ const hide = (state: ControlsState): ControlsState => ({
   hold: idleHold,
 });
 
-const keyDown = (state: ControlsState, key: PlayerKey, now: number): Result => {
+const keyDown = (
+  state: ControlsState,
+  key: PlayerKey,
+  now: number,
+  channelStrip: boolean,
+): Result => {
   if (key === "playPause")
     return {
       state: show(state, state.mode === "hidden" ? "controls" : state.mode, now),
@@ -108,6 +114,7 @@ const keyDown = (state: ControlsState, key: PlayerKey, now: number): Result => {
         };
       }
       if (key === "back") return { state, command: { _tag: "Exit" } };
+      if (key === "down" && channelStrip) return { state, command: { _tag: "OpenChannels" } };
       return { state: show(state, "controls", now), command: undefined };
     }
     case "controls": {
@@ -171,14 +178,16 @@ export const backPress = (state: ControlsState, statsShown: boolean, now: number
 /**
  * Applies one remote key. Scrubbing moves a preview while an arrow is held and seeks once when
  * it comes back up (or on OK), so the player is not asked to seek on every key repeat.
+ * `channelStrip`: live TV, where Down with hidden controls opens the channel strip.
  */
 export const reduceKey = (
   state: ControlsState,
   key: PlayerKey,
   phase: "down" | "up",
   now: number,
+  channelStrip = false,
 ): Result => {
-  if (phase === "down") return keyDown(state, key, now);
+  if (phase === "down") return keyDown(state, key, now, channelStrip);
   const arrow = key === "left" || key === "right" || key === "rewind" || key === "fastForward";
   if (state.mode === "timeline" && arrow && state.scrub !== 0) {
     return {

@@ -3,7 +3,7 @@ import { HOUR, MINUTE, PlaybackState } from "@slipstream/domain";
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { channel, programme, recording } from "../../tests/fixtures.ts";
-import { homeModel, onNowItems, pickHero } from "./home.ts";
+import { channelStripItems, homeModel, onNowItems, pickHero } from "./home.ts";
 
 const T = Date.UTC(2026, 10, 22, 5);
 const names = new Map([["f1", "Sky Sport F1"]]);
@@ -126,5 +126,27 @@ describe("onNowItems", () => {
       onNowItems([f1, ard], [{ channelId: f1.id, now: race }, { channelId: ard.id }], T + 2 * HOUR),
     ).toEqual([]);
     expect(onNowItems([f1], [], T)).toEqual([]);
+  });
+});
+
+describe("channelStripItems", () => {
+  const ard = channel("ard", "Das Erste", 1);
+  const zdf = channel("zdf", "ZDF", 2);
+  const hidden = channel("old", "Old", 3, true);
+  const news = programme("news", "ard", T - 15 * MINUTE, T + 15 * MINUTE, "News");
+  const film = programme("film", "ard", T + 15 * MINUTE, T + 45 * MINUTE, "Film");
+  const nowNext = [{ channelId: ard.id, now: news, next: film }];
+
+  it("lists every visible channel in order, also without guide data", () => {
+    expect(channelStripItems([hidden, zdf, ard], nowNext, T)).toEqual([
+      { channel: ard, now: news, next: film, progress: 0.5 },
+      { channel: zdf, now: undefined, next: undefined, progress: 0 },
+    ]);
+  });
+
+  it("moves on to the next programme once the one on now has ended", () => {
+    expect(channelStripItems([ard], nowNext, T + 30 * MINUTE)).toEqual([
+      { channel: ard, now: film, next: undefined, progress: 0.5 },
+    ]);
   });
 });
