@@ -255,7 +255,8 @@ function SourceDialog({ sources }: { sources: readonly SourceView[] }) {
     >
       <div className="p-5.5">
         <SourceForm
-          key={arg ?? "new"}
+          // Starts over once the source is there, when the page opened with this dialog.
+          key={source?.id ?? "new"}
           source={source}
           formId="source-form"
           firstField={firstField}
