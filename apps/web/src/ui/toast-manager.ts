@@ -25,10 +25,9 @@ export interface ToastOptions {
 
 /** Shows a toast. Returns its id, for `dismissToast`. */
 export const toast = (options: ToastOptions): string => {
-  const id = crypto.randomUUID();
   const { undo } = options;
-  return toastManager.add({
-    id,
+  // The manager makes the id: `crypto.randomUUID` is missing on plain http, as on a home network.
+  const id = toastManager.add({
     title: options.title,
     ...(options.description === undefined ? {} : { description: options.description }),
     type: options.type ?? "success",
@@ -46,6 +45,7 @@ export const toast = (options: ToastOptions): string => {
         }
       : {}),
   });
+  return id;
 };
 
 /** Closes a toast early. */
