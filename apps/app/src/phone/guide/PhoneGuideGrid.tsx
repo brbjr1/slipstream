@@ -74,6 +74,8 @@ interface Props {
   readonly pending: readonly GuideDay[];
   /** The time now: the grid opens on it, with context before it. */
   readonly now: number;
+  /** The row the grid opens on; the first one without it. */
+  readonly startRow?: number;
   readonly onVisibleDay: (day: GuideDay) => void;
   readonly onOpen: (programme: GuideEntry, channel: Channel) => void;
   /** A finger came down on a programme: its details can start loading before the sheet opens. */
@@ -432,6 +434,7 @@ export const PhoneGuideGrid = ({
   days,
   pending,
   now,
+  startRow = 0,
   onVisibleDay,
   onOpen,
   onTouch,
@@ -449,6 +452,7 @@ export const PhoneGuideGrid = ({
   const startX = leftFor(now);
   // Fixed at the first render: a new offset object would make Android jump back to it.
   const [initialOffset] = useState(() => ({ x: startX, y: 0 }));
+  const [initialTop] = useState(() => ({ x: 0, y: startRow * rowHeight }));
   // Where the cells are scrolled, on the UI thread: the ruler and the long titles follow it there.
   const scrollX = useSharedValue(startX);
   const scroller = useAnimatedRef<Animated.ScrollView>();
@@ -456,7 +460,7 @@ export const PhoneGuideGrid = ({
   // The scroll the drawn part follows; it changes only when the drawn part would (`gridView`).
   const [scroll, setScroll] = useState<GridScroll>(() => ({
     left: startX,
-    top: 0,
+    top: initialTop.y,
     width: viewWidth,
     height: screenHeight,
   }));
@@ -617,6 +621,7 @@ export const PhoneGuideGrid = ({
       </View>
       <ScrollView
         style={{ flex: 1 }}
+        contentOffset={initialTop}
         scrollEventThrottle={64}
         onScroll={(event) => follow({ top: event.nativeEvent.contentOffset.y })}
       >

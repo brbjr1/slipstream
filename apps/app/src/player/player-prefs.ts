@@ -11,8 +11,11 @@ import { persistedStore, useStore } from "../data/store.ts";
 
 /*
  * The player's choices on this device, not the account (SPEC §7.1): Fit or Fill, the quality, the
- * audio language and the playback stats.
+ * audio language, the playback stats and the mini guide's look.
  */
+
+/** The mini guide's looks: a row of channel tiles, or the guide's grid. */
+export type MiniGuideView = "tiles" | "grid";
 
 /** What the player remembers on this device. */
 export interface PlayerPrefs {
@@ -22,6 +25,8 @@ export interface PlayerPrefs {
   readonly audioLanguage: AudioLanguagePreference;
   /** The playback stats overlay (Options › Playback stats). */
   readonly stats: boolean;
+  /** How the mini guide over live TV shows the channels. */
+  readonly miniGuide: MiniGuideView;
 }
 
 /**
@@ -33,6 +38,7 @@ export const defaultPrefs: PlayerPrefs = {
   quality: "auto",
   audioLanguage: defaultAudioLanguagePreference,
   stats: false,
+  miniGuide: "tiles",
 };
 
 /** Reads stored choices, keeping the default for anything missing or malformed. */
@@ -54,6 +60,7 @@ export const parsePrefs = (raw: string | null): PlayerPrefs => {
     quality: qualityChoices.find((choice) => choice === quality) ?? defaultPrefs.quality,
     audioLanguage: parseAudioLanguagePreference(audioLanguage),
     stats: stats === true,
+    miniGuide: "miniGuide" in record && record.miniGuide === "grid" ? "grid" : "tiles",
   };
 };
 

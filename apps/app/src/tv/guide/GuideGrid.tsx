@@ -397,7 +397,8 @@ export const GuideGrid = ({
                 >
                   <Text
                     style={{
-                      width: 2.2 * em,
+                      // Room for a broadcast number such as 102.1.
+                      width: 3 * em,
                       fontFamily: fonts.fMono,
                       fontSize: 0.95 * em,
                       color: colors.fg3,

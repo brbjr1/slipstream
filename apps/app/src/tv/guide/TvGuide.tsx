@@ -6,14 +6,10 @@ import {
   focusedCell,
   hasData,
   idleHold,
-  initialCursor,
   isAtNow,
-  relocate,
   step,
   typeDigit,
   type DigitEntry,
-  type Guide,
-  type GuideCursor,
 } from "./core/index.ts";
 import {
   ChannelId,
@@ -52,6 +48,7 @@ import { WatchChoiceSheet } from "../../player/WatchChoiceSheet.tsx";
 import { GuideBones, GuideGrid } from "./GuideGrid.tsx";
 import { guideLayout } from "./layout.ts";
 import { HELD_REPEAT_MS, readPress, type RemoteEventLike, remoteToAction } from "./remote.ts";
+import { useCursor } from "./use-cursor.ts";
 
 /**
  * The one remote shortcut shown top right, the one nothing else reveals: hold OK to record.
@@ -63,28 +60,6 @@ const KEYS: readonly (readonly [string, () => string, () => string])[] = [
 
 /** How long the cursor rests on a programme before its description is asked for, ms. */
 const DETAILS_AFTER_MS = 150;
-
-/**
- * Keeps the cursor on the same channel and time when the guide data changes (a refresh from a
- * live event), and starts it at "now" once the first data arrives. Both happen while rendering
- * (React's "adjust state while rendering"), so the first frame with data already has a cursor.
- */
-const useCursor = (guide: Guide<AppProgramme>, config: typeof defaultGuideConfig, now: number) => {
-  const [cursor, setCursor] = useState<GuideCursor | undefined>(undefined);
-  // The guide and config the cursor was last placed for.
-  const [placedFor, setPlacedFor] = useState<
-    { readonly guide: Guide<AppProgramme>; readonly config: typeof defaultGuideConfig } | undefined
-  >(undefined);
-  if (hasData(guide) && (placedFor?.guide !== guide || placedFor.config !== config)) {
-    setPlacedFor({ guide, config });
-    setCursor(
-      cursor === undefined || placedFor === undefined
-        ? initialCursor(guide, config, now)
-        : relocate(placedFor.guide, guide, config, cursor),
-    );
-  }
-  return [cursor, setCursor] as const;
-};
 
 /**
  * TV guide (design doc "TV · Guide"). The grid is one focusable view: native focus stays on it

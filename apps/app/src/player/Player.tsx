@@ -79,7 +79,7 @@ import {
   type SessionFailure,
 } from "./playback.ts";
 import { RecordSheet } from "../record/RecordSheet.tsx";
-import { ChannelStrip } from "./ChannelStrip.tsx";
+import { MiniGuide } from "./MiniGuide.tsx";
 import { OptionsSheet } from "./OptionsSheet.tsx";
 import { RecordNowSheet } from "./RecordNowSheet.tsx";
 import {
@@ -186,9 +186,10 @@ const PlayerBody = ({ onRetry }: { readonly onRetry: () => void }) => {
   // Record's sheets: the full record options, or Extend and Stop while it records.
   const [recordSheet, setRecordSheet] = useState<"options" | "recording" | undefined>(undefined);
   const [recordBusy, setRecordBusy] = useState(false);
-  // TV: the strip of channels over live TV (Down with the controls hidden).
+  // The mini guide over live TV (TV: Down with the controls hidden; phone: its button, a swipe up).
   const [channelsOpen, setChannelsOpen] = useState(false);
-  // While a sheet or the strip is open it has the remote.
+  const closeChannels = useCallback(() => setChannelsOpen(false), []);
+  // While a sheet or the mini guide is open it has the remote.
   const optionsOpenRef = useRef(optionsOpen);
   useEffect(() => {
     optionsOpenRef.current = optionsOpen || recordSheet !== undefined || channelsOpen;
@@ -291,7 +292,7 @@ const PlayerBody = ({ onRetry }: { readonly onRetry: () => void }) => {
   const recordingNow = recordingState === "recording";
   // A finished recording has no live edge: the read-out says what is left instead.
   const finished = target?._tag === "Recording" && !recordingNow;
-  const channelStrip = isTV && (target?._tag === "Live" || recordingNow);
+  const channelStrip = target?._tag === "Live" || recordingNow;
   const recordingStateRef = useRef(recordingState);
   useEffect(() => {
     recordingStateRef.current = recordingState;
@@ -424,6 +425,7 @@ const PlayerBody = ({ onRetry }: { readonly onRetry: () => void }) => {
           savePrefs({ stats: false });
           return;
         case "OpenChannels":
+          setControls(hideControls);
           setChannelsOpen(true);
           return;
         case "Exit":
@@ -887,6 +889,7 @@ const PlayerBody = ({ onRetry }: { readonly onRetry: () => void }) => {
             if (fast) setControls(hideControls);
           }}
           onFit={(fit) => savePrefs({ fit })}
+          onSwipeUp={channelStrip ? () => apply({ _tag: "OpenChannels" }) : undefined}
         />
       )}
       {controls.pillUntil !== undefined && controls.mode === "hidden" && !channelsOpen ? (
@@ -1034,21 +1037,24 @@ const PlayerBody = ({ onRetry }: { readonly onRetry: () => void }) => {
                 const position = tracks.indexOf(currentTrack);
                 setTrackIndex(tracks[(position + 1) % tracks.length]?.index);
               }}
+              onMiniGuide={
+                channelStrip && !isTV ? () => apply({ _tag: "OpenChannels" }) : undefined
+              }
               onOptions={() => setOptionsOpen(true)}
               onFocus={() => onFocusPart("controls")}
             />
           </View>
         </Animated.View>
       ) : null}
-      {channelsOpen ? (
-        <ChannelStrip
+      {channelsOpen && !inPip ? (
+        <MiniGuide
           playing={channelOfTarget}
           onPick={(picked) => {
             setChannelsOpen(false);
             // The new target remounts the body, which ends this session and starts the next.
             if (picked !== undefined) router.setParams(playerParams(picked));
           }}
-          onClose={() => setChannelsOpen(false)}
+          onClose={closeChannels}
         />
       ) : null}
       {recordSheet === "recording" && record?.kind === "recording" ? (
@@ -1105,7 +1111,7 @@ const PlayerBody = ({ onRetry }: { readonly onRetry: () => void }) => {
 
 /**
  * The player (design doc "TV · Player"). "Try again" remounts the body, which starts a fresh
- * playback session with a newly signed playlist URL; so does another channel from the strip.
+ * playback session with a newly signed playlist URL; so does another channel from the mini guide.
  */
 export const Player = () => {
   const { isTV } = useTheme();

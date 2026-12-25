@@ -188,6 +188,8 @@ export interface RecordSheetProps {
   readonly recordings: readonly RecordingEntry[];
   readonly conflicts: readonly ScheduleConflict[];
   readonly onClose: () => void;
+  /** Plays a recording from the sheet; without it the player opens (the player passes its own). */
+  readonly onPlay?: (target: PlayTarget) => void;
 }
 
 /**
@@ -213,6 +215,7 @@ export const RecordSheet = ({
   recordings,
   conflicts,
   onClose,
+  onPlay,
 }: RecordSheetProps) => {
   const { colors, em, fonts, isTV } = useTheme();
   const { runAction } = useSession();
@@ -375,7 +378,8 @@ export const RecordSheet = ({
   const closeChoice = useCallback(() => setChoice(undefined), []);
   const open = (target: PlayTarget) => {
     onClose();
-    router.push({ pathname: "/player", params: playerParams(target) });
+    if (onPlay === undefined) router.push({ pathname: "/player", params: playerParams(target) });
+    else onPlay(target);
   };
   /** Plays a recording, asking Resume or From start first when this profile started it. */
   const play = (id: NonNullable<typeof recordingId>, from: "live" | "resume") => {

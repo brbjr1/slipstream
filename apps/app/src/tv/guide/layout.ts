@@ -24,15 +24,16 @@ export interface GuideLayout {
 
 /**
  * Lays the guide out for a screen of `width` x `height` dp where one design unit is `em` dp,
- * showing `visibleSpan` ms of time across the track (`.guide-top`, `.g-row`, `.g-ruler`).
+ * showing `visibleSpan` ms of time across the track (`.guide-top`, `.g-row`, `.g-ruler`). The
+ * mini guide over the player passes its own, lower `headerHeight`.
  */
 export const guideLayout = (
   width: number,
   height: number,
   em: number,
   visibleSpan: number,
+  headerHeight: number = 15.5 * em,
 ): GuideLayout => {
-  const headerHeight = 15.5 * em;
   const inset = 4 * em;
   const channelWidth = 15 * em;
   const rulerHeight = 2.4 * em;

@@ -16,6 +16,7 @@ import {
   useCompetingGestures,
   useExclusiveGestures,
   useLongPressGesture,
+  usePanGesture,
   usePinchGesture,
   useTapGesture,
 } from "react-native-gesture-handler";
@@ -26,12 +27,15 @@ import { addSkip, SKIP_SECONDS, type SkipRun, tapSide } from "./controls.ts";
 /** How long the Fit or Fill word stays after a pinch. */
 const FIT_HINT_MS = 1400;
 
+/** How far a finger goes up before it counts as a swipe, dp. */
+const SWIPE_UP_DP = 32;
+
 /**
  * The phone player's picture under its controls, and what a finger does on it (as phone video
  * players do): a tap shows or hides the controls; a double tap on the left or right skips 10 s
  * that way, and every further tap on that side while its "−20 s" shows adds 10 s more; holding
  * plays at {@link holdSpeed} until the finger lifts; pinching out fills the screen and pinching
- * in fits the whole picture.
+ * in fits the whole picture; swiping up opens the mini guide.
  */
 export const PictureGestures = ({
   fit,
@@ -40,6 +44,7 @@ export const PictureGestures = ({
   onSkip,
   onHold,
   onFit,
+  onSwipeUp,
 }: {
   readonly fit: FitMode;
   /** Whether the hold is playing fast now (the player ends it at live). */
@@ -48,6 +53,8 @@ export const PictureGestures = ({
   readonly onSkip: (seconds: number) => void;
   readonly onHold: (down: boolean) => void;
   readonly onFit: (fit: FitMode) => void;
+  /** Absent where there is no mini guide (a finished recording). */
+  readonly onSwipeUp: (() => void) | undefined;
 }) => {
   const { colors, em, fonts } = useTheme();
   const { width } = useWindowDimensions();
@@ -104,8 +111,18 @@ export const PictureGestures = ({
       setFitHint(next);
     },
   });
+  const swipeUp = usePanGesture({
+    runOnJS: true,
+    enabled: onSwipeUp !== undefined,
+    maxPointers: 1,
+    // Up and only up: a finger going sideways or down is no swipe up.
+    activeOffsetY: -SWIPE_UP_DP,
+    failOffsetX: [-SWIPE_UP_DP, SWIPE_UP_DP],
+    failOffsetY: SWIPE_UP_DP,
+    onActivate: () => onSwipeUp?.(),
+  });
   const taps = useExclusiveGestures(doubleTap, tap);
-  const gesture = useCompetingGestures(pinch, hold, taps);
+  const gesture = useCompetingGestures(pinch, hold, swipeUp, taps);
 
   const hint = (text: string) => (
     <Text

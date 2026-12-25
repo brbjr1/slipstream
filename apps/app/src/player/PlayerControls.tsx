@@ -142,6 +142,7 @@ export const ControlsRow = ({
   onTogglePause,
   onLive,
   onNextTrack,
+  onMiniGuide,
   onOptions,
   onFocus,
 }: {
@@ -160,6 +161,8 @@ export const ControlsRow = ({
   readonly onTogglePause: () => void;
   readonly onLive: () => void;
   readonly onNextTrack: () => void;
+  /** Phone: opens the mini guide (the TV has Down for it). */
+  readonly onMiniGuide: (() => void) | undefined;
   readonly onOptions: () => void;
   /** Focus moved to one of the row's buttons (TV). */
   readonly onFocus: () => void;
@@ -254,6 +257,16 @@ export const ControlsRow = ({
           iconOnly
           size={size}
           onPress={onNextTrack}
+          onFocus={onFocus}
+        />
+      )}
+      {onMiniGuide === undefined ? null : (
+        <FocusButton
+          label={m.player_mini_guide()}
+          icon="guide"
+          iconOnly
+          size={size}
+          onPress={onMiniGuide}
           onFocus={onFocus}
         />
       )}

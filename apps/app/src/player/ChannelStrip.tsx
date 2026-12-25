@@ -1,14 +1,13 @@
 import { type ChannelId, channelNumberLabel, epochMs } from "@slipstream/domain";
 import { formatters, m } from "@slipstream/i18n";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
-import { BackHandler, FlatList, Pressable, Text, TVFocusGuideView, View } from "react-native";
+import { useMemo, useState } from "react";
+import { FlatList, Pressable, Text, TVFocusGuideView, View } from "react-native";
 import { channelStripItems, type ChannelStripItem } from "../data/home.ts";
 import { useApiQueries } from "../data/hooks.ts";
 import { useTheme } from "../theme/theme.ts";
 import { ChannelArt } from "../ui/ChannelArt.tsx";
 import { useNow } from "../ui/use-now.ts";
-import { channelPlayTarget, type PlayTarget } from "./playback.ts";
 
 /** A card's width and the gap after it, em. */
 const CARD_EM = 20;
@@ -26,8 +25,10 @@ const ChannelCard = ({
   readonly onFocus: () => void;
   readonly onPress: () => void;
 }) => {
-  const { colors, em, fonts, radii } = useTheme();
-  const [focused, setFocused] = useState(false);
+  const { colors, em, fonts, isTV, radii } = useTheme();
+  // Only a TV shows focus, as on every button.
+  const [hasFocus, setFocused] = useState(false);
+  const focused = isTV && hasFocus;
   const { channel, now, next, progress } = item;
   const name = [channelNumberLabel(channel), channel.name].filter((part) => part !== "").join(" ");
   const title = now?.title ?? m.guide_no_data();
@@ -87,24 +88,20 @@ const ChannelCard = ({
 };
 
 /**
- * The TV's channel strip over live TV: left and right look at the other channels while the
- * picture plays on, OK switches (`onPick`; nothing for the channel already playing) and Back
- * closes. It only reads the guide, so looking around takes no stream.
+ * The mini guide's tiles: one card per channel in a row, starting at the one playing. OK or a
+ * tap picks its channel. It only reads the guide, so looking around takes no stream.
  */
 export const ChannelStrip = ({
   playing,
   onPick,
-  onClose,
 }: {
   readonly playing: ChannelId | undefined;
-  readonly onPick: (target: PlayTarget | undefined) => void;
-  readonly onClose: () => void;
+  readonly onPick: (channelId: ChannelId) => void;
 }) => {
-  const { colors, em } = useTheme();
+  const { em, isTV } = useTheme();
   const queries = useApiQueries();
   const channels = useQuery(queries.channels());
   const nowNext = useQuery(queries.nowNext());
-  const recordings = useQuery(queries.recordings());
   const now = useNow(30_000);
   const items = useMemo(
     () => channelStripItems(channels.data ?? [], nowNext.data ?? [], now),
@@ -113,38 +110,16 @@ export const ChannelStrip = ({
   // Only the opening card asks for focus: the list drops cards far away, and the playing
   // channel's would take focus again each time it came back.
   const [entered, setEntered] = useState(false);
-  useEffect(() => {
-    const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
-      onClose();
-      return true;
-    });
-    return () => subscription.remove();
-  }, [onClose]);
   if (items.length === 0) return null;
   const first = Math.max(
     0,
     items.findIndex((item) => item.channel.id === playing),
   );
   const stride = (CARD_EM + GAP_EM) * em;
-  const pad = 4 * em;
+  const pad = (isTV ? 4 : 1) * em;
   return (
-    <TVFocusGuideView
-      autoFocus
-      trapFocusUp
-      trapFocusDown
-      trapFocusLeft
-      trapFocusRight
-      accessibilityLabel={m.guide_on_now()}
-      style={{
-        position: "absolute",
-        left: 0,
-        right: 0,
-        bottom: 0,
-        paddingTop: 1.2 * em,
-        paddingBottom: 2.4 * em,
-        backgroundColor: colors.scrim,
-      }}
-    >
+    // Up leaves for the mini guide's switch; coming back, focus lands where it left.
+    <TVFocusGuideView autoFocus trapFocusDown trapFocusLeft trapFocusRight>
       <FlatList
         horizontal
         data={items}
@@ -155,18 +130,12 @@ export const ChannelStrip = ({
               item={item}
               preferredFocus={!entered && index === first}
               onFocus={() => setEntered(true)}
-              onPress={() =>
-                onPick(
-                  item.channel.id === playing
-                    ? undefined
-                    : // Live, or the recording running on the channel from its live edge.
-                      channelPlayTarget(item.channel.id, recordings.data ?? [], Date.now()),
-                )
-              }
+              onPress={() => onPick(item.channel.id)}
             />
           </View>
         )}
-        getItemLayout={(_, index) => ({ length: stride, offset: pad + stride * index, index })}
+        // Without the padding, so the strip opens with the playing card clear of the screen's edge.
+        getItemLayout={(_, index) => ({ length: stride, offset: stride * index, index })}
         initialScrollIndex={first}
         initialNumToRender={8}
         // Detached cards cannot take focus; the window already keeps the strip light.
