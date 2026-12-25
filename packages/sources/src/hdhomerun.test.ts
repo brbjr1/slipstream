@@ -9,13 +9,14 @@ import { M3uXmltvSource } from "./adapter.ts";
 
 const channel = (id: string, ...names: ReadonlyArray<string>) =>
   `<channel id="${id}">${names.map((name) => `<display-name>${name}</display-name>`).join("")}<icon src="http://logo.test/${id}.png"/></channel>`;
-const guide = `<tv>${channel("US1", "KHOU", "11.1 KHOU", "11.1")}${channel("US9", "Elsewhere", "99.1")}
+const guide = `<tv>${channel("US1", "KHOU", "111.1 KHOU", "111.1")}${channel("US1", "KHOU", "11.1 KHOU", "11.1")}${channel("US9", "Elsewhere", "99.1")}
 <programme channel="US1" start="20261224190000 +0000" stop="20261224200000 +0000"><title>News</title><new/></programme>
 <programme channel="US9" start="20261224190000 +0000" stop="20261224200000 +0000"><title>Other</title></programme></tv>`;
 
 const lineup = JSON.stringify([
   { GuideNumber: "11.1", GuideName: "KHOU-HD", URL: "http://box/v11.1", Favorite: 1 },
   { GuideNumber: "27.2", GuideName: "Lease5", URL: "http://box/v27.2" },
+  { GuideNumber: "111.1", GuideName: "KHOU", URL: "http://box/v111.1" },
   { GuideNumber: "30.1", GuideName: "Locked", URL: "http://box/v30.1", DRM: 1 },
 ]);
 
@@ -76,9 +77,12 @@ describe("an HDHomeRun", () => {
         },
         // Not in the guide today, and still the same channel; the protected one is left out.
         { name: "27.2 Lease5", tvgId: "hdhomerun:27.2" },
+        { name: "111.1 KHOU", tvgLogo: "http://logo.test/US1.png" },
       ]);
-      expect(own.channels.map(({ id }) => id)).toEqual(["hdhomerun:11.1"]);
+      // The guide lists the station once for both of its numbers.
+      expect(own.channels.map(({ id }) => id)).toEqual(["hdhomerun:111.1", "hdhomerun:11.1"]);
       expect(own.programmes).toMatchObject([
+        { channel: "hdhomerun:111.1", title: "News", isNew: true },
         { channel: "hdhomerun:11.1", title: "News", isNew: true },
       ]);
       expect(own.url).not.toContain("key");

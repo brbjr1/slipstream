@@ -29,20 +29,21 @@ type Lineup = typeof Lineup.Type;
  */
 const guideId = (number: string): string => `hdhomerun:${number}`;
 
-/** The device's number for each guide channel; the guide lists it among the display names. */
+/**
+ * The device's numbers for each guide channel, which the guide lists among the display names. A
+ * station sent out twice (2.1 and its ATSC 3.0 twin 102.1) is one guide channel with both.
+ */
 const numbersByChannel = (
   lineup: Lineup,
   channels: ReadonlyArray<XmltvChannel>,
-): Map<string, string> => {
+): Map<string, ReadonlyArray<string>> => {
   const free = new Set(lineup.map((entry) => entry.GuideNumber));
-  const numbers = new Map<string, string>();
-  for (const channel of channels) {
-    const number = channel.displayNames.find((name) => free.has(name));
-    if (number === undefined) continue;
-    free.delete(number);
-    numbers.set(channel.id, number);
-  }
-  return numbers;
+  return new Map(
+    channels.map((channel) => [
+      channel.id,
+      channel.displayNames.filter((name) => free.delete(name)),
+    ]),
+  );
 };
 
 /** The channels Slipstream can play, named like the device's own playlist ("11.1 KHOU-HD"). */
@@ -51,7 +52,9 @@ export const devicePlaylist = (
   channels: ReadonlyArray<XmltvChannel>,
 ): M3uPlaylist => {
   const numbers = numbersByChannel(lineup, channels);
-  const logos = new Map(channels.map((channel) => [numbers.get(channel.id), channel.icon]));
+  const logos = new Map(
+    channels.flatMap(({ id, icon }) => (numbers.get(id) ?? []).map((number) => [number, icon])),
+  );
   return {
     guideUrls: [],
     attributes: {},
@@ -82,13 +85,14 @@ export const deviceGuide = (
 ) => {
   const numbers = numbersByChannel(lineup, guide.channels);
   return {
-    channels: guide.channels.flatMap((channel) => {
-      const number = numbers.get(channel.id);
-      return number === undefined ? [] : [{ ...channel, id: guideId(number) }];
-    }),
-    programmes: guide.programmes.flatMap((programme) => {
-      const number = numbers.get(programme.channel);
-      return number === undefined ? [] : [{ ...programme, channel: guideId(number) }];
-    }),
+    channels: guide.channels.flatMap((channel) =>
+      (numbers.get(channel.id) ?? []).map((number) => ({ ...channel, id: guideId(number) })),
+    ),
+    programmes: guide.programmes.flatMap((programme) =>
+      (numbers.get(programme.channel) ?? []).map((number) => ({
+        ...programme,
+        channel: guideId(number),
+      })),
+    ),
   };
 };
