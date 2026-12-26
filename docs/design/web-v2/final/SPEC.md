@@ -688,7 +688,7 @@ with the series recording's extra time").
 
 ### 8.1 Home
 1. **Hero** (`.cine`, fixed height). Selection, first match wins:
-   1. *Onboarding*: no source, or no enabled series recording and no recordings → "Almost
+   1. *Onboarding* (admin only): no source, or no enabled series recording and no recordings → "Almost
       ready", checklist (Add a source ✓ / Create your first series recording), CTA Record a
       series (opens the guide), Templates.
    2. *Recording now*: ≥ 1 running recording visible to this profile. One → that one. Several →

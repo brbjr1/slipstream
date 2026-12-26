@@ -1,6 +1,8 @@
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { m } from "@slipstream/i18n";
+import { useQueries } from "~/api/hooks.ts";
 import { Icon } from "~/ui/icon.tsx";
 import { CloseIcon, ServerIcon, WarningIcon } from "~/ui/icons.ts";
 import { Button } from "~/ui/primitives/button.tsx";
@@ -9,7 +11,7 @@ import type { ProblemCopy } from "./problem-text.ts";
 /**
  * What went wrong with a recording, on its detail (SPEC §8.4). Incomplete: one quiet line, how
  * much is missing and what happens about it. Failed: the red box with every reason and the fixes
- * (record the repeat, test the source).
+ * (record the repeat; for an admin, test the source).
  */
 export function RecordingProblem({
   problem,
@@ -22,6 +24,7 @@ export function RecordingProblem({
   /** "Record the repeat" in the given weight, or nothing when there is no repeat to record. */
   recordRepeat: (variant: "primary" | "secondary") => ReactNode;
 }) {
+  const admin = useQuery(useQueries().me()).data?.role === "admin";
   if (!problem.failed) {
     return (
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2" data-problem="">
@@ -60,16 +63,18 @@ export function RecordingProblem({
           {rerun}
         </p>
       )}
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap gap-2 empty:hidden">
         {recordRepeat("primary")}
-        <Button
-          size="sm"
-          icon={<Icon icon={ServerIcon} size={16} />}
-          nativeButton={false}
-          render={<Link to="/settings/$section" params={{ section: "sources" }} />}
-        >
-          {m.source_test()}
-        </Button>
+        {admin ? (
+          <Button
+            size="sm"
+            icon={<Icon icon={ServerIcon} size={16} />}
+            nativeButton={false}
+            render={<Link to="/settings/$section" params={{ section: "sources" }} />}
+          >
+            {m.source_test()}
+          </Button>
+        ) : null}
       </div>
     </div>
   );

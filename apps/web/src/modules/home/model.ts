@@ -34,6 +34,8 @@ export const newRowLimit = 12;
 export interface HomeData {
   readonly now: number;
   readonly me: UserId;
+  /** Only an admin sets the household up; the server shows nobody else its sources. */
+  readonly admin: boolean;
   /** The library as this profile sees it, with its own positions (`watched`, `positionMillis`). */
   readonly recordings: readonly RecordingEntry[];
   readonly rules: readonly Rule[];
@@ -96,11 +98,12 @@ export const initialTab = (
   );
 };
 
-/** Nothing to show yet: no source, or no enabled rule and nothing ever recorded. */
+/** An admin with nothing to show yet: no source, or no enabled rule and nothing ever recorded. */
 const isOnboarding = (data: HomeData): boolean =>
-  data.sourceCount === 0 ||
-  (!data.rules.some((rule) => rule.enabled) &&
-    !data.recordings.some((entry) => entry.state !== "cancelled"));
+  data.admin &&
+  (data.sourceCount === 0 ||
+    (!data.rules.some((rule) => rule.enabled) &&
+      !data.recordings.some((entry) => entry.state !== "cancelled")));
 
 /** The scheduled recording whose recorded window starts next within the hour, if any. */
 export const startingSoon = (data: Pick<HomeData, "recordings" | "now">) =>

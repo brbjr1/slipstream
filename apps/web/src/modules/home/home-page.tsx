@@ -93,6 +93,7 @@ export function HomeScreen({ me }: { me: Pick<User, "id" | "displayName" | "role
   const data: HomeData = {
     now,
     me: me.id,
+    admin,
     recordings: recordings.data ?? [],
     rules: rules.data ?? [],
     sourceCount: sources.data?.length ?? 0,

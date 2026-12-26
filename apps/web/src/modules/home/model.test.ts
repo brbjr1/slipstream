@@ -37,6 +37,7 @@ const home = (
   return {
     now: NOW,
     me: alex,
+    admin: true,
     recordings: edit(data.recordings),
     rules: data.rules,
     sourceCount: data.sources.length,
@@ -75,6 +76,12 @@ describe("selectHero (SPEC §8.1, first match wins)", () => {
     const data = home(() => [], {});
     const hero = selectHero({ ...data, rules: data.rules.map((r) => ({ ...r, enabled: false })) });
     expect(hero).toEqual({ kind: "onboarding", hasSource: true });
+  });
+
+  it("shows what airs now, never onboarding, to a new profile that is not an admin", () => {
+    const fresh = home(() => [], { admin: false, sourceCount: 0, rules: [] });
+    expect(selectHero(fresh).kind).toBe("live");
+    expect(selectHero({ ...fresh, nowNext: [] })).toEqual({ kind: "idle" });
   });
 
   it("shows what records now, before anything else", () => {

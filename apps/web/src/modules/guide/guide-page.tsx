@@ -1,4 +1,4 @@
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
@@ -13,7 +13,7 @@ import {
   pickChannelFilter,
   programmeMarks,
 } from "@slipstream/domain";
-import { useHouseholdTimeZone } from "~/api/hooks.ts";
+import { useHouseholdTimeZone, useQueries } from "~/api/hooks.ts";
 import { keys } from "~/api/queries.ts";
 import { formatClock } from "~/i18n/formats.ts";
 import { channelFilterLabel, m } from "@slipstream/i18n";
@@ -121,6 +121,7 @@ export function GuidePage({
 
   const client = useQueryClient();
   const timeZone = useHouseholdTimeZone();
+  const admin = useQuery(useQueries().me()).data?.role === "admin";
   // Days are household days. Until the zone is known (a first visit) the page is its skeleton on
   // stand-in days: nothing day-bound is fetched, named or written to the URL.
   const pending = timeZone === undefined;
@@ -292,7 +293,7 @@ export function GuidePage({
         <EmptyState
           title={noGuide ? m.guide_empty() : m.guide_day_empty()}
           action={
-            noGuide ? (
+            noGuide && admin ? (
               <Button
                 nativeButton={false}
                 render={<Link to="/settings/$section" params={{ section: "sources" }} />}
