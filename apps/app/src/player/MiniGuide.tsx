@@ -238,17 +238,20 @@ const PhoneMiniGrid = ({ playing, onChannel, onProgramme }: GridProps) => {
 };
 
 /**
- * The mini guide over live TV: the channels as tiles or as the guide's grid, with a switch this
+ * The mini guide over whatever plays: the channels as tiles or as the guide's grid, with a switch this
  * device remembers, while the picture plays on above. Picking a channel plays it (`onPick`;
  * nothing for the one already playing), picking a later show opens its details, and Back (or a
  * tap on the picture) closes. It only reads the guide, so looking around takes no stream.
  */
 export const MiniGuide = ({
   playing,
+  live,
   onPick,
   onClose,
 }: {
   readonly playing: ChannelId | undefined;
+  /** `playing` is on live, not in a finished recording: picking it changes nothing. */
+  readonly live: boolean;
   readonly onPick: (target: PlayTarget | undefined) => void;
   readonly onClose: () => void;
 }) => {
@@ -279,7 +282,7 @@ export const MiniGuide = ({
 
   const watch = (channelId: ChannelId) =>
     onPick(
-      channelId === playing
+      live && channelId === playing
         ? undefined
         : // Live, or the recording running on the channel from its live edge.
           channelPlayTarget(channelId, recordings.data ?? [], Date.now()),

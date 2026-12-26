@@ -198,7 +198,7 @@ const PlayerBody = ({ onRetry }: { readonly onRetry: () => void }) => {
   // Record's sheets: the full record options, or Extend and Stop while it records.
   const [recordSheet, setRecordSheet] = useState<"options" | "recording" | undefined>(undefined);
   const [recordBusy, setRecordBusy] = useState(false);
-  // The mini guide over live TV (TV: Down with the controls hidden; phone: its button, a swipe up).
+  // The mini guide over the picture (TV: Down with the controls hidden; phone: its button, a swipe up).
   const [channelsOpen, setChannelsOpen] = useState(false);
   const closeChannels = useCallback(() => setChannelsOpen(false), []);
   // While a sheet or the mini guide is open it has the remote.
@@ -304,7 +304,6 @@ const PlayerBody = ({ onRetry }: { readonly onRetry: () => void }) => {
   const recordingNow = recordingState === "recording";
   // A finished recording has no live edge: the read-out says what is left instead.
   const finished = target?._tag === "Recording" && !recordingNow;
-  const channelStrip = target?._tag === "Live" || recordingNow;
   const recordingStateRef = useRef(recordingState);
   useEffect(() => {
     recordingStateRef.current = recordingState;
@@ -502,12 +501,12 @@ const PlayerBody = ({ onRetry }: { readonly onRetry: () => void }) => {
               : undefined;
         if (act !== undefined) return act();
       }
-      const result = reduceKey(controlsRef.current, key, phase, Date.now(), channelStrip);
+      const result = reduceKey(controlsRef.current, key, phase, Date.now());
       controlsRef.current = result.state;
       setControls(result.state);
       apply(result.command);
     },
-    [apply, channelStrip],
+    [apply],
   );
   const onRemote = useCallback(
     (event: TVRemoteEvent) => {
@@ -955,7 +954,7 @@ const PlayerBody = ({ onRetry }: { readonly onRetry: () => void }) => {
             if (fast) setControls(hideControls);
           }}
           onFit={(fit) => savePrefs({ fit })}
-          onSwipeUp={channelStrip ? () => apply({ _tag: "OpenChannels" }) : undefined}
+          onSwipeUp={() => apply({ _tag: "OpenChannels" })}
         />
       )}
       {controls.pillUntil !== undefined && controls.mode === "hidden" && !channelsOpen ? (
@@ -1114,9 +1113,7 @@ const PlayerBody = ({ onRetry }: { readonly onRetry: () => void }) => {
                 const position = tracks.indexOf(currentTrack);
                 setTrackIndex(tracks[(position + 1) % tracks.length]?.index);
               }}
-              onMiniGuide={
-                channelStrip && !isTV ? () => apply({ _tag: "OpenChannels" }) : undefined
-              }
+              onMiniGuide={isTV ? undefined : () => apply({ _tag: "OpenChannels" })}
               onOptions={() => setOptionsOpen(true)}
               onFocus={() => onFocusPart("controls")}
             />
@@ -1126,6 +1123,7 @@ const PlayerBody = ({ onRetry }: { readonly onRetry: () => void }) => {
       {channelsOpen && !inPip ? (
         <MiniGuide
           playing={channelOfTarget}
+          live={target._tag === "Live" || recordingNow}
           onPick={(picked) => {
             setChannelsOpen(false);
             // The new target remounts the body, which ends this session and starts the next.

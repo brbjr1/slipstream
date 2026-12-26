@@ -52,16 +52,16 @@ describe("controls hidden", () => {
     expect(tickControls(state, 200 + PILL_MS).pillUntil).toBeUndefined();
   });
 
-  it("shows the controls on OK or up/down, and Back leaves the player", () => {
+  it("shows the controls on OK or up, and Back leaves the player", () => {
     expect(press(["select"]).state.mode).toBe("controls");
-    expect(press(["down"]).state.mode).toBe("controls");
+    expect(press(["up"]).state.mode).toBe("controls");
     expect(press(["back"]).commands).toEqual([{ _tag: "Exit" }]);
   });
 
-  it("opens the channel strip on Down while live, only with the controls hidden", () => {
-    const opened = reduceKey(initialControls, "down", "down", 0, true);
+  it("opens the mini guide on Down, only with the controls hidden", () => {
+    const opened = reduceKey(initialControls, "down", "down", 0);
     expect(opened).toEqual({ state: initialControls, command: { _tag: "OpenChannels" } });
-    expect(reduceKey(shownControls(0), "down", "down", 0, true).command).toBeUndefined();
+    expect(reduceKey(shownControls(0), "down", "down", 0).command).toBeUndefined();
   });
 });
 
