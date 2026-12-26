@@ -11,6 +11,7 @@ import {
   type AccountKind,
   canSeeChannel,
   canSeeDestination,
+  canSeeOwners,
   type ChannelId,
   type CollectionId,
   type CollectionSubject,
@@ -19,6 +20,7 @@ import {
   placeInCollection,
   type Recording,
   type User,
+  type UserId,
 } from "@slipstream/domain";
 import type { Database, Transaction } from "../db/client.ts";
 import { users } from "../db/schema.ts";
@@ -73,7 +75,13 @@ export const seesCollection = (viewer: Viewer, collectionId: string): boolean =>
 /** Whether the viewer sees everything without looking at a recording: admins and full access. */
 const seesAllRecordings = (viewer: Viewer): boolean =>
   viewer.user.role === "admin" ||
-  (viewer.access.channelIds === undefined && viewer.access.collectionIds === undefined);
+  (viewer.access.channelIds === undefined &&
+    viewer.access.collectionIds === undefined &&
+    viewer.access.ownRecordingsOnly !== true);
+
+/** Whether the viewer's policy shows recordings with these owners (`ownRecordingsOnly`). */
+export const seesOwners = (viewer: Viewer, ownerIds: ReadonlyArray<UserId>): boolean =>
+  canSeeOwners(viewer.access, viewer.user.id, ownerIds);
 
 /**
  * The collection each recording sits in today (pinned, its rule's, or the best matcher), by
@@ -102,8 +110,8 @@ const recordingOf = (item: HasRecording): Recording =>
   "recording" in item ? item.recording : item;
 
 /**
- * The recordings among `list` the viewer sees (SPEC 7.8): those on a channel they see and, for a
- * collection-limited profile, placed today in one of their collections. Admins and profiles
+ * The recordings among `list` the viewer sees (SPEC 7.8): those on a channel they see, their own
+ * when the profile is limited to those, and, for a collection-limited profile, placed today in one of their collections. Admins and profiles
  * without limits see all without a query; a channel-limited profile needs no placement; the
  * placement of the rest is worked out in one batch. Order is kept.
  */
@@ -115,7 +123,10 @@ export const visibleRecordings = <A extends HasRecording>(
 ): Effect.Effect<Array<A>> =>
   Effect.gen(function* () {
     if (seesAllRecordings(viewer)) return [...list];
-    const onSeenChannels = list.filter((item) => seesChannel(viewer, recordingOf(item).channelId));
+    const onSeenChannels = list.filter((item) => {
+      const recording = recordingOf(item);
+      return seesChannel(viewer, recording.channelId) && seesOwners(viewer, recording.ownerIds);
+    });
     if (viewer.access.collectionIds === undefined) return onSeenChannels;
     const placed = yield* placedCollections(db, onSeenChannels.map(recordingOf), timeZone);
     return onSeenChannels.filter((item) => {
@@ -130,6 +141,7 @@ export const visibleRecordings = <A extends HasRecording>(
 /** What deciding whether someone sees a recording reads from it; planned airings fit too. */
 export type SeenSubject = Omit<CollectionSubject, "labels"> & {
   readonly labels?: ReadonlyArray<string> | undefined;
+  readonly ownerIds: ReadonlyArray<UserId>;
 };
 
 /**
@@ -155,6 +167,7 @@ export const loadRecordingSeer = (db: Database | Transaction, timeZone: string) 
       const access = accessOf.get(userId);
       if (access === undefined) return false;
       if (!canSeeChannel(access, recording.channelId)) return false;
+      if (!canSeeOwners(access, userId as UserId, recording.ownerIds)) return false;
       if (access.collectionIds === undefined) return true;
       const placed = placeInCollection(
         all,

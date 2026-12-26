@@ -9,6 +9,8 @@ import { m } from "./runtime.ts";
 export interface AccessWords {
   /** Names the policy is limited to; empty when it sees everything. */
   readonly sees: readonly string[];
+  /** Limited to the recordings it owns. */
+  readonly ownRecordingsOnly: boolean;
   readonly mayRecord: boolean;
   readonly maxStreams: number | undefined;
 }
@@ -64,6 +66,7 @@ export const profileLine = (profile: {
   if (!profile.admin && profile.restricted) {
     parts.push(m.access_sees({ names: profile.access.sees.join(", ") }));
   }
+  if (!profile.admin && profile.access.ownRecordingsOnly) parts.push(m.access_own_only_lower());
   if (!profile.admin && !profile.access.mayRecord) parts.push(m.access_cant_record());
   if (profile.hasPin) parts.push(m.profiles_pin());
   return parts.join(" · ");

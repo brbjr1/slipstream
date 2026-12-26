@@ -29,13 +29,18 @@ export const tokenKey = (token: AccessToken): string => `${token.kind}:${token.i
  */
 export const accessFromTokens = (
   tokens: readonly AccessToken[],
-  rest: { readonly mayRecord: boolean; readonly maxStreams?: number | undefined },
+  rest: {
+    readonly mayRecord: boolean;
+    readonly maxStreams?: number | undefined;
+    readonly ownRecordingsOnly?: boolean | undefined;
+  },
 ): AccessPolicy => {
   const channelIds = tokens.flatMap((token) => (token.kind === "channel" ? [token.id] : []));
   const collectionIds = tokens.flatMap((token) => (token.kind === "collection" ? [token.id] : []));
   return {
     ...(channelIds.length > 0 ? { channelIds } : {}),
     ...(collectionIds.length > 0 ? { collectionIds } : {}),
+    ...(rest.ownRecordingsOnly === true ? { ownRecordingsOnly: true } : {}),
     mayRecord: rest.mayRecord,
     ...(rest.maxStreams === undefined ? {} : { maxStreams: rest.maxStreams }),
   };
@@ -86,10 +91,12 @@ export const tokenName = (token: AccessToken, names: AccessNames): string =>
 
 /**
  * What a policy amounts to, for badges and one-line summaries: the names it is limited to (none
- * when unrestricted), whether recording is allowed, and the stream limit.
+ * when unrestricted), whether it is limited to its own recordings, whether recording is allowed,
+ * and the stream limit.
  */
 export interface AccessSummary {
   readonly sees: readonly string[];
+  readonly ownRecordingsOnly: boolean;
   readonly mayRecord: boolean;
   readonly maxStreams: number | undefined;
 }
@@ -97,6 +104,7 @@ export interface AccessSummary {
 /** Summarises a policy with names. */
 export const summariseAccess = (access: AccessPolicy, names: AccessNames): AccessSummary => ({
   sees: accessTokens(access).map((token) => tokenName(token, names)),
+  ownRecordingsOnly: access.ownRecordingsOnly === true,
   mayRecord: access.mayRecord,
   maxStreams: access.maxStreams,
 });

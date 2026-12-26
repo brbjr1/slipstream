@@ -131,6 +131,7 @@ export const ProfileForm = ({
   const [tone, setTone] = useState<AvatarTone>(profile?.avatarTone ?? "teal");
   const [role, setRole] = useState<Role>(profile?.role ?? "user");
   const [tokens, setTokens] = useState<AccessToken[]>(accessTokens(profile?.access ?? fullAccess));
+  const [ownOnly, setOwnOnly] = useState(profile?.access.ownRecordingsOnly ?? false);
   const [mayRecord, setMayRecord] = useState(profile?.access.mayRecord ?? true);
   const [streams, setStreams] = useState(profile?.access.maxStreams ?? 0);
   const hadPin = profile?.hasPin ?? false;
@@ -164,7 +165,11 @@ export const ProfileForm = ({
       return;
     }
     const access = editsAccess
-      ? accessFromTokens(tokens, { mayRecord, maxStreams: streams === 0 ? undefined : streams })
+      ? accessFromTokens(tokens, {
+          ownRecordingsOnly: ownOnly,
+          mayRecord,
+          maxStreams: streams === 0 ? undefined : streams,
+        })
       : undefined;
     setBusy(true);
     try {
@@ -360,6 +365,8 @@ export const ProfileForm = ({
                 channels={channels}
                 collections={collections}
               />
+              <Hairline />
+              <SwitchRow title={m.access_own_only()} value={ownOnly} onChange={setOwnOnly} />
               <Hairline />
               <SwitchRow title={m.access_may_record()} value={mayRecord} onChange={setMayRecord} />
               <Hairline />

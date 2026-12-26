@@ -96,6 +96,12 @@ const bearer = (token: string) => {
     client.request(method, path, body, { authorization: `Bearer ${token}` });
 };
 
+/** The ids of the recordings `who` sees in the library. */
+const listed = async (who: Browser) =>
+  ((await who.request("GET", "/api/recordings")).json as Array<{ id: string }>).map(
+    (entry) => entry.id,
+  );
+
 let miaId: string;
 
 describe("household profiles", () => {
@@ -457,6 +463,38 @@ describe("recording settings and record options", () => {
     expect((await lisa.request("GET", `/api/programmes/${hiddenId}/record-options`)).status).toBe(
       404,
     );
+  });
+
+  it("shows a profile limited to its own recordings only those, and lets it share one", async () => {
+    const created = await admin.request("POST", "/api/profiles", {
+      displayName: "Own",
+      avatarTone: "blue",
+      access: { ownRecordingsOnly: true, mayRecord: true },
+      login: { username: "own", password: "own recordings only 1" },
+    });
+    expect(created.json).toMatchObject({ access: { ownRecordingsOnly: true, mayRecord: true } });
+    const ownId = (created.json as { id: string }).id;
+    const own = await signIn("own", "own recordings only 1");
+
+    expect(await listed(admin)).toContain(recordingId);
+    expect(await listed(own)).toEqual([]);
+    expect((await own.request("GET", `/api/recordings/${recordingId}`)).status).toBe(404);
+    // It records the airing as if nobody did, and becomes an owner of the one recording.
+    expect(
+      (await own.request("GET", `/api/programmes/${upcoming.id}/record-options`)).json,
+    ).toMatchObject({ status: { _tag: "NotScheduled" } });
+    const shared = await own.request("POST", "/api/recordings", {
+      _tag: "Programme",
+      programmeId: upcoming.id,
+    });
+    expect(shared.json).toMatchObject({ id: recordingId, ownerIds: [adminId, ownId] });
+    expect(await listed(own)).toEqual([recordingId]);
+
+    // Deleting it leaves the other owner's copy alone.
+    expect((await own.request("DELETE", `/api/recordings/${recordingId}`)).status).toBe(204);
+    expect(await listed(own)).toEqual([]);
+    expect(await listed(admin)).toContain(recordingId);
+    expect((await admin.request("DELETE", `/api/profiles/${ownId}`)).status).toBe(204);
   });
 
   it("keeps server playback settings and the probe's result apart", async () => {

@@ -6,15 +6,20 @@ import { Button } from "~/ui/primitives/button.tsx";
 import { Switch } from "~/ui/primitives/switch.tsx";
 
 /**
- * What a restricted profile or a guest may do besides seeing (SPEC §8.7): record, and how many
+ * What a restricted profile or a guest may do besides seeing (SPEC §8.7): see only its own
+ * recordings (profiles; a guest rarely has any), record, and how many
  * streams at once (0 is unlimited, up to the household's `maxStreamsLimit`).
  */
 export function AccessOptions({
+  ownOnly,
+  onOwnOnlyChange,
   mayRecord,
   onMayRecordChange,
   streams,
   onStreamsChange,
 }: {
+  ownOnly?: boolean;
+  onOwnOnlyChange?: (ownOnly: boolean) => void;
   mayRecord: boolean;
   onMayRecordChange: (mayRecord: boolean) => void;
   streams: number;
@@ -23,6 +28,20 @@ export function AccessOptions({
   const id = useId();
   return (
     <>
+      {onOwnOnlyChange === undefined ? null : (
+        <div className="flex items-center gap-3">
+          <div className="min-w-0 flex-1">
+            <div className="text-[14.5px] font-semibold" id={`${id}-own`}>
+              {m.access_own_only()}
+            </div>
+          </div>
+          <Switch
+            checked={ownOnly === true}
+            aria-labelledby={`${id}-own`}
+            onCheckedChange={onOwnOnlyChange}
+          />
+        </div>
+      )}
       <div className="flex items-center gap-3">
         <div className="min-w-0 flex-1">
           <div className="text-[14.5px] font-semibold" id={`${id}-record`}>

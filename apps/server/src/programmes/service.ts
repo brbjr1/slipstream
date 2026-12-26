@@ -17,7 +17,7 @@ import { ServerConfig } from "../config.ts";
 import { Db } from "../db/client.ts";
 import { channels, users } from "../db/schema.ts";
 import { Guide } from "../guide/service.ts";
-import { loadViewer, seesRecording } from "../household/viewer.ts";
+import { loadViewer, seesOwners, seesRecording } from "../household/viewer.ts";
 import { Planning } from "../planning/service.ts";
 import { loadCollections } from "../recordings/store.ts";
 import { Settings } from "../settings/service.ts";
@@ -48,7 +48,10 @@ const makeProgrammes = Effect.gen(function* () {
     // instead"). Hidden recordings (replaced, or deleted while their repeat is looked for) are
     // gone for the sheet.
     const plan = yield* planning.inputs;
-    const existing = plan.recordings.filter((recording) => recording.hiddenAt === undefined);
+    // A profile limited to its own records what others have too: it becomes a co-owner.
+    const existing = plan.recordings.filter(
+      (recording) => recording.hiddenAt === undefined && seesOwners(viewer, recording.ownerIds),
+    );
     // Whether the caller may see where the recording of this airing goes.
     const shown = recordingOfProgramme(programme, existing, now);
     const visible =

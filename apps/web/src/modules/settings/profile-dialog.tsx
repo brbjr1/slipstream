@@ -103,6 +103,7 @@ function ProfileForm({ profile, me, channels, collections, onDone, nameRef }: Pr
   const [tone, setTone] = useState<AvatarTone>(profile?.avatarTone ?? "teal");
   const [role, setRole] = useState<Role>(profile?.role ?? "user");
   const [tokens, setTokens] = useState<AccessToken[]>(accessTokens(profile?.access ?? fullAccess));
+  const [ownOnly, setOwnOnly] = useState(profile?.access.ownRecordingsOnly ?? false);
   const [mayRecord, setMayRecord] = useState(profile?.access.mayRecord ?? true);
   const [streams, setStreams] = useState(profile?.access.maxStreams ?? 0);
   const hadPin = profile?.hasPin ?? false;
@@ -137,7 +138,11 @@ function ProfileForm({ profile, me, channels, collections, onDone, nameRef }: Pr
     setErrors(next);
     if (next.name !== undefined || next.pin !== undefined) return;
     const access = editsAccess
-      ? accessFromTokens(tokens, { mayRecord, maxStreams: streams === 0 ? undefined : streams })
+      ? accessFromTokens(tokens, {
+          ownRecordingsOnly: ownOnly,
+          mayRecord,
+          maxStreams: streams === 0 ? undefined : streams,
+        })
       : undefined;
     try {
       if (profile === undefined) {
@@ -280,6 +285,8 @@ function ProfileForm({ profile, me, channels, collections, onDone, nameRef }: Pr
             collections={collections}
           />
           <AccessOptions
+            ownOnly={ownOnly}
+            onOwnOnlyChange={setOwnOnly}
             mayRecord={mayRecord}
             onMayRecordChange={setMayRecord}
             streams={streams}

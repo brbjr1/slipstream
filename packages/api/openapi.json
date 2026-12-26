@@ -14587,6 +14587,9 @@
               "minLength": 1
             }
           },
+          "ownRecordingsOnly": {
+            "type": "boolean"
+          },
           "mayRecord": {
             "type": "boolean"
           },

@@ -35,6 +35,10 @@ describe("access", () => {
       maxStreams: 1,
     });
     expect(accessFromTokens([], { mayRecord: true })).toEqual({ mayRecord: true });
+    expect(accessFromTokens([], { ownRecordingsOnly: true, mayRecord: true })).toEqual({
+      ownRecordingsOnly: true,
+      mayRecord: true,
+    });
   });
 
   it("does not add a token twice and removes it again", () => {

@@ -45,6 +45,8 @@ export const AccessPolicy = Schema.Struct({
   channelIds: Schema.optionalKey(Schema.Array(ChannelId)),
   /** Collections in the library; absent: the whole library, automatic groups included. */
   collectionIds: Schema.optionalKey(Schema.Array(CollectionId)),
+  /** In the library only recordings this profile owns; absent: everyone's. */
+  ownRecordingsOnly: Schema.optionalKey(Schema.Boolean),
   /** May schedule recordings and create rules. */
   mayRecord: Schema.Boolean,
   /** Streams this profile may watch at the same time; absent: no own limit. */
@@ -62,6 +64,16 @@ export const isRestricted = (access: AccessPolicy): boolean =>
 /** Whether the profile may see a channel in live TV, the guide and the player. */
 export const canSeeChannel = (access: AccessPolicy, channelId: ChannelId): boolean =>
   access.channelIds === undefined || access.channelIds.includes(channelId);
+
+/**
+ * Whether the policy shows `userId` a recording with these owners: everyone's, unless it is
+ * limited to the profile's own.
+ */
+export const canSeeOwners = (
+  access: AccessPolicy,
+  userId: UserId,
+  ownerIds: ReadonlyArray<UserId>,
+): boolean => access.ownRecordingsOnly !== true || ownerIds.includes(userId);
 
 /** Where a recording, a scheduled programme or a rule's results end up. */
 export interface Destination {

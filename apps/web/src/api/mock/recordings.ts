@@ -9,6 +9,7 @@ import {
 } from "@slipstream/api";
 import {
   canSeeDestination,
+  canSeeOwners,
   DAY,
   defaultExtraTime,
   epochMs,
@@ -112,11 +113,13 @@ export const recordingsGroup = (ctx: MockContext) => {
                 at,
               ),
             )
-            .filter((r) =>
-              canSeeDestination(access, {
-                channelId: r.channelId,
-                collectionId: r.group.collectionId,
-              }),
+            .filter(
+              (r) =>
+                canSeeOwners(access, user.id, r.ownerIds) &&
+                canSeeDestination(access, {
+                  channelId: r.channelId,
+                  collectionId: r.group.collectionId,
+                }),
             );
         }),
       )
