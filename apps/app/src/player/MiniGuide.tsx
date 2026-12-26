@@ -362,7 +362,13 @@ export const MiniGuide = ({
           />
         </TVFocusGuideView>
         {miniGuide === "tiles" ? (
-          <ChannelStrip key={filter} playing={playing} onPick={watch} onProgramme={setDetails} />
+          <ChannelStrip
+            key={filter}
+            playing={playing}
+            covered={detailsOpen}
+            onPick={watch}
+            onProgramme={setDetails}
+          />
         ) : isTV ? (
           <TvMiniGrid
             {...grid}

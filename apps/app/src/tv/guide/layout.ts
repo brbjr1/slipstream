@@ -32,7 +32,7 @@ export const guideLayout = (
   height: number,
   em: number,
   visibleSpan: number,
-  headerHeight: number = 15.5 * em,
+  headerHeight: number = 16 * em,
 ): GuideLayout => {
   const inset = 4 * em;
   const channelWidth = 15 * em;

@@ -469,7 +469,8 @@ export const TvGuide = () => {
               ? [channel?.name, m.guide_no_info()].filter((part) => part !== undefined).join(", ")
               : cellLabel(programme)
           }
-          style={StyleSheet.absoluteFill}
+          // Dimmed while the filter has the focus: amber is for one place at a time.
+          style={[StyleSheet.absoluteFill, { opacity: onFilter ? 0.5 : 1 }]}
         >
           <GuideGrid
             guide={guide}

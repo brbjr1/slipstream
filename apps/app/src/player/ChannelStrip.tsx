@@ -96,14 +96,18 @@ const ChannelCard = ({
 
 /**
  * The mini guide's tiles: one card per channel in a row, starting at the one playing. OK or a
- * tap picks its channel; held, it opens the details of what airs there. It only reads the guide, so looking around takes no stream.
+ * tap picks its channel; held, it opens the details of what airs there. It only reads the guide,
+ * so looking around takes no stream.
  */
 export const ChannelStrip = ({
   playing,
+  covered,
   onPick,
   onProgramme,
 }: {
   readonly playing: ChannelId | undefined;
+  /** The details are open over the tiles; closed, the held card has the focus again. */
+  readonly covered: boolean;
   readonly onPick: (channelId: ChannelId) => void;
   /** A card was held: what airs there now, to open its details. */
   readonly onProgramme: (programme: GuideEntry) => void;
@@ -122,6 +126,7 @@ export const ChannelStrip = ({
   // Only the opening card asks for focus: the list drops cards far away, and the playing
   // channel's would take focus again each time it came back.
   const [entered, setEntered] = useState(false);
+  const [held, setHeld] = useState<ChannelId | undefined>(undefined);
   if (items.length === 0) return null;
   const first = Math.max(
     0,
@@ -140,12 +145,22 @@ export const ChannelStrip = ({
           <View style={{ width: stride }}>
             <ChannelCard
               item={item}
-              preferredFocus={!entered && index === first}
-              onFocus={() => setEntered(true)}
+              preferredFocus={
+                !covered &&
+                (held === undefined ? !entered && index === first : item.channel.id === held)
+              }
+              onFocus={() => {
+                setEntered(true);
+                setHeld(undefined);
+              }}
               onPress={() => onPick(item.channel.id)}
               onLongPress={() => {
-                if (item.now === undefined) toggleFavourite(item.channel);
-                else onProgramme(item.now);
+                if (item.now === undefined) {
+                  toggleFavourite(item.channel);
+                  return;
+                }
+                setHeld(item.channel.id);
+                onProgramme(item.now);
               }}
             />
           </View>

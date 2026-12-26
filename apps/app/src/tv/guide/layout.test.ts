@@ -18,7 +18,7 @@ const cell = (
 describe("guideLayout", () => {
   it("uses the mockup's measurements in em", () => {
     expect(layout).toMatchObject({
-      headerHeight: 186,
+      headerHeight: 192,
       inset: 48,
       channelWidth: 180,
       rowHeight: expect.closeTo(51.6) as number,
@@ -27,7 +27,7 @@ describe("guideLayout", () => {
   });
 
   it("fits whole rows below the header and ruler", () => {
-    // 540 - 186 - 28.8 leaves 325.2 dp, six rows of 51.6.
+    // 540 - 192 - 28.8 leaves 319.2 dp, six rows of 51.6.
     expect(layout.visibleRows).toBe(6);
     expect(guideLayout(960, 100, 12, HOUR).visibleRows).toBe(1);
   });
