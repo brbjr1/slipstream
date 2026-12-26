@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { DateTime, Effect } from "effect";
 import type {
   PlaybackSession,
@@ -67,12 +67,25 @@ export function usePlaybackSession(
 ) {
   const api = useApi();
   const key = source === undefined ? "none" : sourceKey(source);
+  const queryClient = useQueryClient();
+  // Best effort: an already-ended session (or sign-in) is no reason to bother anyone.
+  const end = useCallback(
+    (playbackSessionId: PlaybackSession["id"]) => {
+      api
+        .call((client) => client.playback.endSession({ params: { playbackSessionId } }))
+        .catch(() => {});
+    },
+    [api],
+  );
+  const queryKey = keys.playbackSession(key, attempt);
   const query = useQuery({
-    queryKey: keys.playbackSession(key, attempt),
+    queryKey,
     enabled: source !== undefined,
-    queryFn: () => {
+    queryFn: async () => {
+      // This very query: another player on the same source may have replaced it in the cache.
+      const opening = queryClient.getQueryCache().find({ queryKey });
       const language = audio.opening();
-      return api.call((client) =>
+      const result = await api.call((client) =>
         client.playback
           .createSession({
             payload: {
@@ -101,6 +114,11 @@ export function usePlaybackSession(
             ),
           ),
       );
+      // Left while the channel was still starting: nobody else would end it, and it would hold
+      // the source's stream until the server finds it idle.
+      const wanted = opening?.isActive() ?? false;
+      if (!wanted && isSession(result)) end(result.id);
+      return result;
     },
     // A session is a server resource: never share, refetch or revive it.
     staleTime: Infinity,
@@ -115,19 +133,15 @@ export function usePlaybackSession(
   const session = updated !== undefined && updated.id === created?.id ? updated : created;
 
   const id = created?.id;
-  const queryClient = useQueryClient();
   useEffect(() => {
     if (id === undefined) return;
     return () => {
       // The ended session leaves the cache with it: a player mounted again before the cache
       // let go (gcTime counts from now) must open a fresh session, not play a dead token.
       queryClient.removeQueries({ queryKey: keys.playbackSession(key, attempt), exact: true });
-      // Best effort: an already-ended session (or sign-in) is no reason to bother anyone.
-      api
-        .call((client) => client.playback.endSession({ params: { playbackSessionId: id } }))
-        .catch(() => {});
+      end(id);
     };
-  }, [api, queryClient, id, key, attempt]);
+  }, [end, queryClient, id, key, attempt]);
 
   /** Sends `patch` and keeps the answer; undefined when the server refused or is gone. */
   const send = async (patch: PlaybackSessionUpdate): Promise<PlaybackSession | undefined> => {

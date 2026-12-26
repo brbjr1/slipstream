@@ -207,6 +207,72 @@ describe("playlist token", () => {
   });
 });
 
+describe("leaving before the session is there", () => {
+  it("ends the session once the server answers", async () => {
+    const ended: unknown[] = [];
+    let respond: ((session: PlaybackSession) => void) | undefined;
+    const client: SlipstreamClient = Object.assign(Object.create(null), {
+      playback: {
+        createSession: () =>
+          Effect.promise(() => new Promise<PlaybackSession>((resolve) => (respond = resolve))),
+        endSession: (request: { params: unknown }) =>
+          Effect.sync(() => {
+            ended.push(request.params);
+          }),
+      },
+    });
+    const view = await mount(<Session />, {
+      call: (f) => Effect.runPromise(f(client)),
+      events: () => () => {},
+      dispose: async () => {},
+    });
+    await view.render(null);
+    respond?.(answer(0));
+    await vi.waitFor(() => expect(ended).toEqual([{ playbackSessionId: "session-1" }]));
+    await view.unmount();
+    expect(ended).toHaveLength(1);
+  });
+});
+
+/** Lets the requests of the test server (20 ms each) and what they lead to finish. */
+const settled = () => act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+
+describe("one player taking over from another", () => {
+  it("leaves no session behind", async () => {
+    const open = new Set<unknown>();
+    let created = 0;
+    const client: SlipstreamClient = Object.assign(Object.create(null), {
+      playback: {
+        createSession: () =>
+          Effect.gen(function* () {
+            created += 1;
+            const id = PlaybackSessionId.make(`session-${created}`);
+            open.add(id);
+            yield* Effect.sleep("20 millis");
+            return { ...answer(0), id };
+          }),
+        endSession: (request: { params: { playbackSessionId: unknown } }) =>
+          Effect.sync(() => {
+            open.delete(request.params.playbackSessionId);
+          }),
+      },
+    });
+    const view = await mount(<Session key="page" />, {
+      call: (f) => Effect.runPromise(f(client)),
+      events: () => () => {},
+      dispose: async () => {},
+    });
+    await settled();
+    await view.render(<Session key="mini" />);
+    await settled();
+    expect(open.size).toBe(1);
+    await view.render(null);
+    await settled();
+    expect(open.size).toBe(0);
+    await view.unmount();
+  });
+});
+
 /** A session for a recording asking for `language`, showing its playlist. */
 function LanguageSession({ language }: { language: string | null }) {
   const { session } = usePlaybackSession(
