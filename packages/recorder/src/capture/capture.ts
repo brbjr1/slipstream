@@ -207,7 +207,11 @@ const runOnce = (ctx: RunContext): Effect.Effect<RunOutcome, never, Scope.Scope>
       Effect.sync(() => new AbortController()),
       (controller) => Effect.sync(() => controller.abort()),
     );
-    const { program, joined } = yield* openInput(options, reading.signal);
+    const { program, joined, problem } = yield* openInput(options, reading.signal);
+    if (problem !== undefined) {
+      const message = `ffmpeg reads the playlist itself: ${problem}`;
+      yield* emit({ _tag: "Log", runId, level: "warning", message });
+    }
     const args = captureArgs(joined === null ? options : { ...options, piped: true }, {
       program,
       segmentSeconds,

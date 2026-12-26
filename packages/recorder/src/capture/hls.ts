@@ -133,6 +133,9 @@ export const parseMediaPlaylist = (playlist: string, url: string): MediaPlaylist
   return { pieces, ended, targetSeconds };
 };
 
+/** An answer that asking again won't change. */
+class Refused extends Error {}
+
 /**
  * Fetches up to `limit` bytes. `head`: how the answer has to start. The source's headers may hold
  * credentials, so only the channel's own origin gets them, redirects included.
@@ -162,7 +165,12 @@ const fetcher = (input: InputOptions, signal: AbortSignal) => {
   };
   return async (url: string, limit: number, head = "") => {
     const response = await request(url);
-    if (!response.ok || response.body === null) throw new Error(`HTTP error ${response.status}`);
+    if (!response.ok || response.body === null) {
+      const problem = `HTTP error ${response.status}`;
+      throw response.status >= 400 && response.status < 500
+        ? new Refused(problem)
+        : new Error(problem);
+    }
     const chunks: Array<Uint8Array> = [];
     let size = 0;
     for await (const chunk of response.body) {
@@ -172,7 +180,7 @@ const fetcher = (input: InputOptions, signal: AbortSignal) => {
         chunks.length === 0 &&
         !Buffer.from(chunk).toString("latin1").trimStart().startsWith(head)
       ) {
-        throw new Error("not a playlist");
+        throw new Refused("not a playlist");
       }
       chunks.push(chunk);
     }
@@ -290,14 +298,27 @@ export interface OpenedInput {
   readonly program: number | null;
   /** The channel as one MPEG-TS stream; null when ffmpeg is to read the address itself. */
   readonly joined: Stream.Stream<Uint8Array, Error> | null;
+  /** Why a playlist is left to ffmpeg though it should have been read here. */
+  readonly problem?: string;
 }
 
 const LEFT_TO_FFMPEG: OpenedInput = { program: null, joined: null };
 
+const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
 const open = async (input: InputOptions, signal: AbortSignal): Promise<OpenedInput> => {
   const get = fetcher(input, signal);
   const read = async (url: string) => {
-    const answer = await get(url, PLAYLIST_BYTES, "#EXTM3U");
+    // One hiccup must not hand the whole run to ffmpeg, which stops at the first ad break.
+    const answer = await retried(signal, async () => {
+      try {
+        return await get(url, PLAYLIST_BYTES, "#EXTM3U");
+      } catch (error) {
+        if (error instanceof Refused) return error;
+        throw error;
+      }
+    });
+    if (answer instanceof Refused) throw answer;
     return { url: answer.url, text: answer.body.toString("utf8") };
   };
   const top = await read(input.url);
@@ -342,8 +363,8 @@ const open = async (input: InputOptions, signal: AbortSignal): Promise<OpenedInp
         error instanceof Error ? error : new Error(String(error)),
       ),
     };
-  } catch {
-    return byFfmpeg;
+  } catch (error) {
+    return { ...byFfmpeg, problem: messageOf(error) };
   }
 };
 
@@ -364,8 +385,8 @@ export const openInput = (input: InputOptions, signal: AbortSignal): Effect.Effe
     const late = setTimeout(() => reading.abort(), OPENING_MS);
     try {
       return await open(input, AbortSignal.any([signal, reading.signal]));
-    } catch {
-      return LEFT_TO_FFMPEG;
+    } catch (error) {
+      return { ...LEFT_TO_FFMPEG, problem: messageOf(error) };
     } finally {
       clearTimeout(late);
     }

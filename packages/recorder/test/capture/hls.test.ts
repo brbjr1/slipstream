@@ -310,12 +310,32 @@ describe.skipIf(!hasFfmpeg)("a channel with ad breaks", () => {
     }
   });
 
+  it("asks again when the channel's first answer fails", async () => {
+    let asked = 0;
+    const provider = createServer((_, response) => {
+      asked += 1;
+      if (asked === 1) response.destroy();
+      else response.writeHead(302, { location: `${base}/master.m3u8` }).end();
+    });
+    await new Promise<void>((resolve) => provider.listen(0, "127.0.0.1", resolve));
+    try {
+      const url = `http://127.0.0.1:${(provider.address() as AddressInfo).port}/live.m3u8`;
+      const input = { url, userAgent: "tv" };
+      const { joined } = await Effect.runPromise(openInput(input, new AbortController().signal));
+      expect(joined).not.toBeNull();
+      expect(asked).toBe(2);
+    } finally {
+      provider.close();
+    }
+  });
+
   it("leaves everything else to ffmpeg", async () => {
     files.set("/mp4.m3u8", '#EXTM3U\n#EXT-X-MAP:URI="i.mp4"\n#EXTINF:2,\n1.m4s');
     files.set("/mp4-master.m3u8", MASTER.replace("video.m3u8", "mp4.m3u8"));
     for (const path of ["/gone.m3u8", "/endless.m3u8", "/live.ts", "/mp4.m3u8"]) {
-      expect(await opened(path)).toEqual({ program: null, joined: null });
+      expect(await opened(path)).toMatchObject({ program: null, joined: null });
     }
     expect(await opened("/mp4-master.m3u8")).toEqual({ program: 1, joined: null });
+    expect(await opened("/gone.m3u8")).toMatchObject({ problem: "HTTP error 404" });
   });
 });
