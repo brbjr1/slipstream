@@ -114,6 +114,7 @@ import {
   loadViewer,
   requireChannel,
   seesChannel,
+  seesAllOnChannels,
   seesRecording,
   type Viewer,
 } from "../household/viewer.ts";
@@ -820,13 +821,13 @@ const makePlayback = Effect.gen(function* () {
     });
 
   /**
-   * The earliest moment a viewer may play of a channel outside recordings: a collection-limited
-   * profile only within the live DVR window (older stretches belong to recordings, which it may
-   * only see in its collections); everyone else has no floor.
+   * The earliest moment a viewer may play of a channel outside recordings: a profile limited to
+   * some recordings (its collections, or its own) only within the live DVR window, since older
+   * stretches belong to recordings; everyone else has no floor.
    */
   const rangeFloor = (viewer: Viewer) =>
     Effect.gen(function* () {
-      if (viewer.access.collectionIds === undefined) return undefined;
+      if (seesAllOnChannels(viewer)) return undefined;
       const now = yield* Clock.currentTimeMillis;
       return now - (yield* recorder.dvrWindowMs);
     });

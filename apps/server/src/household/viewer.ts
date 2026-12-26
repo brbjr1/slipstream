@@ -72,12 +72,14 @@ export const seesCollection = (viewer: Viewer, collectionId: string): boolean =>
   viewer.access.collectionIds === undefined ||
   viewer.access.collectionIds.includes(collectionId as CollectionId);
 
+/** Whether the policy shows every recording on the channels the viewer sees. */
+export const seesAllOnChannels = (viewer: Viewer): boolean =>
+  viewer.access.collectionIds === undefined && viewer.access.ownRecordingsOnly !== true;
+
 /** Whether the viewer sees everything without looking at a recording: admins and full access. */
 const seesAllRecordings = (viewer: Viewer): boolean =>
   viewer.user.role === "admin" ||
-  (viewer.access.channelIds === undefined &&
-    viewer.access.collectionIds === undefined &&
-    viewer.access.ownRecordingsOnly !== true);
+  (viewer.access.channelIds === undefined && seesAllOnChannels(viewer));
 
 /** Whether the viewer's policy shows recordings with these owners (`ownRecordingsOnly`). */
 export const seesOwners = (viewer: Viewer, ownerIds: ReadonlyArray<UserId>): boolean =>

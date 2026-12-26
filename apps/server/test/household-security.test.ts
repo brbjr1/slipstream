@@ -957,7 +957,7 @@ describe("an instance of its own", () => {
     expect(empty.json).toMatchObject({ _tag: "RangeNotCaptured", channelId: "empty-channel" });
   });
 
-  it("keeps a collection-limited profile's range inside the DVR window on an update", async () => {
+  it("keeps a limited profile's range inside the DVR window on an update", async () => {
     const collection = (await ownAdmin.request("POST", "/api/collections", draftCollection))
       .json as { id: string };
     await ownAdmin.request("POST", "/api/profiles", {
@@ -965,6 +965,17 @@ describe("an instance of its own", () => {
       avatarTone: "teal",
       login: { username: "kiddo", password: "kiddo password 1" },
       access: { collectionIds: [collection.id], mayRecord: false },
+    });
+    await ownAdmin.request("POST", "/api/profiles", {
+      displayName: "loner",
+      avatarTone: "teal",
+      login: { username: "loner", password: "loner password 1" },
+      access: { ownRecordingsOnly: true, mayRecord: true },
+    });
+    const loner = from("10.0.0.5");
+    await loner.request("POST", "/api/auth/login", {
+      username: "loner",
+      password: "loner password 1",
     });
     const kid = from("10.0.0.4");
     await kid.request("POST", "/api/auth/login", {
@@ -978,12 +989,15 @@ describe("an instance of its own", () => {
     expect(created.status).toBe(200);
     const first = created.json as { id: string; playlistUrl: string };
     expect(grantOf(first.playlistUrl)).toMatchObject({ from: range.start, to: range.end });
+    const lonely = (await rangeSession(loner, range.start, range.end)).json as { id: string };
     // Older than the DVR window, the stretch belongs to recordings: an updated token opens none.
     await new Promise((resolve) => setTimeout(resolve, dvrWindowMs + 500));
     const updated = await kid.request("PATCH", `/api/playback/sessions/${first.id}`, {});
     expect(updated.status).toBe(200);
     const grant = grantOf((updated.json as { playlistUrl: string }).playlistUrl);
     expect(grant.from).toBe(range.end);
+    const lonerUpdate = await loner.request("PATCH", `/api/playback/sessions/${lonely.id}`, {});
+    expect(grantOf((lonerUpdate.json as { playlistUrl: string }).playlistUrl).from).toBe(range.end);
   });
 
   it("keeps the config directory and database private to the server's user", async () => {
