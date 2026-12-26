@@ -3,7 +3,18 @@ import { m, pathLabels } from "@slipstream/i18n";
 import { useRouter } from "expo-router";
 import { useState } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
-import { cardMeta, libraryCard, type LibraryCard, type LibraryFilter } from "../data/library.ts";
+import {
+  cardMeta,
+  channelShelves,
+  dateShelves,
+  libraryCard,
+  type LibraryCard,
+  type LibraryFilter,
+  type LibraryOrder,
+  libraryOrderStore,
+} from "../data/library.ts";
+import { useStore } from "../data/store.ts";
+import { householdZone } from "../data/zone.ts";
 import { playerParams } from "../player/playback.ts";
 import { useLibraryView } from "../recordings/use-recordings.ts";
 import { useTheme } from "../theme/theme.ts";
@@ -38,7 +49,19 @@ const HEADER_KEYS = {
   scheduled: "go:scheduled",
   series: "go:series",
   problems: "go:problems",
+  date: "order:date",
+  channel: "order:channel",
+  az: "order:az",
+  za: "order:za",
 } as const;
+
+/** The ways to line up the shelves, in the header's second row. */
+const orders = (): readonly { readonly order: LibraryOrder; readonly label: string }[] => [
+  { order: "date", label: m.recordings_group_date() },
+  { order: "channel", label: m.recordings_group_channel() },
+  { order: "az", label: m.recordings_order_az() },
+  { order: "za", label: m.recordings_order_za() },
+];
 
 /** The picture behind the shelves: the focused card's. Only it redraws as focus moves. */
 const LibraryBackdrop = ({
@@ -147,7 +170,8 @@ const LibrarySkeleton = () => {
 
 /**
  * TV recordings library: what is recording
- * now leads, then a shelf per place (the phone's and the web's grouping), newest first. OK opens the recording's page
+ * now leads, then a shelf per place (the phone's and the web's grouping) by name, or per day or
+ * channel, as the header's second row says (remembered on this TV), newest first. OK opens the recording's page
  * (a long press plays it); a shelf that is one show ends in a card that opens the show's page.
  * Back from a page or the player brings focus back to what opened it. "Unwatched" hides what
  * the viewer finished.
@@ -156,6 +180,7 @@ export const TvRecordings = () => {
   const router = useRouter();
   const { colors, em, fonts } = useTheme();
   const [filter, setFilter] = useState<LibraryFilter>("all");
+  const order = useStore(libraryOrderStore);
   const spotlight = useSpotlight();
   const now = useNow(60_000);
   const library = useLibraryView(filter, now);
@@ -163,6 +188,18 @@ export const TvRecordings = () => {
   const labels = pathLabels();
   const entries = new Map(library.all.map((entry) => [entry.id, entry]));
   const cardOf = (entry: RecordingEntry) => libraryCard(entry, library.names, labels);
+  const shown = library.groups.flatMap((group) => group.entries);
+  const places =
+    order === "date"
+      ? dateShelves(shown, now, householdZone(), labels)
+      : order === "channel"
+        ? channelShelves(shown, library.channels, labels)
+        : (order === "za" ? library.groups.toReversed() : library.groups).map((group) => ({
+            key: group.key,
+            title: group.name,
+            entries: group.entries,
+          }));
+  const byName = order === "az" || order === "za";
   // What records now leads; a place's shelf holds the rest, ending in the place when it has more.
   const shelves = [
     ...(library.running.length === 0
@@ -175,16 +212,16 @@ export const TvRecordings = () => {
             place: undefined,
           },
         ]),
-    ...library.groups.flatMap((group) => {
+    ...places.flatMap((group) => {
       const cards = group.entries.filter((entry) => entry.state !== "recording").map(cardOf);
       if (cards.length === 0) return [];
       const count = group.entries.length;
       return [
         {
           key: group.key,
-          title: group.name,
+          title: group.title,
           cards,
-          place: count > 1 ? { key: group.key, count } : undefined,
+          place: byName && count > 1 ? { key: group.key, count } : undefined,
         },
       ];
     }),
@@ -297,6 +334,28 @@ export const TvRecordings = () => {
                 onPress={() => go(HEADER_KEYS.problems, "/recordings/problems")}
               />
             </View>
+          </View>
+          <View
+            accessibilityRole="radiogroup"
+            accessibilityLabel={m.recordings_view_label()}
+            style={{
+              flexDirection: "row",
+              gap: 0.6 * em,
+              paddingLeft: CARD_LIFT_ROOM * em,
+              marginTop: -1.4 * em,
+            }}
+          >
+            {orders().map((item) => (
+              <FocusButton
+                key={item.order}
+                label={item.label}
+                variant={order === item.order ? "default" : "ghost"}
+                size={0.85}
+                preferredFocus={target === HEADER_KEYS[item.order]}
+                onFocus={() => spotlight.set(undefined)}
+                onPress={() => libraryOrderStore.set(item.order)}
+              />
+            ))}
           </View>
           {empty ? (
             <View style={{ gap: 0.6 * em, paddingLeft: CARD_LIFT_ROOM * em, maxWidth: 50 * em }}>

@@ -1,10 +1,14 @@
 import type { RecordingEntry } from "@slipstream/api";
 import {
+  calendarDayNumber,
+  type Channel,
   type Collection,
   epochMs,
+  guideChannelOrder,
   isPlayable,
   type LibraryGroup,
   libraryGroups,
+  localParts,
   padRange,
   type PathLabels,
   type RecordingId,
@@ -12,6 +16,7 @@ import {
 } from "@slipstream/domain";
 import { formatters, m } from "@slipstream/i18n";
 import type { StartAt } from "../player/playback.ts";
+import { persistedStore } from "./store.ts";
 
 /** Which recordings the library shows: everything, or only what the viewer has not watched. */
 export type LibraryFilter = "all" | "unwatched";
@@ -95,6 +100,74 @@ export const libraryView = (
     groups: libraryGroups(shown, collections, labels),
     scheduled: all.filter((entry) => entry.state === "scheduled").length,
   };
+};
+
+/** How the TV library lines up its shelves: a shelf per day, per channel, or per show by name. */
+export type LibraryOrder = "date" | "channel" | "az" | "za";
+
+/** How it was last set on this device. */
+export const libraryOrderStore = persistedStore<LibraryOrder>({
+  key: "slipstream.library-order",
+  initial: "az",
+  parse: (raw) => (raw === "date" || raw === "channel" || raw === "za" ? raw : "az"),
+  serialise: (order) => order,
+});
+
+/** A titled run of recordings, newest first. */
+export interface EntryShelf {
+  readonly key: string;
+  readonly title: string;
+  readonly entries: readonly RecordingEntry[];
+}
+
+const shelvesBy = (
+  entries: readonly RecordingEntry[],
+  place: (entry: RecordingEntry) => { readonly key: string; readonly title: string },
+): readonly EntryShelf[] => {
+  const shelves = new Map<string, { key: string; title: string; entries: RecordingEntry[] }>();
+  for (const entry of entries.toSorted((a, b) => epochMs(b.start) - epochMs(a.start))) {
+    const { key, title } = place(entry);
+    const shelf = shelves.get(key);
+    if (shelf === undefined) shelves.set(key, { key, title, entries: [entry] });
+    else shelf.entries.push(entry);
+  }
+  return [...shelves.values()];
+};
+
+/** Newest first: a shelf for each of the last seven days, then one for each month. */
+export const dateShelves = (
+  entries: readonly RecordingEntry[],
+  now: number,
+  timeZone: string,
+  labels: PathLabels,
+): readonly EntryShelf[] => {
+  const today = calendarDayNumber(now, timeZone);
+  return shelvesBy(entries, (entry) => {
+    const day = calendarDayNumber(entry.start, timeZone);
+    if (today - day < 7) {
+      return { key: `day-${day}`, title: formatters().day(new Date(epochMs(entry.start))) };
+    }
+    const { year, month } = localParts(entry.start, timeZone);
+    return { key: `month-${year}-${month}`, title: labels.month(year, month) };
+  });
+};
+
+/** A shelf per channel in guide order; channels that are gone come last. */
+export const channelShelves = (
+  entries: readonly RecordingEntry[],
+  channels: readonly Channel[],
+  labels: PathLabels,
+): readonly EntryShelf[] => {
+  const ordered = channels.toSorted(guideChannelOrder);
+  const names = new Map(ordered.map((channel) => [channel.id, channel.name]));
+  const rank = new Map(ordered.map((channel, index) => [`channel-${channel.id}`, index]));
+  const last = ordered.length;
+  return shelvesBy(entries, (entry) => {
+    const name = names.get(entry.channelId);
+    return name === undefined
+      ? { key: "channel-gone", title: labels.other }
+      : { key: `channel-${entry.channelId}`, title: name };
+  }).toSorted((a, b) => (rank.get(a.key) ?? last) - (rank.get(b.key) ?? last));
 };
 
 /** The quiet line under a card: time left (or the slot while recording) and the day. */

@@ -2,8 +2,8 @@ import { HOUR, MINUTE, type PathLabels } from "@slipstream/domain";
 
 import { DateTime } from "effect";
 import { describe, expect, it } from "vitest";
-import { recording } from "../../tests/fixtures.ts";
-import { libraryCard, libraryView } from "./library.ts";
+import { channel, recording } from "../../tests/fixtures.ts";
+import { channelShelves, dateShelves, libraryCard, libraryView } from "./library.ts";
 
 const T = Date.UTC(2026, 10, 22, 5);
 const names = new Map([["f1", "Sky Sport F1"]]);
@@ -100,5 +100,48 @@ describe("libraryView", () => {
       groups: [],
       scheduled: 1,
     });
+  });
+});
+
+const aired = (id: string, days: number, channelId = "f1") =>
+  recording({
+    id,
+    channelId,
+    start: T - days * 24 * HOUR,
+    end: T - days * 24 * HOUR + HOUR,
+    state: "completed",
+    title: id,
+  });
+const idsOf = (shelves: ReturnType<typeof dateShelves>) =>
+  shelves.map((shelf) => [shelf.key, shelf.entries.map((entry) => entry.id)]);
+
+describe("the TV's shelves", () => {
+  it("has a shelf per day for a week, then per month, in the household's days", () => {
+    // T is 23:00 the evening before in Houston.
+    const shelves = dateShelves(
+      [aired("old", 30), aired("week", 7), aired("six", 6), aired("today", 0)],
+      T,
+      "America/Chicago",
+      labels,
+    );
+    expect(idsOf(shelves).map(([, entries]) => entries)).toEqual([
+      ["today"],
+      ["six"],
+      ["week"],
+      ["old"],
+    ]);
+    expect(shelves.slice(2).map((shelf) => shelf.title)).toEqual(["2026-11", "2026-10"]);
+  });
+
+  it("has a shelf per channel, those that are gone last", () => {
+    const shelves = channelShelves(
+      [aired("a", 1, "gone"), aired("b", 2), aired("c", 1)],
+      [channel("f1", "Sky Sport F1", 1)],
+      labels,
+    );
+    expect(shelves.map((shelf) => [shelf.title, shelf.entries.map((entry) => entry.id)])).toEqual([
+      ["Sky Sport F1", ["c", "b"]],
+      ["Other", ["a"]],
+    ]);
   });
 });

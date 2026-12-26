@@ -22,6 +22,7 @@ export const useRecordings = () => {
   return {
     all,
     names,
+    channels: channels.data ?? [],
     collections: collections.data ?? [],
     loading: recordings.isPending || channels.isPending,
     error: recordings.error ?? channels.error,
