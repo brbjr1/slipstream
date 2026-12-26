@@ -13,7 +13,14 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Effect } from "effect";
 import { useRouter } from "expo-router";
 import { useCallback, useMemo, useState } from "react";
-import { Pressable, Text, useTVEventHandler, View, type TVRemoteEvent } from "react-native";
+import {
+  Pressable,
+  Text,
+  useTVEventHandler,
+  useWindowDimensions,
+  View,
+  type TVRemoteEvent,
+} from "react-native";
 import type { Api } from "../api/client.ts";
 import { queryKeys } from "../api/keys.ts";
 import { apiActions } from "../api/queries.ts";
@@ -220,6 +227,7 @@ export const RecordSheet = ({
   onPlay,
 }: RecordSheetProps) => {
   const { colors, em, fonts, isTV, radii } = useTheme();
+  const screen = useWindowDimensions();
   const { runAction } = useSession();
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -467,7 +475,8 @@ export const RecordSheet = ({
       {stepShown || details.data?.imageUrl === undefined ? null : (
         <View
           style={{
-            width: isTV ? 17 * em : "100%",
+            // Across a phone held upright; sideways that would leave no room for the text.
+            width: isTV || screen.width > screen.height ? 17 * em : "100%",
             aspectRatio: 16 / 9,
             borderRadius: radii.rM,
             overflow: "hidden",
