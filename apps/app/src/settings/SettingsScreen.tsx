@@ -126,7 +126,11 @@ export const SettingsScreen = () => {
   const name = session.account?.displayName ?? "";
   const server = session.stored.server?.name ?? "";
   const admin = session.account?.role === "admin";
-  const rows = settingsRows({ admin, tv: isTV, shared: session.stored.accounts.length > 1 });
+  const rows = settingsRows({
+    admin,
+    tv: isTV,
+    shared: session.stored.accounts.length > 1 || (admin && !isTV),
+  });
   // What "Household default" stands for here; everyone may read the household's defaults.
   const household = useQuery(queries.playbackSettings());
   const initials = name

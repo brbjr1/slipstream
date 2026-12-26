@@ -75,10 +75,31 @@ describe("accounts", () => {
   it("asks who is watching only on shared devices, once per launch, unless turned off", () => {
     const one = addAccount(emptySession, login("alex", "t1"), 1);
     const two = addAccount(one, login("kim", "t2"), 2);
-    expect(needsProfilePicker(one, false)).toBe(false);
-    expect(needsProfilePicker(two, false)).toBe(true);
-    expect(needsProfilePicker(two, true)).toBe(false);
-    expect(needsProfilePicker({ ...two, pickerEnabled: false }, false)).toBe(false);
+    expect(needsProfilePicker(one, false, true)).toBe(false);
+    expect(needsProfilePicker(two, false, true)).toBe(true);
+    expect(needsProfilePicker(two, true, true)).toBe(false);
+    expect(needsProfilePicker({ ...two, pickerEnabled: false }, false, true)).toBe(false);
+  });
+
+  it("opens a phone as the profile used last, asking only when that one has a PIN", () => {
+    const one = addAccount(emptySession, login("alex", "t1"), 1);
+    const two = addAccount(one, login("kim", "t2"), 2);
+    // Not known yet counts as locked, until the household says there is no PIN.
+    expect(needsProfilePicker(two, false, false)).toBe(true);
+    const pins = (hasPin: boolean) =>
+      syncWithHousehold(
+        two,
+        ["alex", "kim"].map((id) => ({
+          id: UserId.make(id),
+          displayName: id,
+          role: "user",
+          hasPin,
+        })),
+      );
+    expect(needsProfilePicker(pins(true), false, false)).toBe(true);
+    expect(needsProfilePicker(pins(false), false, false)).toBe(false);
+    const joined = addAccount(one, login("kim", "t2"), 2, false);
+    expect(needsProfilePicker(joined, false, false)).toBe(false);
   });
 
   it("signs everyone out when the server changes, but not when it is the same one", () => {

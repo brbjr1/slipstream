@@ -405,6 +405,11 @@ export const apiActions = {
   /** Checks a profile's PIN; run it on that profile's own runtime. */
   verifyPin: (userId: UserId, pin: string) =>
     Effect.flatMap(Api, (api) => api.profiles.verifyPin({ params: { userId }, payload: { pin } })),
+  /** Signs this phone in as another household profile too; run it as an admin signed in here. */
+  switchProfile: (userId: UserId, secret: string | undefined) =>
+    Effect.flatMap(Api, (api) =>
+      api.profiles.switch({ params: { userId }, payload: secret === undefined ? {} : { secret } }),
+    ),
   startPlayback: (request: PlaybackSessionRequest) =>
     Effect.flatMap(Api, (api) => api.playback.createSession({ payload: request })),
   /** Tells the server about a new speed (surround turns stereo above 1×) or quality. */

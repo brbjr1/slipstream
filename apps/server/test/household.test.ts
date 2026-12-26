@@ -252,6 +252,25 @@ describe("household profiles", () => {
     expect(switched.json).not.toHaveProperty("token");
     expect((await call("GET", "/api/auth/me")).json).toMatchObject({ id: miaId });
   });
+
+  it("signs an admin's own phone in as another profile, which cannot go on from there", async () => {
+    const login = await admin.request("POST", "/api/auth/login", {
+      username: "admin",
+      password,
+      device: { name: "Pixel", kind: "phone" },
+    });
+    const phone = bearer((login.json as { token: string }).token);
+    const locked = await phone("POST", `/api/profiles/${miaId}/switch`, {});
+    expect(locked.json).toMatchObject({ _tag: "ProfileLocked", requires: "pin" });
+    const switched = await phone("POST", `/api/profiles/${miaId}/switch`, { secret: "4321" });
+    expect(switched.json).toMatchObject({ user: { id: miaId }, device: { name: "Pixel" } });
+    // The admin's own sign-in stays; the new one is Mia's and opens nobody else.
+    expect((await phone("GET", "/api/auth/me")).json).toMatchObject({ id: adminId });
+    const mias = bearer((switched.json as { token: string }).token);
+    expect((await mias("GET", "/api/auth/me")).json).toMatchObject({ id: miaId, role: "user" });
+    const back = await mias("POST", `/api/profiles/${adminId}/switch`, { secret: password });
+    expect(back.status).toBe(403);
+  });
 });
 
 /** Creates a guest invite for `name` and reads the token from its link. */

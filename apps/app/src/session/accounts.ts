@@ -68,12 +68,14 @@ export const forgetServer = (session: StoredSession): StoredSession => ({
 
 /**
  * Adds the profile a sign-in returned, replacing an older token for the same person. Fails
- * soft: a result without a device token (a browser login) adds nothing.
+ * soft: a result without a device token (a browser login) adds nothing. `hasPin` as far as the
+ * sign-in told; left out, the household says it later.
  */
 export const addAccount = (
   session: StoredSession,
   result: LoginResult,
   now: number,
+  hasPin?: boolean,
 ): StoredSession => {
   if (result.token === undefined) return session;
   const account: StoredAccount = {
@@ -83,6 +85,7 @@ export const addAccount = (
     role: result.user.role,
     token: result.token,
     lastUsedAt: now,
+    ...(hasPin === undefined ? {} : { hasPin }),
   };
   return {
     ...session,
@@ -121,10 +124,18 @@ export const lastUsedAccount = (session: StoredSession): StoredAccount | undefin
 
 /**
  * Whether to show "Who's watching?": on shared devices (more than one profile signed in),
- * unless turned off, and only until someone has been picked in this launch.
+ * unless turned off, and only until someone has been picked in this launch. A phone is one
+ * person's: it opens as the profile used last, once that one is known to have no PIN.
  */
-export const needsProfilePicker = (session: StoredSession, pickedThisLaunch: boolean): boolean =>
-  session.pickerEnabled && session.accounts.length > 1 && !pickedThisLaunch;
+export const needsProfilePicker = (
+  session: StoredSession,
+  pickedThisLaunch: boolean,
+  tv: boolean,
+): boolean =>
+  session.pickerEnabled &&
+  session.accounts.length > 1 &&
+  !pickedThisLaunch &&
+  (tv || lastUsedAccount(session)?.hasPin !== false);
 
 /** What the device keeps in line with the household on the server. */
 export type HouseholdProfile = Pick<Profile, "id" | "displayName" | "role" | "hasPin">;
@@ -149,7 +160,7 @@ export const syncWithHousehold = (
     if (
       profile.displayName === account.displayName &&
       profile.role === account.role &&
-      profile.hasPin === (account.hasPin ?? false)
+      profile.hasPin === account.hasPin
     ) {
       return [account];
     }

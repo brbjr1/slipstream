@@ -103,7 +103,8 @@ const params = { userId: UserId };
  *   its devices and sessions and takes its rules with it; recordings it shares with others
  *   stay theirs. Admins cannot remove themselves or the last admin.
  * - `switch`: answers like `auth.login`; browsers get a new session cookie, a household device
- *   keeps its token and now acts as the profile. Guests cannot switch or be switched to
+ *   keeps its token and now acts as the profile. An admin's own device keeps its sign-in and
+ *   gets a token for the profile beside it; anyone else's own device, and guests, cannot switch
  *   (`Forbidden`); wrong secrets count against the same rate limit as logins.
  */
 export class ProfilesGroup extends HttpApiGroup.make("profiles")

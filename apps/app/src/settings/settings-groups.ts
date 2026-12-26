@@ -32,13 +32,13 @@ export interface SettingsRows {
 
 /**
  * The rows for who is signed in on which device: Link TV only on phones (a TV is linked from a
- * phone), Check for updates (with the app's version) last on every device, Switch profile only with more than one profile signed in here, the household's
+ * phone), Check for updates (with the app's version) last on every device, Switch profile only with another profile to switch to (`shared`), the household's
  * sections only for an admin.
  */
 export const settingsRows = (input: {
   readonly admin: boolean;
   readonly tv: boolean;
-  /** More than one profile is signed in on this device. */
+  /** More than one profile is signed in here, or an admin on a phone, who may open any. */
   readonly shared: boolean;
 }): SettingsRows => ({
   device: [

@@ -1,8 +1,10 @@
+import type { LoginResult } from "@slipstream/api";
 import { UserId } from "@slipstream/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { Effect, Fiber, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
 import * as SecureStore from "expo-secure-store";
+import { Platform } from "react-native";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { runAction } from "../api/actions.ts";
 import { Api, makeApiRuntime, type ApiRuntime, type Connection } from "../api/client.ts";
@@ -71,6 +73,8 @@ export const SessionProvider = ({
   const [pickedUserId, setPickedUserId] = useState<string | undefined>(undefined);
   const [addingProfile, setAddingProfile] = useState(false);
   const [pickRequested, setPickRequested] = useState(false);
+  // Who tapped "Switch profile": on a phone, an admin who did vouches for profiles not on it yet.
+  const [switcherId, setSwitcherId] = useState<string | undefined>(undefined);
 
   useEffect(() => {
     let cancelled = false;
@@ -93,9 +97,12 @@ export const SessionProvider = ({
   }, [loaded, stored]);
 
   const needsPicker =
-    (needsProfilePicker(stored, pickedUserId !== undefined) ||
-      (pickRequested && stored.accounts.length > 1)) &&
+    (needsProfilePicker(stored, pickedUserId !== undefined, Platform.isTV) ||
+      (pickRequested && stored.accounts.length > 0)) &&
     !addingProfile;
+  const switcher = stored.accounts.find((candidate) => candidate.userId === switcherId);
+  const voucher =
+    !Platform.isTV && pickRequested && switcher?.role === "admin" ? switcher : undefined;
   const account = needsPicker
     ? undefined
     : (stored.accounts.find((candidate) => candidate.userId === pickedUserId) ??
@@ -114,6 +121,22 @@ export const SessionProvider = ({
   const publicRuntime = useRuntime(
     serverUrl === undefined ? undefined : { baseUrl: serverUrl, token: undefined },
   );
+
+  // A phone opens as the profile used last without the picker, so it reads the household's PINs
+  // itself: one set since then brings the picker up.
+  useEffect(() => {
+    if (Platform.isTV || tokenRuntime === undefined) return;
+    let current = true;
+    tokenRuntime
+      .runPromise(Effect.flatMap(Api, (api) => api.profiles.list()))
+      .then((household) => {
+        if (current) setStored((session) => syncWithHousehold(session, household));
+      })
+      .catch(() => undefined);
+    return () => {
+      current = false;
+    };
+  }, [tokenRuntime]);
 
   /**
    * Every change of profile or server goes through here: a different profile sees different
@@ -135,6 +158,9 @@ export const SessionProvider = ({
     (userId: string) =>
       switchTo(() => {
         setPickedUserId((picked) => (picked === userId ? undefined : picked));
+        // Never straight into another profile, which may have a PIN.
+        setPickRequested(true);
+        setSwitcherId(undefined);
         setStored((session) => removeAccount(session, userId));
       }),
     [switchTo],
@@ -194,10 +220,43 @@ export const SessionProvider = ({
     [switchTo],
   );
 
+  /** Takes in the profile a sign-in returned and uses it now. */
+  const signedIn = useCallback(
+    (result: LoginResult, hasPin?: boolean) =>
+      switchTo(() => {
+        const now = Date.now();
+        setStored((session) => addAccount(session, result, now, hasPin));
+        setPickedUserId(result.user.id);
+        setAddingProfile(false);
+        setPickRequested(false);
+      }),
+    [switchTo],
+  );
+
+  const joinProfile = useCallback(
+    async (userId: string, pin?: string): Promise<PinResult> => {
+      if (serverUrl === undefined || voucher === undefined) return { _tag: "Failed" };
+      const own = makeApiRuntime({ baseUrl: serverUrl, token: voucher.token });
+      const result = await runAction(own, apiActions.switchProfile(UserId.make(userId), pin), () =>
+        forgetAccount(voucher.userId),
+      ).then(
+        (login) => {
+          signedIn(login, pin !== undefined);
+          return pinResult(undefined);
+        },
+        (error: unknown) => pinResult(error),
+      );
+      await own.dispose();
+      return result;
+    },
+    [voucher, serverUrl, forgetAccount, signedIn],
+  );
+
   const unlockProfile = useCallback(
     async (userId: string, pin: string): Promise<PinResult> => {
       const target = stored.accounts.find((candidate) => candidate.userId === userId);
-      if (serverUrl === undefined || target === undefined) return { _tag: "Failed" };
+      if (target === undefined) return joinProfile(userId, pin);
+      if (serverUrl === undefined) return { _tag: "Failed" };
       // The PIN is checked as the profile itself, with its own device token.
       const own = makeApiRuntime({ baseUrl: serverUrl, token: target.token });
       const result = await runAction(own, apiActions.verifyPin(UserId.make(userId), pin), () =>
@@ -210,7 +269,7 @@ export const SessionProvider = ({
       if (result._tag === "Accepted") enterProfile(userId);
       return result;
     },
-    [stored.accounts, serverUrl, forgetAccount, enterProfile],
+    [stored.accounts, serverUrl, forgetAccount, enterProfile, joinProfile],
   );
 
   // Stable while the profile stays, so effects that write (the player) do not restart.
@@ -240,24 +299,20 @@ export const SessionProvider = ({
           setPickedUserId(undefined);
           setStored(forgetServer);
         }),
-      signedIn: (result) =>
-        switchTo(() => {
-          const now = Date.now();
-          setStored((session) => addAccount(session, result, now));
-          setPickedUserId(result.user.id);
-          setAddingProfile(false);
-        }),
+      signedIn: (result) => signedIn(result),
+      mayJoin: voucher !== undefined,
       pickProfile: (userId, household) => {
         const pick = profilePick(stored, userId, household);
         if (pick === "Enter") enterProfile(userId);
         return pick;
       },
       unlockProfile,
-      switchProfile: () => setPickRequested(true),
-      addProfile: () => {
-        setPickRequested(false);
-        setAddingProfile(true);
+      joinProfile: (userId) => joinProfile(userId),
+      switchProfile: () => {
+        setSwitcherId(accountUserId);
+        setPickRequested(true);
       },
+      addProfile: () => setAddingProfile(true),
       cancelAddProfile: () => setAddingProfile(false),
       signOut,
       tokenRejected: forgetAccount,
@@ -276,6 +331,10 @@ export const SessionProvider = ({
       runSessionAction,
       enterProfile,
       unlockProfile,
+      joinProfile,
+      voucher,
+      accountUserId,
+      signedIn,
       switchTo,
       signOut,
       forgetAccount,

@@ -1,5 +1,5 @@
 import { m } from "@slipstream/i18n";
-import type { Profile } from "@slipstream/domain";
+import { expectedLock, type Profile } from "@slipstream/domain";
 import { skipToken, useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
@@ -11,15 +11,11 @@ import Animated, {
 } from "react-native-reanimated";
 import { queryKeys } from "../api/keys.ts";
 import { apiQueries } from "../api/queries.ts";
-import {
-  profileNeedsPin,
-  profilesInOrder,
-  profilesNotHere,
-  type StoredAccount,
-} from "../session/accounts.ts";
+import { profileNeedsPin, profilesInOrder, profilesNotHere } from "../session/accounts.ts";
 import { useSession } from "../session/session-context.ts";
 import { useTheme } from "../theme/theme.ts";
 import { Icon } from "../ui/Icon.tsx";
+import { useToast } from "../ui/toast.ts";
 import { PinEntry } from "./PinEntry.tsx";
 
 /** One picture-like profile item: ring with a gap and a slight lift on focus, no fill. */
@@ -142,20 +138,38 @@ const useHousehold = (): readonly Profile[] => {
  * "Who's watching?" (design doc "TV · Profile picker"): every profile signed in on this TV,
  * the one used last first and focused. When an admin has signed in here, the rest of the
  * household follows, quieter, and "Add profile" closes the row; both start another device-code
- * sign-in, which the admin's phone approves as the chosen profile. A profile with a PIN asks
- * for it first, and only a PIN the server accepted switches to it.
+ * sign-in, which the admin's phone approves as the chosen profile. On a phone, which shows no
+ * code, the admin using it vouches instead: a tap opens the profile, and only another
+ * admin without a PIN still signs in with a password. A profile with a PIN asks for it first,
+ * and only a PIN the server accepted switches to it.
  */
 export const ProfilePicker = () => {
-  const { colors, em, fonts } = useTheme();
-  const { stored, pickProfile, addProfile } = useSession();
+  const { colors, em, fonts, isTV } = useTheme();
+  const { stored, pickProfile, joinProfile, mayJoin, addProfile } = useSession();
+  const toast = useToast();
   const household = useHousehold();
-  const [locked, setLocked] = useState<StoredAccount | undefined>(undefined);
+  const [locked, setLocked] = useState<
+    { readonly userId: string; readonly displayName: string } | undefined
+  >(undefined);
   const backToPicker = useCallback(() => setLocked(undefined), []);
   const profiles = profilesInOrder(stored);
   const anyAdmin = profiles.some((account) => account.role === "admin");
-  const away = anyAdmin ? profilesNotHere(stored, household) : [];
+  const away = (isTV ? anyAdmin : mayJoin) ? profilesNotHere(stored, household) : [];
   // The profile may have left this device (signed out) while its PIN was asked for.
-  const asking = profiles.find((account) => account.userId === locked?.userId);
+  const asking =
+    profiles.find((account) => account.userId === locked?.userId) ??
+    (isTV || !away.some((profile) => profile.id === locked?.userId) ? undefined : locked);
+  const join = (profile: Profile) => {
+    const lock = expectedLock(profile);
+    if (isTV || lock === "password") addProfile();
+    else if (lock === "pin") {
+      setLocked({ userId: profile.id, displayName: profile.displayName });
+    } else {
+      void joinProfile(profile.id).then((result) => {
+        if (result._tag !== "Accepted") toast({ text: m.error_unexpected() });
+      });
+    }
+  };
   if (asking !== undefined) {
     return <PinEntry userId={asking.userId} name={asking.displayName} onCancel={backToPicker} />;
   }
@@ -193,7 +207,8 @@ export const ProfilePicker = () => {
             detail={detailFor(profile)}
             initial={profile.displayName.charAt(0).toUpperCase()}
             away
-            onPress={addProfile}
+            locked={!isTV && profile.hasPin}
+            onPress={() => join(profile)}
           />
         ))}
         {anyAdmin ? (

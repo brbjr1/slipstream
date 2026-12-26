@@ -9,8 +9,9 @@
  * shared with others stay theirs.
  *
  * Switching keeps the signed-in thing and changes who it acts as: a browser gets a new session
- * (the old one ends), a household device keeps its token and now acts as the profile. Guests
- * cannot switch or be switched to.
+ * (the old one ends), a household device keeps its token and now acts as the profile. An admin's
+ * own phone or tablet stays theirs and is signed in as the profile as well. Guests cannot switch
+ * or be switched to.
  */
 import { and, count, eq, inArray, isNull, ne, notInArray } from "drizzle-orm";
 import { Clock, Context, Effect, Layer } from "effect";
@@ -463,8 +464,9 @@ const makeProfiles = Effect.gen(function* () {
     if (viewer.kind !== "household") return yield* new Forbidden();
     const target = yield* findRow(userId);
     if (target.kind !== "household") return yield* new Forbidden();
-    // A personal phone or tablet stays its owner's; only browsers and household devices switch.
-    if (principal.deviceId !== undefined && !principal.household) return yield* new Forbidden();
+    // Somebody's own phone or tablet stays theirs; only an admin may add another profile to it.
+    const personal = principal.deviceId !== undefined && !principal.household;
+    if (personal) yield* requireAdmin(actor);
     const lock = lockOf(actor, target);
     if (lock !== undefined) {
       if (secret === undefined || secret === "") {
@@ -480,6 +482,19 @@ const makeProfiles = Effect.gen(function* () {
       return issued;
     }
     const deviceId = principal.deviceId;
+    if (personal) {
+      const [own] = yield* read
+        .select()
+        .from(devices)
+        .where(eq(devices.id, deviceId))
+        .pipe(Effect.orDie);
+      if (own === undefined) return yield* new Forbidden();
+      const issued = yield* auth.issue(target, { name: own.name, kind: own.kind });
+      yield* Effect.logInfo("Signed an admin's device in as another profile").pipe(
+        Effect.annotateLogs({ profile: target.id, deviceId }),
+      );
+      return issued;
+    }
     const device = yield* write
       .transaction((tx) =>
         Effect.gen(function* () {
