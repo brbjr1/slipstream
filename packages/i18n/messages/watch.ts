@@ -11,6 +11,15 @@ type F = Formatters;
 /** The watch area of the catalogue. */
 export const watch = defineArea({
   en: {
+    player_breaks: "Commercials",
+    player_breaks_ask: "Ask to skip",
+    player_breaks_auto: "Skip by itself",
+    player_breaks_off: "Off",
+    player_break_skip: "Skip commercials",
+    player_break_skip_tv: "Press right to skip commercials",
+    player_break_skipped: (p: { clock: string }) => `Skipped ${p.clock}`,
+    player_break_back: "Go back",
+    player_break_back_tv: "Press left to go back",
     player_stats_kbps: (p: { kbps: number }, f: F) => f.bitrate(p.kbps * 1000),
     player_stats_frames: (p: { dropped: number; total: number }, f: F) =>
       `${f.number(p.dropped)} of ${f.number(p.total)}`,
@@ -153,6 +162,15 @@ export const watch = defineArea({
     player_sub_live_at_time: (p: { start: Date }, f: F) => `live at ${f.time(p.start)}`,
   },
   de: {
+    player_breaks: "Werbung",
+    player_breaks_ask: "Überspringen anbieten",
+    player_breaks_auto: "Selbst überspringen",
+    player_breaks_off: "Aus",
+    player_break_skip: "Werbung überspringen",
+    player_break_skip_tv: "Rechts drücken, um Werbung zu überspringen",
+    player_break_skipped: (p) => `${p.clock} übersprungen`,
+    player_break_back: "Zurück",
+    player_break_back_tv: "Links drücken, um zurückzugehen",
     player_stats_kbps: (p, f) => f.bitrate(p.kbps * 1000),
     player_stats_frames: (p, f) => `${f.number(p.dropped)} von ${f.number(p.total)}`,
     player_stats_dropped: "Verlorene Bilder",
@@ -284,6 +302,7 @@ export const watch = defineArea({
     player_sub_live_at_time: (p, f) => `live um ${f.time(p.start)}`,
   },
   samples: {
+    player_break_skipped: { clock: "3:10" },
     player_stats_kbps: { kbps: 6200 },
     player_stats_frames: { dropped: 3, total: 41250 },
     player_stats_seconds: { seconds: 8.4 },

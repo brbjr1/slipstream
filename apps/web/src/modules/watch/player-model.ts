@@ -1,4 +1,4 @@
-import type { Band, TimelineData, TimeSpan } from "@slipstream/domain";
+import type { Band, CommercialBreak, TimelineData, TimeSpan } from "@slipstream/domain";
 import {
   AT_LIVE_TOLERANCE,
   clockGaps,
@@ -33,6 +33,8 @@ export interface PlayerSubject {
   readonly bands?: readonly Band[];
   /** Where the source dropped out, wall clock. */
   readonly gaps?: readonly TimeSpan[];
+  /** Finished: its commercial breaks, from its first second. */
+  readonly breaks?: readonly CommercialBreak[];
 }
 
 /** Playback mapped onto the window, everything in epoch ms (finished: window start + position). */
@@ -93,6 +95,14 @@ export const playerPosition = (
         end: start + lengthMs,
         captured: { start, end: capturedEnd },
         playhead: start + offsetMs,
+        ...(subject.breaks
+          ? {
+              breaks: subject.breaks.map((at) => ({
+                start: start + at.startMs,
+                end: start + at.endMs,
+              })),
+            }
+          : {}),
         ...(subject.gaps ? { gaps: subject.gaps } : {}),
         ...(subject.marks ? { marks: subject.marks } : {}),
         ...(subject.bands ? { bands: subject.bands } : {}),

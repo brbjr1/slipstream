@@ -191,6 +191,9 @@ export function Timeline({
           {layout.captured ? <div className="tl-captured" style={span(layout.captured)} /> : null}
           {layout.played ? <div className="tl-played" style={span(layout.played)} /> : null}
           {layout.behind ? <div className="tl-behind" style={span(layout.behind)} /> : null}
+          {layout.breaks.map((run) => (
+            <div key={run.left} className="tl-break" style={span(run)} />
+          ))}
           {layout.gaps.map((gap) => (
             <div key={gap.left} className="tl-hole" style={span(gap)} />
           ))}

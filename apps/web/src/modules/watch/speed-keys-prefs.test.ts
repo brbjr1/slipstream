@@ -87,6 +87,7 @@ describe("player preferences", () => {
           [prefKeys.quality]: "nonsense",
           [prefKeys.stats]: "true",
           [prefKeys.audioLanguage]: "klingon",
+          [prefKeys.breaks]: "auto",
         }),
       ),
     ).toEqual({
@@ -96,6 +97,7 @@ describe("player preferences", () => {
       quality: "auto",
       audioLanguage: "app",
       stats: true,
+      breaks: "auto",
     });
   });
 

@@ -3,7 +3,7 @@ import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from 
 import type { PlaybackSource, RecordingEntry } from "@slipstream/api";
 import type { Channel, FitMode } from "@slipstream/domain";
 import { useSaveProgress } from "~/api/mutations.ts";
-import { formatClock } from "~/i18n/formats.ts";
+import { formatClock, formatPosition } from "~/i18n/formats.ts";
 import { m } from "@slipstream/i18n";
 import { setMiniPlayerItem } from "~/shell/mini-player-store.ts";
 import { goPrefixMs } from "~/shell/shortcuts.ts";
@@ -13,7 +13,7 @@ import { Badge } from "~/ui/controls.tsx";
 import { Icon } from "~/ui/icon.tsx";
 import { BackIcon, ExitFullscreenIcon, FullscreenIcon, PanelIcon } from "~/ui/icons.ts";
 import { useOverlay, useOverlayBinding } from "~/ui/overlay/use-overlay.tsx";
-import { IconButton } from "~/ui/primitives/button.tsx";
+import { Button, IconButton } from "~/ui/primitives/button.tsx";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "~/ui/primitives/tabs.tsx";
 import { Sheet } from "~/ui/sheet/sheet.tsx";
 import { LoadingScope, Sk } from "~/ui/skeleton.tsx";
@@ -57,6 +57,7 @@ import { readoutFor } from "./readout.ts";
 import { type StartAt, useHlsPlayback } from "./use-hls-playback.ts";
 import { usePinchFit } from "./use-pinch-fit.ts";
 import { usePlaybackSession } from "./use-playback-session.ts";
+import { useBreakSkip } from "./use-break-skip.ts";
 import { useWantedAudioLanguage } from "./use-audio-language.ts";
 import {
   type PlayerLayout,
@@ -251,6 +252,20 @@ export function Player(props: PlayerProps) {
   const seekTime = (time: number) => {
     if (position) seekTo(position.mediaTimeAt(time));
   };
+  const breakSkip = useBreakSkip({
+    breaks: props.subject.breaks,
+    mode: prefs.breaks,
+    positionMs: position?.offsetMs,
+    seek: (ms) => {
+      if (position) seekTime(position.timeline.start + ms);
+    },
+  });
+  /** An arrow: → in a break skips it, ← right after a skip takes it back, else 10 s or 60 s. */
+  const seekKey = (seconds: number) => {
+    if (seconds > 0 && breakSkip.skip !== undefined) breakSkip.skip();
+    else if (seconds < 0 && breakSkip.skipped !== undefined) breakSkip.skipped.undo();
+    else seekBy(seconds);
+  };
   const fromStart = () => {
     if (!position) return;
     const target = fromStartTime(props.subject, position);
@@ -298,7 +313,7 @@ export function Player(props: PlayerProps) {
     panelOpen,
     act: {
       toggle: togglePlay,
-      seek: seekBy,
+      seek: seekKey,
       fromStart,
       goLive,
       // From the remembered level, so ↑ while muted brings the sound back where it was.
@@ -366,6 +381,11 @@ export function Player(props: PlayerProps) {
         : undefined,
     stats: prefs.stats,
     onStats: (stats) => savePrefs({ stats }),
+    // Only for a recording that has breaks.
+    breaks:
+      props.subject.breaks === undefined || props.subject.breaks.length === 0
+        ? undefined
+        : { value: prefs.breaks, onChange: (breaks) => savePrefs({ breaks }) },
   };
   const details = detailRows({
     plan: rung?.plan,
@@ -584,6 +604,17 @@ export function Player(props: PlayerProps) {
             />
           </aside>
         )}
+        <BreakButton
+          skip={breakSkip.skip}
+          skipped={breakSkip.skipped}
+          className={
+            layout === "portrait"
+              ? "bottom-2 left-2"
+              : layout === "short"
+                ? "right-[max(16px,var(--safe-r))] bottom-[calc(var(--safe-b)+150px)]"
+                : "right-[max(24px,var(--safe-r))] bottom-[calc(var(--safe-b)+210px)]"
+          }
+        />
         <div
           aria-live="polite"
           className={cn(
@@ -626,6 +657,35 @@ export function Player(props: PlayerProps) {
         />
       ) : null}
       <InfoSheet rows={details} {...(recordingControls ? { recording: recordingControls } : {})} />
+    </div>
+  );
+}
+
+/**
+ * "Skip commercials" while a break plays, and "Skipped 3:10 · Go back" right after a skip. It
+ * stays when the rest of the chrome fades: a break is when nobody touches anything.
+ */
+function BreakButton({
+  skip,
+  skipped,
+  className,
+}: {
+  skip: (() => void) | undefined;
+  skipped: { readonly lengthMs: number; readonly undo: () => void } | undefined;
+  className: string;
+}) {
+  if (skip === undefined && skipped === undefined) return null;
+  return (
+    <div className={cn("absolute z-5", className)} aria-live="polite">
+      {skipped !== undefined ? (
+        <Button size="sm" onClick={skipped.undo}>
+          {`${m.player_break_skipped({ clock: formatPosition(skipped.lengthMs) })} · ${m.player_break_back()}`}
+        </Button>
+      ) : skip !== undefined ? (
+        <Button size="sm" onClick={skip}>
+          {m.player_break_skip()}
+        </Button>
+      ) : null}
     </div>
   );
 }

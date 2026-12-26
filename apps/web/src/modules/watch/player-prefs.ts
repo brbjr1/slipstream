@@ -1,10 +1,13 @@
 import { useSyncExternalStore } from "react";
 import {
   type AudioLanguagePreference,
+  type BreakSkipMode,
   defaultAudioLanguagePreference,
+  defaultBreakSkip,
   defaultFit,
   type FitMode,
   parseAudioLanguagePreference,
+  parseBreakSkip,
   type QualityChoice,
   qualityChoices,
 } from "@slipstream/domain";
@@ -26,6 +29,8 @@ export interface PlayerPrefs {
   readonly audioLanguage: AudioLanguagePreference;
   /** The playback stats overlay. */
   readonly stats: boolean;
+  /** What happens at a recording's commercial breaks. */
+  readonly breaks: BreakSkipMode;
 }
 
 /** A fresh device: fill, full volume, sound on, automatic quality. */
@@ -36,6 +41,7 @@ export const defaultPrefs: PlayerPrefs = {
   quality: "auto",
   audioLanguage: defaultAudioLanguagePreference,
   stats: false,
+  breaks: defaultBreakSkip,
 };
 
 /** The storage keys, one per preference. */
@@ -46,6 +52,7 @@ export const prefKeys = {
   quality: "ss-player.quality",
   audioLanguage: "ss-player.audioLanguage",
   stats: "ss-player.stats",
+  breaks: "ss-player.breaks",
 } as const;
 
 /** The part of `Storage` the preferences use, so tests can pass a plain map. */
@@ -77,6 +84,7 @@ export const readPrefs = (storage: PrefStorage | undefined): PlayerPrefs => {
     quality: qualityChoices.find((choice) => choice === quality) ?? defaultPrefs.quality,
     audioLanguage: parseAudioLanguagePreference(audioLanguage),
     stats: stats === "true",
+    breaks: parseBreakSkip(read(storage, prefKeys.breaks)),
   };
 };
 
@@ -116,6 +124,7 @@ export const savePrefs = (patch: Partial<PlayerPrefs>): void => {
   if (patch.muted !== undefined) write(prefKeys.muted, String(patch.muted));
   if (patch.quality !== undefined) write(prefKeys.quality, patch.quality);
   if (patch.stats !== undefined) write(prefKeys.stats, String(patch.stats));
+  if (patch.breaks !== undefined) write(prefKeys.breaks, patch.breaks);
   if (patch.audioLanguage !== undefined) write(prefKeys.audioLanguage, patch.audioLanguage);
   const next = { ...snapshot(), ...patch };
   cached = { key: JSON.stringify(next), prefs: next };

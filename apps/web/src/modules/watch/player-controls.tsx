@@ -30,7 +30,9 @@ import type { MediaTrack } from "./use-hls-playback.ts";
 import {
   type AudioLanguagePreference,
   audioLanguagePreferences,
+  type BreakSkipMode,
   type FitMode,
+  parseBreakSkip,
   playbackSpeeds,
   type QualityChoice,
   qualityChoices,
@@ -263,6 +265,20 @@ function OptionsMenu({ model, trigger }: { model: ControlsModel; trigger: ReactE
             if (value !== model.fit) model.onFit();
           },
         },
+        ...(model.breaks === undefined
+          ? []
+          : [
+              {
+                label: m.player_breaks(),
+                value: model.breaks.value,
+                options: [
+                  { value: "ask", label: m.player_breaks_ask() },
+                  { value: "auto", label: m.player_breaks_auto() },
+                  { value: "off", label: m.player_breaks_off() },
+                ],
+                onChange: (value: string) => model.breaks?.onChange(parseBreakSkip(value)),
+              },
+            ]),
         {
           label: m.player_quality(),
           value: model.quality,
@@ -393,6 +409,10 @@ export interface ControlsModel {
   /** The playback stats overlay. */
   readonly stats: boolean;
   readonly onStats: (on: boolean) => void;
+  /** What happens at commercial breaks; absent for something without any. */
+  readonly breaks:
+    | { readonly value: BreakSkipMode; readonly onChange: (mode: BreakSkipMode) => void }
+    | undefined;
 }
 
 /**

@@ -109,6 +109,14 @@
   border-radius: 0;
   background: color-mix(in oklab, var(--brand) 35%, transparent);
 }
+/* A commercial break: darker, over what was captured and what was played alike. */
+.tl-break {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  min-width: 2px;
+  background: color-mix(in oklab, var(--sunken) 55%, transparent);
+}
 /* A gap reads as what it is, nothing captured there: the bare track over whatever was drawn. */
 .tl-hole {
   position: absolute;

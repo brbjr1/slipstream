@@ -139,6 +139,7 @@ export function RecordingPlayerPage({ id, search }: { id: RecordingId; search: R
       marks: [epochMs(entry.start), epochMs(entry.end)],
       bands: bandsIn(guide.data ?? [], entry.channelId, span.start, span.end),
       gaps: gapsOf(entry, now),
+      ...(entry.breaks === undefined || running ? {} : { breaks: entry.breaks }),
     },
     poster: artwork,
     back: "recordings",

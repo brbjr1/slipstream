@@ -28,6 +28,8 @@ export interface TimelineData {
   readonly captured?: TimeSpan;
   /** Where the source dropped out. Only the parts inside `captured` are drawn. */
   readonly gaps?: readonly TimeSpan[];
+  /** Commercial breaks, shaded on the bar. */
+  readonly breaks?: readonly TimeSpan[];
   /** Programme start and end ticks from the guide, drawn above the track. */
   readonly marks?: readonly number[];
   /** Your position. Absent when you have none: then there is no amber knob (SPEC §3.1). */
@@ -66,6 +68,7 @@ export interface TimelineLayout {
   /** The amber band from your position to the live edge: how far behind you are. */
   readonly behind: Segment | undefined;
   readonly gaps: readonly Segment[];
+  readonly breaks: readonly Segment[];
   readonly marks: readonly number[];
   readonly bands: readonly BandLayout[];
   readonly playhead: number | undefined;
@@ -155,6 +158,9 @@ export const layoutTimeline = (data: TimelineData): TimelineLayout => {
           .map((gap) => segmentOf(data, gap))
           .filter((gap): gap is Segment => gap !== undefined)
       : [],
+    breaks: (data.breaks ?? [])
+      .map((at) => segmentOf(data, at))
+      .filter((at): at is Segment => at !== undefined),
     marks: (data.marks ?? [])
       .filter((mark) => mark > data.start && mark < data.end)
       .map((mark) => positionOf(data, mark)),
