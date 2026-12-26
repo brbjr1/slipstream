@@ -4,6 +4,7 @@ import {
   Artwork,
   ChannelId,
   CollectionId,
+  CommercialBreak,
   DAY,
   GroupPath,
   Instant,
@@ -74,6 +75,8 @@ export const RecordingEntry = Recording.mapFields(
      * when nothing was captured.
      */
     exportPath: Schema.optionalKey(Schema.String),
+    /** Its commercial breaks, in order; absent until they were looked for. */
+    breaks: Schema.optionalKey(Schema.Array(CommercialBreak)),
     /** On a repeat: the damaged recording it replaces ("Replaces the recording from Sun 22"). */
     replaces: Schema.optionalKey(ReplacesRef),
     /** On a damaged recording of a series recording: where its search for a repeat stands. */

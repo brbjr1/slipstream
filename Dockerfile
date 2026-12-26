@@ -28,6 +28,18 @@ ADD --checksum=sha256:21e7f67d3fe70b4c757f8c5064f1317e2580a08b3b84460b7a79af0a99
     /jellyfin-ffmpeg.deb
 FROM ffmpeg-${TARGETARCH} AS ffmpeg
 
+# Comskip finds the commercial breaks in finished recordings (docs/configuration.md,
+# SLIPSTREAM_COMSKIP). Debian has no package of it. This fork is the one Channels DVR maintains:
+# it carries on the original (github.com/erikkaashoek/Comskip) and judges a recording again from
+# its measurements, which the server relies on. GPL-2.0; pinned by commit.
+FROM node AS comskip
+ADD https://github.com/fancybits/comskip.git#cd91e885241a5388af7def37a84fc9fa21c66057 /src
+WORKDIR /src
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends build-essential autoconf automake libtool \
+      pkg-config libargtable2-dev libavformat-dev libavcodec-dev libavutil-dev libswscale-dev \
+ && ./autogen.sh && ./configure && make -j4 comskip && strip comskip
+
 FROM node AS build
 WORKDIR /repo
 # pnpm from packageManager, so package.json stays the one place its version is pinned. Node 25+
@@ -57,11 +69,13 @@ RUN node scripts/stamp-version.ts "$APP_VERSION" "$APP_REVISION"
 FROM node AS runtime
 # tini reaps ffmpeg processes and forwards signals; DejaVu is the fake source's overlay font.
 # jellyfin-ffmpeg installs into /usr/lib/jellyfin-ffmpeg (ffmpeg, ffprobe, vainfo) and pulls its
-# libraries from Debian.
+# libraries from Debian. The libav* packages and libargtable2 are Comskip's.
 RUN --mount=type=bind,from=ffmpeg,source=/jellyfin-ffmpeg.deb,target=/tmp/jellyfin-ffmpeg.deb \
     apt-get update \
  && apt-get install -y --no-install-recommends tini fonts-dejavu-core /tmp/jellyfin-ffmpeg.deb \
+      libargtable2-0 libavformat61 libavcodec61 libavutil59 libswscale8 \
  && rm -rf /var/lib/apt/lists/*
+COPY --from=comskip /src/comskip /usr/local/bin/comskip
 WORKDIR /app
 COPY --from=build /repo/package.json /repo/pnpm-workspace.yaml ./
 COPY --from=build /repo/node_modules node_modules
@@ -80,6 +94,7 @@ ENV NODE_ENV=production \
     SLIPSTREAM_WEB_DIR=/app/apps/web/dist \
     SLIPSTREAM_FFMPEG=/usr/lib/jellyfin-ffmpeg/ffmpeg \
     SLIPSTREAM_FFPROBE=/usr/lib/jellyfin-ffmpeg/ffprobe \
+    SLIPSTREAM_COMSKIP=/usr/local/bin/comskip \
     PATH=/usr/lib/jellyfin-ffmpeg:$PATH \
     SLIPSTREAM_MDNS=false
 USER node

@@ -9,6 +9,7 @@ import {
   ChannelId,
   type Collection,
   CollectionId,
+  type CommercialBreak,
   type EpisodeHistoryEntry,
   exportPath,
   type FollowedRule,
@@ -31,6 +32,7 @@ import {
   channels,
   collections,
   recordingDeclines,
+  recordingBreaks,
   recordingFiles,
   recordingLabels,
   recordingOwners,
@@ -67,6 +69,8 @@ export interface StoredRecording {
    * until written.
    */
   readonly filePath: string | undefined;
+  /** Its commercial breaks (`recordings/breaks.ts`); absent until they were looked for. */
+  readonly breaks: ReadonlyArray<CommercialBreak> | undefined;
 }
 
 /** The retained range of a recording in epoch ms: programme times plus padding, cut at a stop. */
@@ -132,6 +136,7 @@ const toRecording = (
   labels: ReadonlyArray<string>,
   declinedBy: ReadonlyArray<string>,
   filePath: string | undefined,
+  breaks: ReadonlyArray<CommercialBreak> | undefined,
 ): StoredRecording => {
   const ownersAddedBy: Record<UserId, RuleId> = {};
   for (const owner of owners) {
@@ -146,6 +151,7 @@ const toRecording = (
     declinedBy: declinedBy.map((id) => UserId.make(id)),
     ownersAddedBy,
     filePath,
+    breaks,
     recording: {
       id: RecordingId.make(row.id),
       ...opt("programmeId", row.programmeId === null ? null : ProgrammeId.make(row.programmeId)),
@@ -228,6 +234,11 @@ export const loadRecordings = (db: Database | Transaction, where?: SQL) =>
         .from(recordingFiles)
         .where(of(recordingFiles.recordingId))).map((row) => [row.id, row.path]),
     );
+    const breaks = new Map(
+      (yield* db.select().from(recordingBreaks).where(of(recordingBreaks.recordingId))).map(
+        (row) => [row.recordingId, row.breaks],
+      ),
+    );
     const ownersById = groupBy(owners, (row) => row.recordingId);
     const labelsById = groupBy(labels, (row) => row.recordingId);
     const declinedById = groupBy(declines, (row) => row.recordingId);
@@ -244,6 +255,7 @@ export const loadRecordings = (db: Database | Transaction, where?: SQL) =>
           (labelsById.get(row.id) ?? []).map((label) => label.label),
           (declinedById.get(row.id) ?? []).map((decline) => decline.userId),
           files.get(row.id),
+          breaks.get(row.id),
         ),
       );
     }

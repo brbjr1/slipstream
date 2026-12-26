@@ -30,6 +30,7 @@ export const testSettings = (
   sourceCheckIntervalMillis: 3_600_000,
   ffmpegPath: "ffmpeg",
   ffprobePath: "ffprobe",
+  comskipPath: undefined,
   freeSpaceFloorBytes: 0,
   advertise: false,
   startupChecks: false,

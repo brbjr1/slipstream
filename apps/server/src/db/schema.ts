@@ -24,6 +24,7 @@ import {
   type AvatarTone,
   type CaptureError,
   type CaptureStats,
+  type CommercialBreak,
   type CollectionLayout,
   type DeviceKind,
   type EpisodeClass,
@@ -647,6 +648,18 @@ export const recordingFileSegments = table(
     index("recording_file_segments_segment_idx").on(t.captureId, t.sequence),
   ],
 );
+
+/**
+ * The commercial breaks found in a finished recording's file (`recordings/breaks.ts`). A row with
+ * no breaks was looked at and has none (or could not be read), so it is not looked at again.
+ */
+export const recordingBreaks = table("recording_breaks", {
+  recordingId: text()
+    .primaryKey()
+    .references(() => recordings.id, { onDelete: "cascade" }),
+  breaks: json<ReadonlyArray<CommercialBreak>>().notNull(),
+  createdAt: millis().notNull(),
+});
 
 /** ffmpeg log lines worth keeping per capture (warnings and errors). */
 export const captureLogs = table(

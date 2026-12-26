@@ -308,6 +308,7 @@ const makeRecordings = Effect.gen(function* () {
       positionMillis: progress.positionMillis,
       artwork: recordingArtwork(stored, context.artworkOrder),
       ...(file === undefined ? {} : { exportPath: file }),
+      ...(stored.breaks === undefined ? {} : { breaks: stored.breaks }),
       ...(replaces === undefined ? {} : { replaces }),
       ...(rerun === undefined ? {} : { rerun }),
     } satisfies RecordingEntry;

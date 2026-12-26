@@ -72,6 +72,8 @@ export interface ServerSettings {
   readonly ffmpegPath: string;
   /** The ffprobe binary, for stream information. */
   readonly ffprobePath: string;
+  /** Comskip, which finds commercial breaks in finished recordings; without it none are looked for. */
+  readonly comskipPath: string | undefined;
   /** Free space the disk guard keeps in the cache: DVR windows shrink first, then retention. */
   readonly freeSpaceFloorBytes: number;
   /** Announce the server on the local network (mDNS / DNS-SD `_slipstream._tcp`). */
@@ -145,6 +147,7 @@ const fromEnv = () =>
     webDir: optional(Config.NonEmptyString("SLIPSTREAM_WEB_DIR")),
     ffmpegPath: Config.NonEmptyString("SLIPSTREAM_FFMPEG").pipe(Config.withDefault("ffmpeg")),
     ffprobePath: optional(Config.NonEmptyString("SLIPSTREAM_FFPROBE")),
+    comskipPath: optional(Config.NonEmptyString("SLIPSTREAM_COMSKIP")),
     freeSpaceFloorGb: Config.Number("SLIPSTREAM_FREE_SPACE_FLOOR_GB").pipe(
       Config.withDefault(DEFAULT_FREE_SPACE_FLOOR_BYTES / 1024 ** 3),
     ),
@@ -168,6 +171,7 @@ const fromEnv = () =>
       sourceCheckIntervalMillis: 60_000,
       ffmpegPath: raw.ffmpegPath,
       ffprobePath: raw.ffprobePath ?? siblingFfprobe(raw.ffmpegPath),
+      comskipPath: raw.comskipPath,
       freeSpaceFloorBytes: Math.max(0, Math.round(raw.freeSpaceFloorGb * 1024 ** 3)),
       advertise: raw.advertise,
       startupChecks: raw.startupChecks,

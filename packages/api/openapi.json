@@ -11499,6 +11499,12 @@
           "exportPath": {
             "type": "string"
           },
+          "breaks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CommercialBreak"
+            }
+          },
           "replaces": {
             "$ref": "#/components/schemas/ReplacesRef"
           },
@@ -11602,6 +11608,46 @@
           "recordingId",
           "start",
           "channelId"
+        ],
+        "additionalProperties": false
+      },
+      "CommercialBreak": {
+        "type": "object",
+        "properties": {
+          "startMs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "endMs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "sure": {
+            "type": "object",
+            "properties": {
+              "startMs": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "endMs": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "startMs",
+              "endMs"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "startMs",
+          "endMs"
         ],
         "additionalProperties": false
       },

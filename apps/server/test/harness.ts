@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { Clock, Context, Duration, Effect, Exit, Layer, References, Scope } from "effect";
 import { HttpServer } from "effect/http";
 import { OnlineArtwork } from "../src/artwork/online-artwork.ts";
+import { findBreaks } from "../src/recordings/breaks.ts";
 import { writeRecordingFiles } from "../src/recordings/files.ts";
 import { ServerConfig, type ServerSettings } from "../src/config.ts";
 import { Db, type DbShape } from "../src/db/client.ts";
@@ -26,6 +27,8 @@ export interface TestServer {
   readonly lookUpOnlineArtwork: () => Promise<void>;
   /** Writes finished recordings' files (and deletes orphans) now instead of every minute. */
   readonly writeRecordingFiles: () => Promise<void>;
+  /** Looks for commercial breaks now, with the Comskip at this path. */
+  readonly findBreaks: (comskip: string) => Promise<void>;
   /** One of the server's services, to drive or inspect it directly. */
   readonly service: <I, S>(tag: Context.Key<I, S>) => S;
   /** Moves the server's clock on by `millis` (sleeps still take real time). */
@@ -111,6 +114,13 @@ export const startTestServer = async (
           writeRecordingFiles.pipe(
             Effect.provideContext(context),
             Effect.provideService(References.MinimumLogLevel, "Error"),
+          ),
+        ),
+      findBreaks: (comskip) =>
+        Effect.runPromise(
+          findBreaks(comskip).pipe(
+            Effect.provideContext(context),
+            Effect.provideService(References.MinimumLogLevel, "Fatal"),
           ),
         ),
       // The server's own services are in its context; a test names one it knows is there.

@@ -31,7 +31,7 @@ export {
   type RecordingPlaylistOptions,
 } from "./capture/playlist.ts";
 export { probe, type ProbeOptions } from "./capture/probe.ts";
-export type { Completed } from "./capture/process.ts";
+export { type Completed, spawnScoped } from "./capture/process.ts";
 export { FfmpegRunner, type RunOptions } from "./capture/runner.ts";
 export {
   ffmpegVersion,
