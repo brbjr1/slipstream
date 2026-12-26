@@ -5,6 +5,7 @@ import {
   guideFromOf,
   keptAddresses,
   type LogoFrom,
+  type NewChannels,
   partWithProblem,
   type PlaylistFrom,
   refreshChoices,
@@ -44,7 +45,6 @@ import { sourceActions } from "./api.ts";
 import { ResultNote } from "./parts.tsx";
 import { FormSkeleton } from "./SourcesSkeletons.tsx";
 import { useRefreshAfterChange } from "./use-sources.ts";
-import { SwitchRow } from "../users/parts.tsx";
 import { streamPickerHref, usePickerQueries } from "./use-stream-picker.ts";
 
 /** Stands in for the source of a form that adds one. */
@@ -200,6 +200,13 @@ const SourceFormBody = ({ source }: { readonly source: SourceView | undefined })
   const guideFrom = guideFromOf(draft);
   const refresh = refreshOf(draft);
   const ownNumbers = usesSourceNumbers(draft);
+  const newChannels = draft.newChannels ?? "leave";
+  const newHint = {
+    leave: m.source_new_leave_hint(),
+    groups: m.source_new_groups_hint(),
+    all: m.source_new_all_hint(),
+  }[newChannels];
+  const removeGone = draft.removeGone === true;
   const added = (groups.data ?? []).reduce((sum, group) => sum + group.added, 0);
   const moving = channelsToRenumber(source, draft, added);
   /** Shows the problems, with the part the first one is in. True when there are none. */
@@ -498,16 +505,35 @@ const SourceFormBody = ({ source }: { readonly source: SourceView | undefined })
                 />
               </View>
             </View>
-            <View style={{ marginHorizontal: -em, paddingBottom: 0.8 * em }}>
-              <SwitchRow
-                title={m.source_auto_add()}
-                value={draft.autoAddNew ?? false}
-                onChange={(autoAddNew) => set({ autoAddNew })}
+            <Choice<NewChannels>
+              label={m.source_new()}
+              value={newChannels}
+              options={[
+                ["leave", m.source_new_leave()],
+                ["groups", m.source_new_groups()],
+                ["all", m.source_new_all()],
+              ]}
+              hint={newHint}
+              onChange={(next) => set({ newChannels: next })}
+            />
+            <Choice<"keep" | "remove">
+              label={m.source_gone()}
+              value={removeGone ? "remove" : "keep"}
+              options={[
+                ["keep", m.source_gone_keep()],
+                ["remove", m.source_gone_remove()],
+              ]}
+              hint={removeGone ? m.source_gone_remove_hint() : m.source_gone_keep_hint()}
+              onChange={(next) => set({ removeGone: next === "remove" })}
+            />
+            {removeGone ? (
+              <FormField
+                label={m.source_gone_days()}
+                value={draft.goneDays ?? ""}
+                onChangeText={(goneDays) => set({ goneDays })}
+                keyboardType="number-pad"
               />
-              <View style={{ marginTop: -0.7 * em, paddingHorizontal: em }}>
-                <Note text={m.source_auto_add_hint()} />
-              </View>
-            </View>
+            ) : null}
           </>
         ) : null}
         {source === undefined ? (

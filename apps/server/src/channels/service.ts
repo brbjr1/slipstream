@@ -69,6 +69,7 @@ import {
   liveChannel,
   loadChannelGroups,
   loadGuideIcons,
+  softRemove,
   takenNumbers,
   toChannel,
 } from "./lineup.ts";
@@ -148,20 +149,6 @@ const numbering = (tx: Transaction) =>
 const placeIn = (tx: Transaction, ids: ReadonlyArray<ChannelId>, start: number) =>
   Effect.gen(function* () {
     yield* applyNumbers(tx, placeNumbers(yield* numbering(tx), ids, start));
-  });
-
-/**
- * Soft-removes channels inside a transaction: `removedAt` set, stream links dropped so the
- * streams return to their sources' pools. Recordings, captures, history and rules stay.
- */
-const softRemove = (tx: Transaction, ids: ReadonlyArray<string>, now: number) =>
-  Effect.gen(function* () {
-    if (ids.length === 0) return;
-    yield* tx.delete(channelStreams).where(inArray(channelStreams.channelId, [...ids]));
-    yield* tx
-      .update(channels)
-      .set({ removedAt: now })
-      .where(inArray(channels.id, [...ids]));
   });
 
 /** Sets a profile's own star; everyone else keeps theirs. */

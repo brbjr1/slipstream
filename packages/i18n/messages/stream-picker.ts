@@ -56,8 +56,21 @@ export const streamPicker = defineArea({
     picker_quality_fhd: "FHD",
     picker_quality_hd: "HD",
     picker_quality_sd: "SD",
-    source_auto_add: "Add new streams automatically",
-    source_auto_add_hint: "New streams in groups you added become channels on the next refresh.",
+    source_new: "New channels",
+    source_new_leave: "Leave for me",
+    source_new_groups: "Add in my groups",
+    source_new_all: "Add all",
+    source_new_leave_hint: "They wait under Needs review until you add them.",
+    source_new_groups_hint: "New ones in groups you already use are added at the next refresh.",
+    source_new_all_hint:
+      "Every channel of this source is added, new ones at the next refresh. One you remove isn't added again.",
+    source_gone: "Channels that disappear",
+    source_gone_keep: "Keep",
+    source_gone_remove: "Remove",
+    source_gone_keep_hint: "They stay in the guide and are listed under Needs review.",
+    source_gone_days: "After how many days",
+    source_gone_remove_hint:
+      "Recordings stay. A channel is kept while another source has it or something is scheduled to record on it. If most channels disappear at once, none are removed.",
     source_own_numbers_hint:
       "Its channels keep their own numbers, like 2.1. A number another channel has stays with that one.",
     source_part_channels: "Channels",
@@ -145,9 +158,22 @@ export const streamPicker = defineArea({
     picker_quality_sd: "SD",
     source_own_numbers_hint:
       "Ihre Sender behalten ihre eigenen Nummern, etwa 2.1. Eine Nummer, die ein anderer Sender hat, bleibt bei diesem.",
-    source_auto_add: "Neue Streams automatisch hinzufügen",
-    source_auto_add_hint:
-      "Neue Streams in Gruppen, die du hinzugefügt hast, werden beim nächsten Aktualisieren zu Sendern.",
+    source_new: "Neue Sender",
+    source_new_leave: "Mir überlassen",
+    source_new_groups: "In meinen Gruppen",
+    source_new_all: "Alle hinzufügen",
+    source_new_leave_hint: "Sie warten unter „Zu prüfen“, bis du sie hinzufügst.",
+    source_new_groups_hint:
+      "Neue in Gruppen, die du schon nutzt, kommen beim nächsten Aktualisieren dazu.",
+    source_new_all_hint:
+      "Jeder Sender dieser Quelle wird hinzugefügt, neue beim nächsten Aktualisieren. Einer, den du entfernst, kommt nicht wieder dazu.",
+    source_gone: "Verschwundene Sender",
+    source_gone_keep: "Behalten",
+    source_gone_remove: "Entfernen",
+    source_gone_keep_hint: "Sie bleiben im Programm und stehen unter „Zu prüfen“.",
+    source_gone_days: "Nach wie vielen Tagen",
+    source_gone_remove_hint:
+      "Aufnahmen bleiben. Ein Sender bleibt, solange eine andere Quelle ihn hat oder dort eine Aufnahme geplant ist. Verschwinden die meisten auf einmal, wird keiner entfernt.",
     source_part_channels: "Sender",
     source_part_options: "Optionen",
     source_from: "Playlist",

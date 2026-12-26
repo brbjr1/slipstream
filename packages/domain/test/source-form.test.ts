@@ -66,22 +66,34 @@ describe("source form", () => {
       guide: "http://a/g.xml",
       limit: "2",
       kept: "",
-      autoAddNew: false,
+      newChannels: "leave",
+      removeGone: false,
+      goneDays: "3",
       useSourceNumbers: false,
     });
     expect(sourceDraftOf(undefined).name).toBe("");
   });
 
-  it("sends adding new streams automatically only when it is on or changed", () => {
-    expect(sourceInput(draft)).not.toHaveProperty("autoAddNew");
-    expect(sourceInput({ ...draft, autoAddNew: true })).toMatchObject({ autoAddNew: true });
-    expect(sourceEdit(stored, sourceDraftOf(stored))).not.toHaveProperty("autoAddNew");
-    expect(sourceEdit(stored, { ...sourceDraftOf(stored), autoAddNew: true })).toMatchObject({
-      autoAddNew: true,
-    });
+  it("sends what happens to new and gone channels only when it is set or changed", () => {
+    const opened = sourceDraftOf(stored);
+    for (const sent of [sourceInput(draft), sourceEdit(stored, opened)]) {
+      expect(sent).not.toHaveProperty("autoAddNew");
+      expect(sent).not.toHaveProperty("removeGoneDays");
+    }
+    expect(sourceInput({ ...draft, newChannels: "groups" })).not.toHaveProperty("autoAddAll");
+    const wanted = { newChannels: "all", removeGone: true, goneDays: "" } as const;
+    const all = { autoAddNew: true, autoAddAll: true, removeGoneDays: 3 };
+    expect(sourceInput({ ...draft, ...wanted })).toMatchObject(all);
+    expect(sourceEdit(stored, { ...opened, ...wanted })).toMatchObject(all);
+    const set = { ...stored, ...all };
+    expect(sourceDraftOf(set)).toMatchObject({ ...wanted, goneDays: "3" });
+    expect(sourceEdit(set, sourceDraftOf(set))).not.toHaveProperty("autoAddNew");
     expect(
-      sourceEdit({ ...stored, autoAddNew: true }, { ...sourceDraftOf(stored), autoAddNew: false }),
-    ).toMatchObject({ autoAddNew: false });
+      sourceEdit(set, { ...sourceDraftOf(set), newChannels: "leave", removeGone: false }),
+    ).toMatchObject({ autoAddNew: false, autoAddAll: false, removeGoneDays: null });
+    expect(sourceEdit(set, { ...sourceDraftOf(set), goneDays: "7" })).toMatchObject({
+      removeGoneDays: 7,
+    });
   });
 
   it("takes an HDHomeRun by its address alone", () => {

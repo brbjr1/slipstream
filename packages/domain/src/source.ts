@@ -69,6 +69,9 @@ const Minutes = Schema.Int.check(Schema.isGreaterThanOrEqualTo(5));
 /** A number to count a source's channels from. */
 export const StartNumber = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 99_999 }));
 
+/** Days a channel may be missing from a source's playlist before it is removed. */
+export const GoneDays = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 365 }));
+
 /** An upstream provider of streams and guide data. */
 export const Source = Schema.Struct({
   id: SourceId,
@@ -98,6 +101,16 @@ export const Source = Schema.Struct({
    * Add new streams on refresh when their group already has added streams. Absent means off.
    */
   autoAddNew: Schema.optionalKey(Schema.Boolean),
+  /**
+   * With `autoAddNew`, add them whatever their group. Turning it on adds what is not added yet
+   * too; a channel removed by hand stays removed while the playlist has it. Absent means off.
+   */
+  autoAddAll: Schema.optionalKey(Schema.Boolean),
+  /**
+   * Remove its channels once the playlist has not listed them for this many days, unless another
+   * source has them or something is about to record there. Absent means they stay.
+   */
+  removeGoneDays: Schema.optionalKey(GoneDays),
   /**
    * Its channels keep the numbers the source gives them ("2.1" too), set again on every refresh;
    * a number another channel holds is left to that one. Absent means off.

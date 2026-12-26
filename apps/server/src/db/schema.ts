@@ -209,6 +209,10 @@ export const sources = table("sources", {
   reviewedAt: millis(),
   /** Add new streams of groups that already have added streams on refresh. */
   autoAddNew: flag().notNull().default(false),
+  /** With `autoAddNew`, whatever their group. */
+  autoAddAll: flag().notNull().default(false),
+  /** Days a channel may be missing from the playlist before it is removed; `null` keeps it. */
+  removeGoneDays: integer(),
   /** Its channels keep the numbers the source gives them. */
   useSourceNumbers: flag().notNull().default(false),
   /** How often the guide is read again; `null` means with the channels. */
@@ -240,6 +244,8 @@ export const sourceStreams = table(
     /** The playlist's referrer for this stream (`#EXTVLCOPT:http-referrer`). */
     referrer: text(),
     lastSeenAt: millis().notNull(),
+    /** The first refresh in a row that no longer listed it; `null` while it is listed. */
+    goneSince: millis(),
     /** The refresh that first listed it; with `sources.reviewed_at` it tells new streams. */
     firstSeenAt: millis().notNull().default(0),
   },

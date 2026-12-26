@@ -4,7 +4,7 @@
  * channels (copies of one channel become one channel; a stream with the guide id of an existing
  * channel joins it as its last fallback).
  */
-import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, ne, notInArray, sql } from "drizzle-orm";
 import { Effect } from "effect";
 import {
   type Channel,
@@ -20,6 +20,8 @@ import {
   channelStreams,
   guideChannels,
   type programmes,
+  recordings,
+  type sources,
   sourceStreams,
 } from "../db/schema.ts";
 import { newId } from "../ids.ts";
@@ -287,7 +289,7 @@ export const numberFrom = (tx: Transaction, sourceId: string, start: number) =>
   renumber(tx, sourceId, () => start);
 
 /** Gives channels just added the lowest free numbers from `start` on. */
-export const numberAdded = (
+const numberAdded = (
   tx: Transaction,
   sourceId: string,
   start: number,
@@ -349,7 +351,7 @@ export interface AddResult {
  * one after the highest in use; its guide channel is the stream's tvg-id when a guide lists it.
  * Streams already linked to a channel are skipped.
  */
-export const addStreamsAsChannels = (tx: Transaction, streams: ReadonlyArray<StreamRow>) =>
+const addStreamsAsChannels = (tx: Transaction, streams: ReadonlyArray<StreamRow>) =>
   Effect.gen(function* () {
     const result: AddResult = { created: [], joined: [] };
     if (streams.length === 0) return result;
@@ -463,4 +465,124 @@ export const attachByGuide = (tx: Transaction, streams: ReadonlyArray<StreamRow>
     }
     for (const [channelId, streamIds] of byChannel) yield* appendStreams(tx, channelId, streamIds);
     return [...byChannel.values()].reduce((sum, ids) => sum + ids.length, 0);
+  });
+
+/**
+ * Soft-removes channels inside a transaction: `removedAt` set, stream links dropped so the
+ * streams return to their sources' pools. Recordings, captures, history and rules stay.
+ */
+export const softRemove = (tx: Transaction, ids: ReadonlyArray<string>, now: number) =>
+  Effect.gen(function* () {
+    if (ids.length === 0) return;
+    yield* tx.delete(channelStreams).where(inArray(channelStreams.channelId, [...ids]));
+    yield* tx
+      .update(channels)
+      .set({ removedAt: now })
+      .where(inArray(channels.id, [...ids]));
+  });
+
+/**
+ * Attaches other sources' streams of channels just added, by guide id: a second playlist of the
+ * same provider may have been read before the channels were there.
+ */
+const attachCopies = (
+  tx: Transaction,
+  sourceId: string,
+  added: ReadonlyArray<{ readonly id: string }>,
+) =>
+  Effect.gen(function* () {
+    for (const ids of chunks(
+      added.map((row) => row.id),
+      500,
+    )) {
+      const guideIds = tx
+        .select({ id: sourceStreams.tvgId })
+        .from(sourceStreams)
+        .innerJoin(channelStreams, eq(channelStreams.sourceStreamId, sourceStreams.id))
+        .where(and(inArray(channelStreams.channelId, [...ids]), isNotNull(sourceStreams.tvgId)));
+      const copies = yield* tx
+        .select()
+        .from(sourceStreams)
+        .where(
+          and(
+            ne(sourceStreams.sourceId, sourceId),
+            inArray(sourceStreams.tvgId, guideIds),
+            notInArray(
+              sourceStreams.id,
+              tx.select({ id: channelStreams.sourceStreamId }).from(channelStreams),
+            ),
+          ),
+        );
+      yield* attachByGuide(tx, copies);
+    }
+  });
+
+/** Turns streams into channels with the source's numbers, and gives them other sources' copies. */
+export const addNumbered = (
+  tx: Transaction,
+  source: Pick<typeof sources.$inferSelect, "id" | "startNumber" | "useSourceNumbers">,
+  streams: ReadonlyArray<StreamRow>,
+) =>
+  Effect.gen(function* () {
+    const added = yield* addStreamsAsChannels(tx, streams);
+    if (source.startNumber !== null && !source.useSourceNumbers) {
+      yield* numberAdded(tx, source.id, source.startNumber, added.created);
+    }
+    yield* attachCopies(tx, source.id, added.created);
+    return added;
+  });
+
+const DAY = 24 * 60 * 60 * 1000;
+
+/**
+ * Removes a source's streams its playlist has not listed for `days`, and the channels that have
+ * no other stream; returns how many streams. A channel with something still to record keeps its
+ * stream. Nothing goes while more than half of what the source gives channels is missing: that
+ * is a broken playlist, not a changed one.
+ */
+export const removeGone = (tx: Transaction, sourceId: string, days: number, now: number) =>
+  Effect.gen(function* () {
+    const rows = yield* tx
+      .select({
+        streamId: sourceStreams.id,
+        goneSince: sourceStreams.goneSince,
+        channelId: channelStreams.channelId,
+      })
+      .from(sourceStreams)
+      .innerJoin(channelStreams, eq(channelStreams.sourceStreamId, sourceStreams.id))
+      .where(eq(sourceStreams.sourceId, sourceId));
+    const missing = rows.filter((row) => row.goneSince !== null);
+    if (missing.length * 2 > rows.length) return 0;
+    const due = missing.filter((row) => (row.goneSince ?? now) <= now - days * DAY);
+    if (due.length === 0) return 0;
+    const planned = new Set(
+      (yield* tx
+        .select({ channelId: recordings.channelId })
+        .from(recordings)
+        .where(
+          and(inArray(recordings.state, ["scheduled", "recording"]), isNull(recordings.hiddenAt)),
+        )).map((row) => row.channelId),
+    );
+    const streams = due.filter((row) => !planned.has(row.channelId));
+    for (const batch of chunks(streams, 500)) {
+      const channelIds = [...new Set(batch.map((row) => row.channelId))];
+      yield* tx.delete(sourceStreams).where(
+        inArray(
+          sourceStreams.id,
+          batch.map((row) => row.streamId),
+        ),
+      );
+      const left = new Set(
+        (yield* tx
+          .select({ id: channelStreams.channelId })
+          .from(channelStreams)
+          .where(inArray(channelStreams.channelId, channelIds))).map((row) => row.id),
+      );
+      yield* softRemove(
+        tx,
+        channelIds.filter((id) => !left.has(id)),
+        now,
+      );
+    }
+    return streams.length;
   });

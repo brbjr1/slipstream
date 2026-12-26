@@ -903,3 +903,100 @@ describe("guide mapping", () => {
     expect(response.status).toBe(401);
   });
 });
+
+const DAY = 24 * 60 * 60 * 1000;
+const plutoEntry = (index: number, group = "Movies"): Entry => ({
+  name: `Pluto ${index}`,
+  tvgId: `pluto-${index}`,
+  group,
+});
+const pluto = (count: number) => Array.from({ length: count }, (_, index) => plutoEntry(index));
+const plutoChannels = async () =>
+  (await lineup()).filter((channel) => channel.name.startsWith("Pluto "));
+const plutoNames = async () => (await plutoChannels()).map((channel) => channel.name);
+const listPluto = (entries: ReadonlyArray<Entry>) => {
+  for (const name of ["pluto1", "pluto2"]) playlists.set(name, entries);
+};
+
+describe("a source that adds and removes channels by itself", () => {
+  let first: string;
+  let second: string;
+  const refreshBoth = async () => {
+    await refresh(second);
+    await refresh(first);
+  };
+
+  it("adds every channel once, whichever copy is read first and whatever the group", async () => {
+    listPluto(pluto(150));
+    second = await addSource("pluto2");
+    first = await addSource("pluto1");
+    await refreshBoth();
+    expect(await plutoNames()).toEqual([]);
+
+    await call("PATCH", `/api/sources/${first}`, {
+      autoAddNew: true,
+      autoAddAll: true,
+      startNumber: 7000,
+    });
+    const added = await plutoChannels();
+    expect(added).toHaveLength(150);
+    expect(added.map((channel) => channel.number)).toEqual(pluto(150).map((_, i) => 7000 + i));
+    const { id } = await byName("Pluto 9");
+    expect(await streamNames(id, [first, second])).toEqual(["Pluto 9", "Pluto 9"]);
+
+    // One removed by hand stays removed; a new one gets the free number, with its copy.
+    await call("POST", "/api/channels/remove", { ids: [id] });
+    listPluto([...pluto(150), plutoEntry(150, "Never seen before")]);
+    await refreshBoth();
+    expect(await plutoNames()).not.toContain("Pluto 9");
+    const latest = await byName("Pluto 150");
+    expect(latest.number).toBe(7009);
+    expect(await streamNames(latest.id, [first, second])).toHaveLength(2);
+  });
+
+  it("removes channels missing for some days, but not one with a recording planned", async () => {
+    for (const id of [first, second]) {
+      await call("PATCH", `/api/sources/${id}`, { removeGoneDays: 3 });
+    }
+    const planned = await byName("Pluto 149");
+    await seedRecording("rec-planned", planned.id);
+    const later = Date.now() + 30 * DAY;
+    await server.run(
+      server.db.write
+        .update(recordings)
+        .set({ state: "scheduled", start: later, end: later + 1 })
+        .where(eq(recordings.id, "rec-planned")),
+    );
+
+    listPluto(pluto(147));
+    await refreshBoth();
+    server.advance(2 * DAY);
+    // One comes back in time: its days start over.
+    listPluto(pluto(148));
+    await refreshBoth();
+    expect(await plutoChannels()).toHaveLength(150);
+    listPluto(pluto(147));
+    await refreshBoth();
+    server.advance(1.5 * DAY);
+    await refreshBoth();
+    const left = await plutoNames();
+    expect(left).toContain("Pluto 147");
+    expect(left).toContain("Pluto 149");
+    expect(left).not.toContain("Pluto 148");
+    expect(left).not.toContain("Pluto 150");
+
+    // Listed again after it was removed: added again.
+    listPluto([...pluto(148), plutoEntry(148)]);
+    await refreshBoth();
+    expect(await plutoNames()).toContain("Pluto 148");
+  });
+
+  it("removes nothing when most of the playlist disappears", async () => {
+    const before = await plutoNames();
+    listPluto(pluto(20));
+    await refreshBoth();
+    server.advance(10 * DAY);
+    await refreshBoth();
+    expect(await plutoNames()).toEqual(before);
+  });
+});

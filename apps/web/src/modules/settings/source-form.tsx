@@ -4,6 +4,7 @@ import {
   guideFromOf,
   keptAddresses,
   type LogoFrom,
+  type NewChannels,
   partWithProblem,
   type PlaylistFrom,
   refreshChoices,
@@ -31,7 +32,6 @@ import { CheckIcon } from "~/ui/icons.ts";
 import { Button } from "~/ui/primitives/button.tsx";
 import { Input } from "~/ui/primitives/input.tsx";
 import { Select } from "~/ui/primitives/select.tsx";
-import { Switch } from "~/ui/primitives/switch.tsx";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "~/ui/primitives/tabs.tsx";
 import { ResultNote } from "~/ui/result-note.tsx";
 import { sourceErrors, sourceFailureText } from "./source-text.ts";
@@ -73,6 +73,13 @@ export function SourceForm({
   const guideFrom = guideFromOf(draft);
   const refresh = refreshOf(draft);
   const ownNumbers = usesSourceNumbers(draft);
+  const newChannels = draft.newChannels ?? "leave";
+  const newHint = {
+    leave: m.source_new_leave_hint(),
+    groups: m.source_new_groups_hint(),
+    all: m.source_new_all_hint(),
+  }[newChannels];
+  const removeGone = draft.removeGone === true;
   const added = (groups.data ?? []).reduce((sum, group) => sum + group.added, 0);
   const moving = channelsToRenumber(source, draft, added);
   /** Shows the problems, with the part the first one is in. True when there are none. */
@@ -332,13 +339,45 @@ export function SourceForm({
                 />
               </Field>
             </div>
-            <SwitchField
-              id={`${formId}-auto-add`}
-              title={m.source_auto_add()}
-              hint={m.source_auto_add_hint()}
-              checked={draft.autoAddNew ?? false}
-              onChange={(autoAddNew) => set({ autoAddNew })}
-            />
+            <Field label={m.source_new()} hint={newHint}>
+              <Segmented<NewChannels>
+                label={m.source_new()}
+                value={newChannels}
+                onChange={(next) => set({ newChannels: next })}
+                segments={[
+                  { value: "leave", label: m.source_new_leave() },
+                  { value: "groups", label: m.source_new_groups() },
+                  { value: "all", label: m.source_new_all() },
+                ]}
+              />
+            </Field>
+            <Field
+              label={m.source_gone()}
+              hint={removeGone ? m.source_gone_remove_hint() : m.source_gone_keep_hint()}
+            >
+              <Segmented<"keep" | "remove">
+                label={m.source_gone()}
+                value={removeGone ? "remove" : "keep"}
+                onChange={(next) => set({ removeGone: next === "remove" })}
+                segments={[
+                  { value: "keep", label: m.source_gone_keep() },
+                  { value: "remove", label: m.source_gone_remove() },
+                ]}
+              />
+            </Field>
+            {removeGone ? (
+              <Field label={m.source_gone_days()} htmlFor={`${formId}-gone-days`}>
+                <Input
+                  id={`${formId}-gone-days`}
+                  type="number"
+                  inputMode="numeric"
+                  min={1}
+                  max={365}
+                  value={draft.goneDays ?? ""}
+                  onChange={(event) => set({ goneDays: event.target.value })}
+                />
+              </Field>
+            ) : null}
           </div>
         </TabsContent>
       </Tabs>
@@ -469,40 +508,6 @@ export function StreamLimitField({
         onChange={(event) => onChange(event.target.value)}
       />
     </Field>
-  );
-}
-
-/** One of a source's switches, with what it does under its name. */
-function SwitchField({
-  id,
-  title,
-  hint,
-  checked,
-  onChange,
-}: {
-  id: string;
-  title: string;
-  hint: string;
-  checked: boolean;
-  onChange: (checked: boolean) => void;
-}) {
-  return (
-    <div className="flex items-center gap-3">
-      <div className="min-w-0 flex-1">
-        <div className="text-[14.5px] font-semibold" id={`${id}-label`}>
-          {title}
-        </div>
-        <div className="text-meta text-fg-3" id={`${id}-hint`}>
-          {hint}
-        </div>
-      </div>
-      <Switch
-        checked={checked}
-        aria-labelledby={`${id}-label`}
-        aria-describedby={`${id}-hint`}
-        onCheckedChange={onChange}
-      />
-    </div>
   );
 }
 

@@ -5,7 +5,7 @@ import {
   SourceConfigPatch,
   type SourceView,
 } from "./secrets.ts";
-import { GuideFile, HttpUrl, type LogoFrom, Source, StartNumber } from "./source.ts";
+import { GoneDays, GuideFile, HttpUrl, type LogoFrom, Source, StartNumber } from "./source.ts";
 
 /*
  * The source form every client shows (web and phone): what it holds as typed, how it checks
@@ -23,6 +23,12 @@ export type PlaylistFrom = "url" | "file";
  * HDHomeRun itself, or (for a playlist) nowhere.
  */
 export type GuideFrom = "device" | "url" | "file" | "none";
+
+/** What a source does with channels its playlist adds: leave them to the admin, or add them. */
+export type NewChannels = "leave" | "groups" | "all";
+
+/** Days a channel may be missing before it is removed, unless another number is typed. */
+export const DEFAULT_GONE_DAYS = 3;
 
 /** The refresh intervals the form offers, in minutes; 0 is never by itself. */
 const REFRESH_MINUTES = [60, 180, 360, 720, 1440];
@@ -52,8 +58,12 @@ export interface SourceDraft {
   readonly guideRefresh?: number;
   readonly limit: string;
   readonly kept: string;
-  /** Add new streams of groups already added on refresh. Absent means off. */
-  readonly autoAddNew?: boolean;
+  /** Absent means they are left to the admin. */
+  readonly newChannels?: NewChannels;
+  /** Remove channels the playlist no longer lists. Absent means they stay. */
+  readonly removeGone?: boolean;
+  /** After how many days, as typed. */
+  readonly goneDays?: string;
   /** Absent while nobody chose: on for an HDHomeRun, whose numbers are the broadcasters' own. */
   readonly useSourceNumbers?: boolean;
   /** The first number for its channels, when they don't keep the source's. */
@@ -82,6 +92,8 @@ export const SourceUpdate = SourceInput.mapFields(Struct.map(Schema.optionalKey)
       secretHeaders: Schema.optionalKey(SecretHeadersPatch),
       /** `null` goes back to numbering new channels from the playlist or the next free one. */
       startNumber: Schema.optionalKey(Schema.NullOr(StartNumber)),
+      /** `null` keeps the channels its playlist no longer lists. */
+      removeGoneDays: Schema.optionalKey(Schema.NullOr(GoneDays)),
     }),
   )
   .annotate({ identifier: "SourceUpdate" });
@@ -250,6 +262,15 @@ export const keptAddresses = (source: SourceView | undefined, form: SourceDraft)
   };
 };
 
+const newChannelsOf = (source: SourceView | undefined): NewChannels =>
+  source?.autoAddNew === true ? (source.autoAddAll === true ? "all" : "groups") : "leave";
+
+/** The days the form asks for; nothing when channels stay. An empty field means the default. */
+const goneDaysOf = (form: SourceDraft): number | undefined =>
+  form.removeGone === true
+    ? Math.min(draftCount(form.goneDays ?? "", 1) ?? DEFAULT_GONE_DAYS, 365)
+    : undefined;
+
 /** The form as it opens: empty for a new source, else the source as stored. */
 export const sourceDraftOf = (source: SourceView | undefined): SourceDraft => {
   const { address, guide } = storedAddresses(source);
@@ -282,7 +303,9 @@ export const sourceDraftOf = (source: SourceView | undefined): SourceDraft => {
       : { guideRefresh: source.guideRefreshMinutes }),
     limit: source?.maxStreams === undefined ? "" : String(source.maxStreams),
     kept: source?.keptForRecordings === undefined ? "" : String(source.keptForRecordings),
-    autoAddNew: source?.autoAddNew ?? false,
+    newChannels: newChannelsOf(source),
+    removeGone: source?.removeGoneDays !== undefined,
+    goneDays: String(source?.removeGoneDays ?? DEFAULT_GONE_DAYS),
     ...(source === undefined ? {} : { useSourceNumbers: source.useSourceNumbers ?? false }),
     startNumber: source?.startNumber === undefined ? "" : String(source.startNumber),
     logoFrom: source?.logoFrom ?? "playlist",
@@ -294,6 +317,7 @@ export const sourceInput = (draft: SourceDraft): SourceInput => {
   const maxStreams = draftCount(draft.limit, 1);
   const kept = draftCount(draft.kept, 0);
   const start = draft.startNumber?.trim() ?? "";
+  const goneDays = goneDaysOf(draft);
   return {
     name: draft.name.trim(),
     config: configOf(draft),
@@ -304,7 +328,10 @@ export const sourceInput = (draft: SourceDraft): SourceInput => {
     headers: {},
     guideCleanup: { removeDuplicates: true, rewrites: [] },
     enabled: true,
-    ...(draft.autoAddNew === true ? { autoAddNew: true } : {}),
+    ...(draft.newChannels === undefined || draft.newChannels === "leave"
+      ? {}
+      : { autoAddNew: true, ...(draft.newChannels === "all" ? { autoAddAll: true } : {}) }),
+    ...(goneDays === undefined ? {} : { removeGoneDays: goneDays }),
     ...(usesSourceNumbers(draft)
       ? { useSourceNumbers: true }
       : start === ""
@@ -357,13 +384,17 @@ export const sourceEdit = (source: SourceView, form: SourceDraft): SourceUpdate 
   const kept = draftCount(form.kept, 0);
   const refresh = form.refresh ?? source.refreshIntervalMinutes;
   const start = form.startNumber?.trim() ?? "";
+  const goneDays = goneDaysOf(form);
   const base: SourceUpdate = {
     name: form.name.trim(),
     ...(maxStreams === undefined ? {} : { maxStreams }),
     ...(kept === undefined ? {} : { keptForRecordings: kept }),
-    ...(form.autoAddNew === undefined || form.autoAddNew === (source.autoAddNew ?? false)
+    ...(form.newChannels === undefined || form.newChannels === newChannelsOf(source)
       ? {}
-      : { autoAddNew: form.autoAddNew }),
+      : { autoAddNew: form.newChannels !== "leave", autoAddAll: form.newChannels === "all" }),
+    ...(form.removeGone === undefined || goneDays === source.removeGoneDays
+      ? {}
+      : { removeGoneDays: goneDays ?? null }),
     ...(form.useSourceNumbers === undefined ||
     form.useSourceNumbers === (source.useSourceNumbers ?? false)
       ? {}

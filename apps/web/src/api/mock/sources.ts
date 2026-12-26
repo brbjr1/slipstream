@@ -92,6 +92,7 @@ export const sourcesGroup = (ctx: MockContext) => {
             config: configPatch,
             secretHeaders: headersPatch,
             startNumber: startPatch,
+            removeGoneDays: daysPatch,
             ...rest
           } = payload;
           const config =
@@ -107,12 +108,14 @@ export const sourcesGroup = (ctx: MockContext) => {
             headersPatch === undefined
               ? source.secretHeaders
               : applySecretHeadersPatch(source.secretHeaders, headersPatch);
-          const { startNumber: before, ...unnumbered } = source;
+          const { startNumber: before, removeGoneDays: daysBefore, ...unnumbered } = source;
           const startNumber = startPatch === undefined ? before : startPatch;
+          const days = daysPatch === undefined ? daysBefore : daysPatch;
           const updated: Source = {
             ...unnumbered,
             ...rest,
             ...(startNumber === undefined || startNumber === null ? {} : { startNumber }),
+            ...(days === undefined || days === null ? {} : { removeGoneDays: days }),
             config,
             ...(secretHeaders === undefined ? {} : { secretHeaders }),
           };

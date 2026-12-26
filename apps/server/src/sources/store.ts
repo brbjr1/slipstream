@@ -40,6 +40,8 @@ export const sourceFromRow = (box: SecretBox["Service"], row: SourceRow) =>
       health: row.health,
       ...opt("lastRefreshAt", row.lastRefreshAt === null ? null : toInstant(row.lastRefreshAt)),
       autoAddNew: row.autoAddNew,
+      autoAddAll: row.autoAddAll,
+      ...opt("removeGoneDays", row.removeGoneDays),
       useSourceNumbers: row.useSourceNumbers,
       ...opt("guideRefreshMinutes", row.guideRefreshMinutes),
       ...opt("startNumber", row.startNumber),

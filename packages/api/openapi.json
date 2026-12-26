@@ -13320,6 +13320,14 @@
           "autoAddNew": {
             "type": "boolean"
           },
+          "autoAddAll": {
+            "type": "boolean"
+          },
+          "removeGoneDays": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 365
+          },
           "useSourceNumbers": {
             "type": "boolean"
           },
@@ -13903,6 +13911,14 @@
           "autoAddNew": {
             "type": "boolean"
           },
+          "autoAddAll": {
+            "type": "boolean"
+          },
+          "removeGoneDays": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 365
+          },
           "useSourceNumbers": {
             "type": "boolean"
           },
@@ -14103,6 +14119,21 @@
           },
           "autoAddNew": {
             "type": "boolean"
+          },
+          "autoAddAll": {
+            "type": "boolean"
+          },
+          "removeGoneDays": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 365
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "useSourceNumbers": {
             "type": "boolean"

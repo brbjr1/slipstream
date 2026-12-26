@@ -5,7 +5,7 @@
  */
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
-import { and, asc, eq, inArray, notInArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, lt, notInArray, sql } from "drizzle-orm";
 import { Clock, Context, Duration, Effect, Layer, Schedule, Semaphore } from "effect";
 import {
   InvalidInput,
@@ -56,7 +56,7 @@ import {
 } from "../db/schema.ts";
 import { EventBus } from "../events.ts";
 import {
-  addStreamsAsChannels,
+  addNumbered,
   applySourceLogos,
   applySourceNumbers,
   attachByGuide,
@@ -64,8 +64,8 @@ import {
   loadGuideIcons,
   matchableChannels,
   moveNumbers,
-  numberAdded,
   numberFrom,
+  removeGone,
   toChannel,
 } from "../channels/lineup.ts";
 import { newId } from "../ids.ts";
@@ -425,6 +425,7 @@ const makeSources = Effect.gen(function* () {
           userAgent: candidate.userAgent ?? null,
           referrer: candidate.referrer ?? null,
           lastSeenAt: now,
+          goneSince: null,
         };
         const known = byUpstream.get(candidate.upstreamId);
         if (known === undefined) {
@@ -454,6 +455,17 @@ const makeSources = Effect.gen(function* () {
             notInArray(sourceStreams.id, linked),
           ),
         );
+      // Every stream listed was just seen.
+      yield* tx
+        .update(sourceStreams)
+        .set({ goneSince: now })
+        .where(
+          and(
+            eq(sourceStreams.sourceId, sourceId),
+            lt(sourceStreams.lastSeenAt, now),
+            isNull(sourceStreams.goneSince),
+          ),
+        );
 
       return {
         first: stored.length === 0,
@@ -475,20 +487,13 @@ const makeSources = Effect.gen(function* () {
     { first, created: newStreams }: Effect.Success<ReturnType<typeof storeStreams>>,
   ) =>
     Effect.gen(function* () {
-      const sourceId = source.id;
-      const add = (streams: typeof newStreams) =>
-        Effect.gen(function* () {
-          const added = yield* addStreamsAsChannels(tx, streams);
-          if (source.startNumber !== null && !source.useSourceNumbers) {
-            yield* numberAdded(tx, sourceId, source.startNumber, added.created);
-          }
-        });
-      if (first && newStreams.length > 0 && newStreams.length <= SMALL_PLAYLIST) {
-        // Works with defaults: a small playlist's streams all become channels the first time.
-        yield* add(newStreams);
+      if (newStreams.length === 0) return false;
+      // Works with defaults: a small playlist's streams all become channels the first time.
+      const small = first && newStreams.length <= SMALL_PLAYLIST;
+      if (small || (source.autoAddNew && source.autoAddAll)) {
+        yield* addNumbered(tx, source, newStreams);
         return true;
       }
-      if (newStreams.length === 0) return false;
       yield* attachByGuide(tx, newStreams);
       if (source.autoAddNew) {
         const addedGroups = new Set(
@@ -496,9 +501,13 @@ const makeSources = Effect.gen(function* () {
             .selectDistinct({ group: sourceStreams.group })
             .from(sourceStreams)
             .innerJoin(channelStreams, eq(channelStreams.sourceStreamId, sourceStreams.id))
-            .where(eq(sourceStreams.sourceId, sourceId))).map((row) => row.group),
+            .where(eq(sourceStreams.sourceId, source.id))).map((row) => row.group),
         );
-        yield* add(newStreams.filter((stream) => addedGroups.has(stream.group)));
+        yield* addNumbered(
+          tx,
+          source,
+          newStreams.filter((stream) => addedGroups.has(stream.group)),
+        );
       }
       return false;
     });
@@ -506,7 +515,8 @@ const makeSources = Effect.gen(function* () {
   /**
    * Stores what one refresh read: streams upserted, guide replaced. The first refresh of a small playlist
    * adds its streams as channels; afterwards new streams with an existing channel's guide id
-   * join that channel, and with `autoAddNew` new streams of groups already added are added.
+   * join that channel, and with `autoAddNew` new streams of groups already added (`autoAddAll`:
+   * of any group) are added. With `removeGoneDays`, channels the playlist dropped go.
    */
   const store = (source: SourceRow, snapshot: PartialSnapshot, now: number) =>
     write.transaction((tx) =>
@@ -518,6 +528,14 @@ const makeSources = Effect.gen(function* () {
           playlist === undefined ? undefined : yield* storeStreams(tx, sourceId, playlist, now);
         if (guide !== undefined) yield* storeGuide(tx, sourceId, guide);
         const reviewed = written === undefined ? false : yield* addNewStreams(tx, source, written);
+        if (playlist !== undefined && source.removeGoneDays !== null) {
+          const removed = yield* removeGone(tx, sourceId, source.removeGoneDays, now);
+          if (removed > 0) {
+            yield* Effect.logInfo("Removed streams the playlist no longer lists").pipe(
+              Effect.annotateLogs({ source: source.name, streams: removed }),
+            );
+          }
+        }
         // Not only for channels just added: the source may list other numbers or logos by now.
         if (source.useSourceNumbers && playlist !== undefined) {
           yield* applySourceNumbers(tx, sourceId);
@@ -605,6 +623,8 @@ const makeSources = Effect.gen(function* () {
       lastRefreshAt: null,
       reviewedAt: null,
       autoAddNew: input.autoAddNew ?? false,
+      autoAddAll: input.autoAddAll ?? false,
+      removeGoneDays: input.removeGoneDays ?? null,
       useSourceNumbers: input.useSourceNumbers ?? false,
       guideRefreshMinutes: input.guideRefreshMinutes ?? null,
       lastGuideRefreshAt: null,
@@ -636,7 +656,7 @@ const makeSources = Effect.gen(function* () {
       patch.secretHeaders === undefined
         ? current.secretHeaders
         : applySecretHeadersPatch(current.secretHeaders, patch.secretHeaders);
-    const { secretHeaders: _stored, startNumber: before, ...base } = current;
+    const { secretHeaders: _stored, startNumber: before, removeGoneDays: days, ...base } = current;
     const start = patch.startNumber === undefined ? before : (patch.startNumber ?? undefined);
     const next: Source = {
       ...base,
@@ -647,6 +667,8 @@ const makeSources = Effect.gen(function* () {
       guideCleanup: patch.guideCleanup ?? current.guideCleanup,
       enabled: patch.enabled ?? current.enabled,
       autoAddNew: patch.autoAddNew ?? current.autoAddNew ?? false,
+      autoAddAll: patch.autoAddAll ?? current.autoAddAll ?? false,
+      ...opt("removeGoneDays", patch.removeGoneDays === undefined ? days : patch.removeGoneDays),
       useSourceNumbers: patch.useSourceNumbers ?? current.useSourceNumbers ?? false,
       ...opt("maxStreams", patch.maxStreams),
       ...opt("keptForRecordings", patch.keptForRecordings),
@@ -675,6 +697,8 @@ const makeSources = Effect.gen(function* () {
               guideCleanup: next.guideCleanup,
               enabled: next.enabled,
               autoAddNew: next.autoAddNew ?? false,
+              autoAddAll: next.autoAddAll ?? false,
+              removeGoneDays: next.removeGoneDays ?? null,
               useSourceNumbers: next.useSourceNumbers ?? false,
               guideRefreshMinutes: next.guideRefreshMinutes ?? null,
               startNumber: start ?? null,
@@ -687,6 +711,28 @@ const makeSources = Effect.gen(function* () {
             yield* numberFrom(tx, sourceId, start);
           } else if (start !== undefined && before !== undefined && start !== before) {
             yield* moveNumbers(tx, sourceId, before, start);
+          }
+          const addsAll = next.autoAddNew === true && next.autoAddAll === true;
+          if (addsAll && !(row.autoAddNew && row.autoAddAll)) {
+            // The streams of an existing source that nobody added so far, as the playlist has them.
+            const streams = yield* tx
+              .select()
+              .from(sourceStreams)
+              .where(eq(sourceStreams.sourceId, sourceId))
+              .orderBy(sql`rowid`);
+            yield* addNumbered(
+              tx,
+              {
+                id: sourceId,
+                startNumber: start ?? null,
+                useSourceNumbers: next.useSourceNumbers ?? false,
+              },
+              streams,
+            );
+            if (next.useSourceNumbers === true) yield* applySourceNumbers(tx, sourceId);
+            if (next.logoFrom === "guide") yield* applySourceLogos(tx, sourceId, "guide");
+            const now = yield* Clock.currentTimeMillis;
+            yield* tx.update(sources).set({ reviewedAt: now }).where(eq(sources.id, sourceId));
           }
           if (next.logoFrom !== undefined && next.logoFrom !== (current.logoFrom ?? "playlist")) {
             yield* applySourceLogos(tx, sourceId, next.logoFrom);
@@ -913,11 +959,8 @@ const makeSources = Effect.gen(function* () {
         const result = yield* write
           .transaction((tx) =>
             Effect.gen(function* () {
-              const added = yield* addStreamsAsChannels(tx, rows);
+              const added = yield* addNumbered(tx, source, rows);
               if (source.useSourceNumbers) yield* applySourceNumbers(tx, sourceId);
-              else if (source.startNumber !== null) {
-                yield* numberAdded(tx, sourceId, source.startNumber, added.created);
-              }
               if (source.logoFrom === "guide") yield* applySourceLogos(tx, sourceId, "guide");
               const created = new Set(added.created.map((row) => row.id));
               const numbered = yield* tx.select().from(channels).where(liveChannel);

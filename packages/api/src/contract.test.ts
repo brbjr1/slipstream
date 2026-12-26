@@ -149,7 +149,12 @@ const SourcesHandlers = HttpApiBuilder.group(SlipstreamApi, "sources", (handlers
           new InvalidInput({ problems: [{ path: `config.${config.field}`, code: "required" }] }),
         );
       }
-      const { secretHeaders: _secretHeaders, startNumber: _start, ...rest } = payload;
+      const {
+        secretHeaders: _secretHeaders,
+        startNumber: _start,
+        removeGoneDays: _days,
+        ...rest
+      } = payload;
       const next: Source = { ...current, ...rest, config };
       store.set(next.id, next);
       return Effect.succeed(viewSource(next));
