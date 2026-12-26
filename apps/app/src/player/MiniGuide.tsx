@@ -1,4 +1,4 @@
-import { type ChannelId, dayKey, epochMs, type GuideEntry } from "@slipstream/domain";
+import { type ChannelId, epochMs, type GuideEntry } from "@slipstream/domain";
 import { m } from "@slipstream/i18n";
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -16,7 +16,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useChannelFilter } from "../data/channel-filter.ts";
 import { useToggleFavourite } from "../data/favourite.ts";
-import { cellLabel } from "../data/guide-data.ts";
+import { cellLabel, focusAt, openingFocus } from "../data/guide-data.ts";
 import { useApiQueries, useGuideData } from "../data/hooks.ts";
 import { householdZone } from "../data/zone.ts";
 import { PhoneGuideGrid, PhoneGuideSkeleton } from "../phone/guide/PhoneGuideGrid.tsx";
@@ -86,8 +86,8 @@ const TvMiniGrid = ({
   const { em } = useTheme();
   const { width } = useWindowDimensions();
   const now = useNow(30_000);
-  const [focusDay, setFocusDay] = useState<string | undefined>(undefined);
-  const data = useGuideData(now, focusDay);
+  const [focus, setFocus] = useState(openingFocus);
+  const data = useGuideData(now, focus, playing);
   const toggleFavourite = useToggleFavourite();
   const { guide, info } = data;
   const [layout, config] = useMemo(
@@ -145,9 +145,9 @@ const TvMiniGrid = ({
   );
   useTVEventHandler(onRemote);
 
-  // The day the cursor moved to, so its neighbours load (as in the guide).
-  const anchorDay = cursor === undefined ? undefined : dayKey(cursor.anchor, householdZone());
-  if (anchorDay !== undefined && anchorDay !== focusDay) setFocusDay(anchorDay);
+  // Where the cursor moved to, so what is around it loads (as in the guide).
+  const moved = focusAt(focus, cursor, householdZone());
+  if (moved !== focus) setFocus(moved);
 
   const height = layout.rulerHeight + TV_ROWS * layout.rowHeight;
   const focused = cursor === undefined ? undefined : focusedCell(guide, cursor);
@@ -199,7 +199,7 @@ const TvMiniGrid = ({
           cursor={cursor}
           layout={layout}
           now={now}
-          pending={data.pending}
+          pendingOn={data.pendingOn}
         />
       </Pressable>
     </TVFocusGuideView>
@@ -213,8 +213,8 @@ const TvMiniGrid = ({
  */
 const PhoneMiniGrid = ({ playing, onChannel, onProgramme }: GridProps) => {
   const now = useNow(30_000);
-  const [shownDay, setShownDay] = useState<string | undefined>(undefined);
-  const guide = usePhoneGuide(now, shownDay);
+  const [focus, setFocus] = useState(openingFocus);
+  const guide = usePhoneGuide(now, focus, playing);
   const toggleFavourite = useToggleFavourite();
   if (guide.error !== null) return <GridNote>{m.guide_error_title()}</GridNote>;
   if (guide.loading) return <PhoneGuideSkeleton />;
@@ -228,13 +228,13 @@ const PhoneMiniGrid = ({ playing, onChannel, onProgramme }: GridProps) => {
       marks={guide.marks}
       window={guide.window}
       days={guide.days}
-      pending={guide.pending}
+      pendingOn={guide.pendingOn}
       now={now}
       startRow={Math.max(
         0,
         guide.channels.findIndex((channel) => channel.id === playing),
       )}
-      onVisibleDay={(day) => setShownDay(day.key)}
+      onVisible={setFocus}
       onOpen={(programme, channel) => {
         const at = Date.now();
         if (epochMs(programme.start) <= at && epochMs(programme.end) > at) onChannel(channel.id);

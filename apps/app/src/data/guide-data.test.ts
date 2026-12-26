@@ -1,7 +1,15 @@
 import { focusedCell, initialCursor, defaultGuideConfig } from "../tv/guide/core/index.ts";
 import { describe, expect, it } from "vitest";
 import { channel, conflict, programme, recording } from "../../tests/fixtures.ts";
-import { buildGuide, cellLabel, guideReady } from "./guide-data.ts";
+import {
+  blockOf,
+  buildGuide,
+  cellLabel,
+  channelBlocks,
+  focusAt,
+  guideReady,
+  openingFocus,
+} from "./guide-data.ts";
 import { GuideRepeat, HOUR } from "@slipstream/domain";
 import { Schema } from "effect";
 
@@ -33,6 +41,37 @@ const repeat = (programmeId: string, state: string, ruleId?: string) =>
     ...(ruleId === undefined ? {} : { ruleId }),
     of: { start: new Date(T - 24 * HOUR).toISOString(), channelId: "one", state },
   });
+
+describe("the part of the guide in view", () => {
+  const many = Array.from({ length: 65 }, (_, index) => channel(`c${index}`, `C${index}`, index));
+
+  it("cuts the visible rows into blocks, in row order", () => {
+    const blocks = channelBlocks([...many.toReversed(), channel("off", "Off", 3, true)]);
+    expect(blocks.map((ids) => ids.length)).toEqual([30, 30, 5]);
+    expect(blocks.flat()).toEqual(many.map((each) => each.id));
+    expect(blocks[blockOf(31)]).toContain("c31");
+    expect(channelBlocks([])).toEqual([]);
+  });
+
+  it("moves only when the cursor leaves the day or the block", () => {
+    const zone = "UTC";
+    const at = focusAt(openingFocus, { anchor: T, row: 2 }, zone);
+    expect(at).toEqual({ day: "2026-11-22", block: 0 });
+    expect(focusAt(at, { anchor: T + HOUR, row: 29 }, zone)).toBe(at);
+    expect(focusAt(at, { anchor: T + 24 * HOUR, row: 30 }, zone)).toEqual({
+      day: "2026-11-23",
+      block: 1,
+    });
+    expect(focusAt(at, undefined, zone)).toBe(at);
+  });
+
+  it("keeps the time axis of the whole guide while a part is loaded", () => {
+    const span = { from: T - 24 * HOUR, to: T + 48 * HOUR };
+    const { guide } = buildGuide(channels, [], noMarks, span);
+    expect([guide.start, guide.end]).toEqual([span.from, span.to]);
+    expect(initialCursor(guide, defaultGuideConfig, T).anchor).toBe(T);
+  });
+});
 
 describe("buildGuide", () => {
   it("orders visible channels by number, unnumbered last, and skips hidden ones", () => {

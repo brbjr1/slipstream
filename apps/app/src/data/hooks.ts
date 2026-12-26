@@ -3,14 +3,17 @@ import { useMemo, useState } from "react";
 import { apiQueries } from "../api/queries.ts";
 import { useApiRuntime } from "../session/session-context.ts";
 import { useChannelFilter } from "./channel-filter.ts";
-import { buildGuide, guideReady } from "./guide-data.ts";
+import { buildGuide, channelBlocks, type GuideFocus, guideReady } from "./guide-data.ts";
 import { channelNames, homeModel } from "./home.ts";
 import { todoItems } from "./recording-text.ts";
 import {
+  type ChannelId,
   DAY,
   dayKey,
   dayOf,
   daysAround,
+  epochMs,
+  gridWindow,
   type GuideDay,
   guideDays,
   HOUR,
@@ -70,39 +73,63 @@ const perDay = <A>(results: readonly QueryObserverResult<A>[]) => ({
 });
 
 /**
- * The guide's programmes loaded a household day at a time: the day in view (`focus`, a day key)
- * and its neighbours ask the server, one request per day; every day loaded once stays (TanStack
- * keeps it while its query sleeps), so scrolling back costs nothing. A day counts as loaded
- * when its entries and its repeat marks are both in ({@link loadedDays}).
+ * The guide's programmes, loaded a household day and a block of rows at a time: the ones in view
+ * and, with `reach`, their neighbours. A guide of hundreds of channels is far too much for a TV
+ * box to unpack whole. What was loaded before stays in the cache for the way back. A day counts
+ * as loaded on a row when its entries and its repeat marks are both in ({@link loadedDays}).
  */
-export const useGuideDays = (days: readonly GuideDay[], focus: string | undefined) => {
+const useGuideParts = (
+  days: readonly GuideDay[],
+  day: string,
+  blocks: readonly (readonly ChannelId[])[],
+  block: number,
+  reach: number,
+) => {
   const queries = useApiQueries();
-  const wanted = new Set(daysAround(days, focus).map((day) => day.key));
+  const nearDays = useMemo(() => daysAround(days, day, reach), [days, day, reach]);
+  const nearBlocks = useMemo(
+    () => blocks.slice(Math.max(0, block - reach), block + reach + 1),
+    [blocks, block, reach],
+  );
   const programmes = useQueries({
-    queries: days.map((day) => ({
-      ...queries.guide(day.start, day.end),
-      enabled: wanted.has(day.key),
-    })),
+    queries: nearBlocks.flatMap((ids) =>
+      nearDays.map((near) => queries.guide(near.start, near.end, ids)),
+    ),
     combine: perDay,
   });
   const repeats = useQueries({
-    queries: days.map((day) => ({
-      ...queries.guideRepeats(day.start, day.end),
-      enabled: wanted.has(day.key),
-    })),
+    queries: nearDays.map((near) => queries.guideRepeats(near.start, near.end)),
     combine: perDay,
   });
-  return useMemo(
-    () => ({
-      ...loadedDays(days, programmes.answers, repeats.answers),
+  return useMemo(() => {
+    /** The near days' answers, in the order of all days. */
+    const ofDays = <A>(answers: readonly (A | undefined)[]) =>
+      days.map((each) => answers[nearDays.indexOf(each)]);
+    const marks = ofDays(repeats.answers);
+    const parts = nearBlocks.map((ids, index) => {
+      const from = index * nearDays.length;
+      const answers = programmes.answers.slice(from, from + nearDays.length);
+      return { ids, ...loadedDays(days, ofDays(answers), marks) };
+    });
+    const pending = new Map(
+      parts.flatMap((part) => part.ids.map((id) => [id as string, part.pending] as const)),
+    );
+    return {
+      programmes: parts.flatMap((part) => part.programmes),
+      repeats: parts[0]?.repeats ?? [],
+      /** The days loaded on the rows in view; all of them without any row. */
+      loaded:
+        parts.find((part) => part.ids === blocks[block])?.loaded ??
+        new Set(days.map((each) => each.key)),
+      /** The days a channel's row still waits for. */
+      pendingOn: (channelId: string) => pending.get(channelId) ?? days,
       error: programmes.error ?? repeats.error,
       retry: () => {
         programmes.retry();
         repeats.retry();
       },
-    }),
-    [days, programmes, repeats],
-  );
+    };
+  }, [days, nearDays, blocks, block, nearBlocks, programmes, repeats]);
 };
 
 /**
@@ -122,25 +149,43 @@ export const useHouseholdDays = (
 };
 
 /**
- * What both guides read for `days`: the channels, the programmes loaded a day at a time around
- * `focus` (a day key), and the recordings and conflicts that mark them. It stays loading until
- * the markers are in too, so a mark never arrives after a title is placed; live events refresh
- * it all.
+ * What both guides read for `days`: the channels, the programmes loaded around `focus` (until it
+ * is known: `today`, at the channel `startOn`), and the recordings and conflicts that mark them.
+ * It stays loading until the markers are in too, so a mark never arrives after a title is
+ * placed; live events refresh it all.
  */
-export const useGuideWindow = (days: readonly GuideDay[], focus: string) => {
+export const useGuideWindow = (
+  days: readonly GuideDay[],
+  today: string,
+  focus: GuideFocus,
+  startOn?: string,
+) => {
   const queries = useApiQueries();
   const asked = requestWindow(days);
   const channels = useQuery(queries.channels());
   const { filters, filter, shown } = useChannelFilter(channels.data);
-  const loaded = useGuideDays(days, focus);
+  const extent = useQuery(queries.guideExtent());
+  const blocks = useMemo(() => channelBlocks(shown), [shown]);
+  const day = focus.day ?? today;
+  const block = Math.min(
+    focus.block ??
+      Math.max(
+        0,
+        blocks.findIndex((ids) => ids.some((id) => id === startOn)),
+      ),
+    Math.max(0, blocks.length - 1),
+  );
+  // Once what is in view is in, and from then on (React's "adjust state while rendering"); its
+  // neighbours load after it, so they never hold up the first picture.
+  const [settled, setSettled] = useState(false);
+  const loaded = useGuideParts(days, day, blocks, block, settled ? 1 : 0);
   const recordings = useQuery(queries.recordings());
   const conflicts = useQuery(queries.conflicts(asked.from, asked.to));
-  // Ready once the day in view is in, and from then on (React's "adjust state while rendering").
-  const [settled, setSettled] = useState(false);
   const ready = guideReady({
-    marksPending: channels.isPending || recordings.isPending || conflicts.isPending,
+    marksPending:
+      channels.isPending || recordings.isPending || conflicts.isPending || extent.isPending,
     loaded: loaded.loaded,
-    focus,
+    focus: day,
     failed: loaded.error !== null,
     settled,
   });
@@ -154,14 +199,17 @@ export const useGuideWindow = (days: readonly GuideDay[], focus: string) => {
     filter,
     programmes: loaded.programmes,
     repeats: loaded.repeats,
-    /** The days not loaded yet: the grid draws skeleton cells in their stretch. */
-    pending: loaded.pending,
+    /** The days a channel's row waits for: the grid draws skeleton cells in their stretch. */
+    pendingOn: loaded.pendingOn,
+    /** Where the guide data ends, epoch ms; undefined without any. */
+    dataEnd: extent.data?.end === undefined ? undefined : epochMs(extent.data.end),
     recordings: recordings.data ?? [],
     conflicts: conflicts.data ?? [],
     loading: !ready,
-    error: channels.error ?? loaded.error ?? recordings.error,
+    error: channels.error ?? loaded.error ?? recordings.error ?? extent.error,
     retry: () => {
       void channels.refetch();
+      void extent.refetch();
       void recordings.refetch();
       void conflicts.refetch();
       loaded.retry();
@@ -179,48 +227,63 @@ export const tvGuideDays = (now: number, zone: string): readonly GuideDay[] => [
  * The TV guide for the cursor: {@link useGuideWindow} over yesterday and the coming days,
  * built into the cursor's guide model (today until the cursor moves).
  */
-export const useGuideData = (now: number, focus: string | undefined) => {
+export const useGuideData = (now: number, focus: GuideFocus, startOn?: string) => {
   const { days, today } = useHouseholdDays(now, tvGuideDays);
-  const window = useGuideWindow(days, focus ?? today);
+  const window = useGuideWindow(days, today, focus, startOn);
+  const { dataEnd } = window;
+  // The whole guide's time axis, whatever part is loaded; none until there is something to show.
+  const failed = window.error !== null && window.programmes.length === 0;
+  const span = useMemo(
+    () =>
+      window.loading || failed || dataEnd === undefined ? undefined : gridWindow(days, dataEnd),
+    [window.loading, failed, days, dataEnd],
+  );
   const data = useMemo(
     () =>
-      buildGuide(window.channels, window.programmes, {
-        recordings: window.recordings,
-        conflicts: window.conflicts,
-        repeats: window.repeats,
-      }),
-    [window.channels, window.programmes, window.repeats, window.recordings, window.conflicts],
+      buildGuide(
+        window.channels,
+        window.programmes,
+        {
+          recordings: window.recordings,
+          conflicts: window.conflicts,
+          repeats: window.repeats,
+        },
+        span,
+      ),
+    [window.channels, window.programmes, window.repeats, window.recordings, window.conflicts, span],
   );
-  return { ...window, ...data };
+  return { ...window, ...data, failed };
 };
 
 /** Keeps a query's answer in the cache without re-rendering the screen that keeps it. */
 const quiet = { notifyOnChangeProps: [] };
 
 /**
- * Loads what a guide opens with while another screen shows (Home): the channels, the days around
- * today, the recordings and conflicts that mark them, and with `extent` the grid's width (the
- * phone's). The guide then draws at once instead of starting from its skeleton. The queries stay
- * observed, so live events refresh them, and never re-render the caller.
+ * Loads what a guide opens with while another screen shows (Home): the channels, today on the
+ * first rows, and the recordings and conflicts that mark them. The guide then draws at once
+ * instead of starting from its skeleton. The queries stay observed, so live events refresh them,
+ * and only the channels re-render the caller.
  */
 export const useWarmGuide = (
   now: number,
   pick: (now: number, zone: string) => readonly GuideDay[],
-  extent = false,
 ) => {
   const queries = useApiQueries();
   const { days, today } = useHouseholdDays(now, pick);
   const asked = requestWindow(days);
-  const around = daysAround(days, today);
-  useQuery({ ...queries.channels(), ...quiet });
+  const { shown } = useChannelFilter(useQuery(queries.channels()).data);
+  const first = useMemo(() => channelBlocks(shown).slice(0, 1), [shown]);
+  const opening = daysAround(days, today, 0);
   useQuery({ ...queries.recordings(), ...quiet });
   useQuery({ ...queries.conflicts(asked.from, asked.to), ...quiet });
-  useQuery({ ...queries.guideExtent(), ...quiet, enabled: extent });
+  useQuery({ ...queries.guideExtent(), ...quiet });
   useQueries({
-    queries: around.map((day) => ({ ...queries.guide(day.start, day.end), ...quiet })),
+    queries: opening.flatMap((day) =>
+      first.map((ids) => ({ ...queries.guide(day.start, day.end, ids), ...quiet })),
+    ),
   });
   useQueries({
-    queries: around.map((day) => ({ ...queries.guideRepeats(day.start, day.end), ...quiet })),
+    queries: opening.map((day) => ({ ...queries.guideRepeats(day.start, day.end), ...quiet })),
   });
 };
 

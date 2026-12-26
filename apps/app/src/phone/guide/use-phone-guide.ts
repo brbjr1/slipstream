@@ -1,27 +1,24 @@
 import {
-  epochMs,
   gridWindow,
   guideDays,
   programmeMarks,
   rowsByChannel,
   visibleChannels,
 } from "@slipstream/domain";
-import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
-import { useApiQueries, useGuideWindow, useHouseholdDays } from "../../data/hooks.ts";
+import type { GuideFocus } from "../../data/guide-data.ts";
+import { useGuideWindow, useHouseholdDays } from "../../data/hooks.ts";
 
 /**
  * The phone guide's data, as the web's timeline has it: {@link useGuideWindow} over the
- * household's days from today, around the day in view (`shownDay`; today until the grid reports
- * one), as rows and marks. The grid is as wide as the server's guide data reaches
+ * household's days from today, around what the grid reports in view (`focus`), opening on the
+ * channel `startOn`, as rows and marks. The grid is as wide as the server's guide data reaches
  * (`GET /guide/extent`), so it never grows while the days load.
  */
-export const usePhoneGuide = (now: number, shownDay: string | undefined) => {
-  const queries = useApiQueries();
+export const usePhoneGuide = (now: number, focus: GuideFocus, startOn?: string) => {
   const { days, today } = useHouseholdDays(now, guideDays);
-  const window = useGuideWindow(days, shownDay ?? today);
-  const extent = useQuery(queries.guideExtent());
-  const dataEnd = extent.data?.end === undefined ? undefined : epochMs(extent.data.end);
+  const window = useGuideWindow(days, today, focus, startOn);
+  const { dataEnd } = window;
   const derived = useMemo(
     () => ({
       channels: visibleChannels(window.channels),
@@ -44,14 +41,11 @@ export const usePhoneGuide = (now: number, shownDay: string | undefined) => {
     days,
     filters: window.filters,
     filter: window.filter,
-    pending: window.pending,
+    pendingOn: window.pendingOn,
     recordings: window.recordings,
     conflicts: window.conflicts,
-    loading: window.loading || extent.isPending,
-    error: window.error ?? extent.error,
-    retry: () => {
-      window.retry();
-      void extent.refetch();
-    },
+    loading: window.loading,
+    error: window.error,
+    retry: window.retry,
   };
 };

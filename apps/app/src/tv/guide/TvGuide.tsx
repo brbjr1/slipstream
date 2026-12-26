@@ -4,7 +4,6 @@ import {
   digitDeadline,
   expireDigits,
   focusedCell,
-  hasData,
   idleHold,
   isAtNow,
   step,
@@ -14,7 +13,6 @@ import {
 import {
   ChannelId,
   type ChoiceOption,
-  dayKey,
   type ProgrammeId,
   type RecordingChoice,
   visibleChannels,
@@ -35,7 +33,7 @@ import {
 } from "react-native";
 import { setChannelFilter } from "../../data/channel-filter.ts";
 import { useToggleFavourite } from "../../data/favourite.ts";
-import { type AppProgramme, cellLabel } from "../../data/guide-data.ts";
+import { type AppProgramme, cellLabel, focusAt, openingFocus } from "../../data/guide-data.ts";
 import { useApiQueries, useGuideData } from "../../data/hooks.ts";
 import { householdZone } from "../../data/zone.ts";
 import { channelPlayTarget, playerParams } from "../../player/playback.ts";
@@ -78,9 +76,9 @@ export const TvGuide = () => {
   const { width, height } = useWindowDimensions();
   const now = useNow(30_000);
   const screenFocused = useIsFocused();
-  // The cursor's household day: the guide loads it and its neighbours (today to begin with).
-  const [focusDay, setFocusDay] = useState<string | undefined>(undefined);
-  const data = useGuideData(now, focusDay);
+  // The cursor's household day and rows: the guide loads what is around them.
+  const [focus, setFocus] = useState(openingFocus);
+  const data = useGuideData(now, focus);
   const queries = useApiQueries();
   const toggleFavourite = useToggleFavourite();
   const { guide, info } = data;
@@ -281,10 +279,10 @@ export const TvGuide = () => {
   // Before any early return: the hooks below run on every render.
   const programmeId =
     cursor === undefined ? undefined : focusedCell(guide, cursor)?.programme?.programmeId;
-  const anchorDay = cursor === undefined ? undefined : dayKey(cursor.anchor, householdZone());
-  // The day the cursor moved to, for the next render's loading (React's "adjust state while
+  // Where the cursor moved to, for the next render's loading (React's "adjust state while
   // rendering": no effect, so the neighbours are asked for in the same pass).
-  if (anchorDay !== undefined && anchorDay !== focusDay) setFocusDay(anchorDay);
+  const moved = focusAt(focus, cursor, householdZone());
+  if (moved !== focus) setFocus(moved);
   // The focused programme's description, asked once the cursor rests on it: a held arrow passes
   // cells by without a request for each. Shown only for the programme it belongs to.
   const [resting, setResting] = useState<ProgrammeId | undefined>(undefined);
@@ -305,7 +303,7 @@ export const TvGuide = () => {
       </TvSkeleton>
     );
   }
-  if (data.error !== null && !hasData(guide)) {
+  if (data.failed) {
     return <TvStatus current="guide" title={m.error_unexpected()} onRetry={data.retry} />;
   }
   if (cursor === undefined) return <TvStatus current="guide" title={m.guide_empty()} />;
@@ -313,6 +311,12 @@ export const TvGuide = () => {
   const focused = focusedCell(guide, cursor);
   const programme = focused?.programme;
   const channel = focused === undefined ? undefined : info.get(focused.channel.id);
+  // The row's programmes are still on their way: not the same as having none.
+  const waiting =
+    focused !== undefined &&
+    data
+      .pendingOn(focused.channel.id)
+      .some((day) => day.start <= cursor.anchor && day.end > cursor.anchor);
   const airing = programme !== undefined && programme.start <= now && programme.end > now;
   const f = formatters();
 
@@ -377,7 +381,9 @@ export const TvGuide = () => {
               {[
                 channel?.name,
                 programme === undefined
-                  ? m.guide_no_info()
+                  ? waiting
+                    ? undefined
+                    : m.guide_no_info()
                   : f.timeRange(new Date(programme.start), new Date(programme.end)),
               ]
                 .filter((part) => part !== undefined)
@@ -483,7 +489,7 @@ export const TvGuide = () => {
             cursor={cursor}
             layout={layout}
             now={now}
-            pending={data.pending}
+            pendingOn={data.pendingOn}
           />
         </Pressable>
       </TVFocusGuideView>

@@ -22,6 +22,7 @@ import {
   type PhoneGuideGridHandle,
   PhoneGuideSkeleton,
 } from "./guide/PhoneGuideGrid.tsx";
+import { openingFocus } from "../data/guide-data.ts";
 import { usePhoneGuide } from "./guide/use-phone-guide.ts";
 
 /** How the switcher names a day: "Today", else "Wed 25". */
@@ -136,8 +137,8 @@ export const PhoneGuide = () => {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const now = useNow(30_000);
-  const [shownDay, setShownDay] = useState<string | undefined>(undefined);
-  const guide = usePhoneGuide(now, shownDay);
+  const [focus, setFocus] = useState(openingFocus);
+  const guide = usePhoneGuide(now, focus);
   const grid = useRef<PhoneGuideGridHandle>(null);
   const queryClient = useQueryClient();
   const queries = useApiQueries();
@@ -223,7 +224,7 @@ export const PhoneGuide = () => {
       <View style={{ paddingHorizontal: em }}>
         <DaySwitcher
           days={guide.days}
-          day={guide.days.find((day) => day.key === shownDay) ?? guide.days[0]}
+          day={guide.days.find((day) => day.key === focus.day) ?? guide.days[0]}
           onDay={goToDay}
         />
       </View>
@@ -260,9 +261,9 @@ export const PhoneGuide = () => {
           marks={guide.marks}
           window={guide.window}
           days={guide.days}
-          pending={guide.pending}
+          pendingOn={guide.pendingOn}
           now={now}
-          onVisibleDay={(day) => setShownDay(day.key)}
+          onVisible={setFocus}
           onOpen={open}
           onTouch={touch}
           onChannel={watchChannel}

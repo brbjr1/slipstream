@@ -16,8 +16,13 @@ export const queryKeys = {
   /** Every channel, hidden ones too (Settings › Channels); under `channels`. */
   allChannels: ["channels", "all"],
   guideAll: ["guide"],
-  /** One stretch of guide entries; the guides ask for one household day at a time. */
-  guide: (from: number, to: number): QueryKey => ["guide", from, to],
+  /** One stretch of guide entries: a household day of the channels asked for. */
+  guide: (from: number, to: number, channels: readonly string[]): QueryKey => [
+    "guide",
+    from,
+    to,
+    channels.join(","),
+  ],
   /** One channel's guide entries around now, for the player's Record; under `guideAll`. */
   channelGuide: (channelId: string, from: number, to: number): QueryKey => [
     "guide",

@@ -60,10 +60,12 @@ const isSorted = (programmes: readonly GuideProgramme[]): boolean =>
 
 /**
  * Builds a {@link Guide}: drops programmes that do not last any time, sorts the rest by start
- * (only copying when they are out of order) and computes the covered time range.
+ * (only copying when they are out of order) and computes the covered time range, or takes `span`
+ * for it when only a part of the guide is loaded, so the time axis stays put as the rest arrives.
  */
 export const makeGuide = <P extends GuideProgramme>(
   channels: readonly GuideChannel<P>[],
+  span?: { readonly from: number; readonly to: number },
 ): Guide<P> => {
   let start = Number.POSITIVE_INFINITY;
   let end = Number.NEGATIVE_INFINITY;
@@ -80,6 +82,7 @@ export const makeGuide = <P extends GuideProgramme>(
     }
     return programmes === channel.programmes ? channel : { ...channel, programmes };
   });
+  if (span !== undefined) return { channels: normalised, start: span.from, end: span.to };
   return start <= end
     ? { channels: normalised, start, end }
     : { channels: normalised, start: 0, end: 0 };

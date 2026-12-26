@@ -50,13 +50,18 @@ export const apiQueries = (runtime: ApiRuntime) => ({
       Effect.flatMap(Api, (api) => api.channels.list({ query: {} })),
       5 * 60_000,
     ),
-  guide: (from: number, to: number) =>
+  /** The programmes of some channels in a window: the guides load the rows near the view. */
+  guide: (from: number, to: number, channels: readonly ChannelId[]) =>
     apiQuery(
       runtime,
-      queryKeys.guide(from, to),
+      queryKeys.guide(from, to, channels),
       Effect.flatMap(Api, (api) =>
         api.guide.window({
-          query: { from: DateTime.makeUnsafe(from), to: DateTime.makeUnsafe(to) },
+          query: {
+            from: DateTime.makeUnsafe(from),
+            to: DateTime.makeUnsafe(to),
+            channels: channels.join(","),
+          },
         }),
       ),
       10 * 60_000,

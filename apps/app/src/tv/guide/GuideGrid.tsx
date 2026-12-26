@@ -172,6 +172,7 @@ const Cell = ({ cell, layout, origin, viewStart, now, theme }: CellProps) => {
  */
 const EmptyCell = ({
   span,
+  waiting,
   row,
   layout,
   origin,
@@ -179,6 +180,8 @@ const EmptyCell = ({
   theme,
 }: {
   readonly span: { readonly start: number; readonly end: number };
+  /** Its programmes are still loading: no words yet. */
+  readonly waiting: boolean;
   readonly row: number;
   readonly layout: GuideLayout;
   readonly origin: number;
@@ -215,7 +218,7 @@ const EmptyCell = ({
         numberOfLines={1}
         style={{ fontFamily: theme.fonts.fUiSemiBold, fontSize: 1.1 * em, color: tokens.focusFg }}
       >
-        {m.guide_no_info()}
+        {waiting ? "" : m.guide_no_info()}
       </Text>
     </View>
   );
@@ -263,8 +266,8 @@ export interface GuideGridProps {
   readonly cursor: GuideCursor;
   readonly layout: GuideLayout;
   readonly now: number;
-  /** The days not loaded yet: skeleton cells stand in their stretch, never an empty track. */
-  readonly pending: readonly GuideDay[];
+  /** The days a row waits for: skeleton cells stand in their stretch, never an empty track. */
+  readonly pendingOn: (channelId: string) => readonly GuideDay[];
 }
 
 /** One skeleton cell where a day still loads: an hour and a half, as on the phone. */
@@ -282,7 +285,7 @@ export const GuideGrid = ({
   cursor,
   layout,
   now,
-  pending,
+  pendingOn,
 }: GuideGridProps) => {
   const theme = useTheme();
   const { colors, fonts, motion } = theme;
@@ -291,13 +294,15 @@ export const GuideGrid = ({
   const window = useMemo(() => guideWindow(guide, config, cursor), [guide, config, cursor]);
   const empty = emptySpan(guide, config, cursor);
   // Measured from the origin like the cells, so a day's programmes land where its blocks were.
-  const loading = pendingBlocks({
-    days: pending,
-    window: { from: origin, to: Math.max(guide.end, ...pending.map((day) => day.end)) },
-    ppm: layout.pxPerMs * MINUTE,
-    near: { from: window.from, to: window.to },
-    blockMs: PENDING_BLOCK_MS,
-  });
+  const loading = window.rows.flatMap((row) =>
+    pendingBlocks({
+      days: pendingOn(row.channel.id),
+      window: { from: origin, to: guide.end },
+      ppm: layout.pxPerMs * MINUTE,
+      near: { from: window.from, to: window.to },
+      blockMs: PENDING_BLOCK_MS,
+    }).map((block) => ({ ...block, id: row.channel.id, row: row.row })),
+  );
   const scrollX = useSharedValue((cursor.viewStart - origin) * layout.pxPerMs);
   const scrollY = useSharedValue(cursor.topRow * layout.rowHeight);
 
@@ -470,6 +475,7 @@ export const GuideGrid = ({
             {empty === undefined ? null : (
               <EmptyCell
                 span={empty}
+                waiting={loading.some((block) => block.row === cursor.row)}
                 row={cursor.row}
                 layout={layout}
                 origin={origin}
@@ -479,21 +485,19 @@ export const GuideGrid = ({
             )}
             {loading.length === 0 ? null : (
               <Skeleton style={StyleSheet.absoluteFill}>
-                {window.rows.flatMap((row) =>
-                  loading.map((block) => (
-                    <Bone
-                      key={`${row.channel.id}:${block.x}`}
-                      width={block.width}
-                      height={layout.rowHeight - 0.6 * em}
-                      radius={0.5 * em}
-                      style={{
-                        position: "absolute",
-                        left: block.x,
-                        top: row.row * layout.rowHeight + 0.3 * em,
-                      }}
-                    />
-                  )),
-                )}
+                {loading.map((block) => (
+                  <Bone
+                    key={`${block.id}:${block.x}`}
+                    width={block.width}
+                    height={layout.rowHeight - 0.6 * em}
+                    radius={0.5 * em}
+                    style={{
+                      position: "absolute",
+                      left: block.x,
+                      top: block.row * layout.rowHeight + 0.3 * em,
+                    }}
+                  />
+                ))}
               </Skeleton>
             )}
           </Animated.View>

@@ -43,6 +43,7 @@ import Animated, {
   useSharedValue,
 } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
+import { blockOf, type GuideFocus, openingFocus } from "../../data/guide-data.ts";
 import { useTheme } from "../../theme/theme.ts";
 import { ChannelArt } from "../../ui/ChannelArt.tsx";
 import { Bone, Skeleton } from "../../ui/Skeleton.tsx";
@@ -70,13 +71,14 @@ interface Props {
   readonly marks: ReadonlyMap<string, ProgrammeMark>;
   readonly window: GuideWindow;
   readonly days: readonly GuideDay[];
-  /** Days not loaded yet: skeleton cells hold their stretch until their programmes arrive. */
-  readonly pending: readonly GuideDay[];
+  /** Days a row waits for: skeleton cells hold their stretch until their programmes arrive. */
+  readonly pendingOn: (channelId: string) => readonly GuideDay[];
   /** The time now: the grid opens on it, with context before it. */
   readonly now: number;
   /** The row the grid opens on; the first one without it. */
   readonly startRow?: number;
-  readonly onVisibleDay: (day: GuideDay) => void;
+  /** The day and the block of rows in view changed (`blockOf`). */
+  readonly onVisible: (focus: GuideFocus) => void;
   readonly onOpen: (programme: GuideEntry, channel: Channel) => void;
   /** A finger came down on a programme: its details can start loading before the sheet opens. */
   readonly onTouch: (programme: GuideEntry) => void;
@@ -439,10 +441,10 @@ export const PhoneGuideGrid = ({
   marks,
   window,
   days,
-  pending,
+  pendingOn,
   now,
   startRow = 0,
-  onVisibleDay,
+  onVisible,
   onOpen,
   onTouch,
   onChannel,
@@ -465,6 +467,7 @@ export const PhoneGuideGrid = ({
   const scrollX = useSharedValue(startX);
   const scroller = useAnimatedRef<Animated.ScrollView>();
   const x = useRef(startX);
+  const y = useRef(startRow * rowHeight);
   // The scroll the drawn part follows; it changes only when the drawn part would (`gridView`).
   const [scroll, setScroll] = useState<GridScroll>(() => ({
     left: startX,
@@ -477,15 +480,17 @@ export const PhoneGuideGrid = ({
     const next = { ...scroll, ...patch, width: viewWidth, height: screenHeight };
     if (!sameGridView(gridView(next, rowHeight, channels.length), view)) setScroll(next);
   };
-  const lastDay = useRef<string | undefined>(undefined);
+  const last = useRef<GuideFocus>(openingFocus);
   const f = formatters();
 
   const timeAt = (left: number) => window.from + (left / PHONE_PPM) * MINUTE;
-  const reportDay = (left: number) => {
-    const day = visibleDayAt(days, window, left, viewWidth, PHONE_PPM);
-    if (day.key !== lastDay.current) {
-      lastDay.current = day.key;
-      onVisibleDay(day);
+  const report = (left: number, top: number) => {
+    const day = visibleDayAt(days, window, left, viewWidth, PHONE_PPM).key;
+    // The row in the middle of the screen, so the blocks above and below it are its neighbours.
+    const block = blockOf((top + screenHeight / 2) / rowHeight);
+    if (day !== last.current.day || block !== last.current.block) {
+      last.current = { day, block };
+      onVisible(last.current);
     }
   };
 
@@ -496,7 +501,7 @@ export const PhoneGuideGrid = ({
       // reports come in steps and after the fact, so a day's jump would otherwise land on an
       // empty grid, fill it as the glide ends and only then name the new day.
       follow({ left: target });
-      reportDay(target);
+      report(target, y.current);
       // A long way jumps to most of a screen before the target and glides only the rest.
       const distance = target - x.current;
       if (animated && Math.abs(distance) > 1.5 * viewWidth) {
@@ -516,7 +521,7 @@ export const PhoneGuideGrid = ({
     onX.current = (left) => {
       x.current = left;
       follow({ left });
-      reportDay(left);
+      report(left, y.current);
     };
   });
   // Called from the UI thread; stable, so the handler below never goes stale.
@@ -560,14 +565,16 @@ export const PhoneGuideGrid = ({
   });
 
   // Days still loading, in the screens around the view: skeleton cells, never an empty stretch.
-  const loading = pendingBlocks({
-    days: pending,
-    window,
-    ppm: PHONE_PPM,
-    near: { from: timeAt(xFrom), to: timeAt(xTo) },
-    // One skeleton cell: an hour and a half.
-    blockMs: 90 * MINUTE,
-  });
+  const loading = channels.slice(rowFrom, rowTo).flatMap((channel, offset) =>
+    pendingBlocks({
+      days: pendingOn(channel.id),
+      window,
+      ppm: PHONE_PPM,
+      near: { from: timeAt(xFrom), to: timeAt(xTo) },
+      // One skeleton cell: an hour and a half.
+      blockMs: 90 * MINUTE,
+    }).map((block) => ({ ...block, id: channel.id, row: rowFrom + offset })),
+  );
 
   const nowX = now >= window.from && now < window.to ? xOf(window, now, PHONE_PPM) : undefined;
   const ticks = rulerTicks(window, PHONE_PPM, nowX, days);
@@ -631,7 +638,12 @@ export const PhoneGuideGrid = ({
         style={{ flex: 1 }}
         contentOffset={initialTop}
         scrollEventThrottle={64}
-        onScroll={(event) => follow({ top: event.nativeEvent.contentOffset.y })}
+        onScroll={(event) => {
+          const top = event.nativeEvent.contentOffset.y;
+          y.current = top;
+          follow({ top });
+          report(x.current, top);
+        }}
       >
         <View style={{ flexDirection: "row" }}>
           <ChannelColumn channels={channels} onChannel={onChannel} onHoldChannel={onHoldChannel} />
@@ -642,7 +654,7 @@ export const PhoneGuideGrid = ({
             contentOffset={initialOffset}
             scrollEventThrottle={16}
             onScroll={onScrollX}
-            onLayout={() => reportDay(x.current)}
+            onLayout={() => report(x.current, y.current)}
           >
             <View style={{ width: trackWidth, height: channels.length * rowHeight }}>
               {/* The now line runs behind the cells, as on the web and the TV: it shows in the
@@ -678,21 +690,19 @@ export const PhoneGuideGrid = ({
               })}
               {loading.length === 0 ? null : (
                 <Skeleton>
-                  {channels.slice(rowFrom, rowTo).flatMap((channel, offset) =>
-                    loading.map((block) => (
-                      <Bone
-                        key={`${channel.id}:${block.x}`}
-                        width={block.width}
-                        height={rowHeight - 2 * gap}
-                        radius={radii.rS}
-                        style={{
-                          position: "absolute",
-                          left: block.x,
-                          top: (rowFrom + offset) * rowHeight + gap,
-                        }}
-                      />
-                    )),
-                  )}
+                  {loading.map((block) => (
+                    <Bone
+                      key={`${block.id}:${block.x}`}
+                      width={block.width}
+                      height={rowHeight - 2 * gap}
+                      radius={radii.rS}
+                      style={{
+                        position: "absolute",
+                        left: block.x,
+                        top: block.row * rowHeight + gap,
+                      }}
+                    />
+                  ))}
                 </Skeleton>
               )}
             </View>

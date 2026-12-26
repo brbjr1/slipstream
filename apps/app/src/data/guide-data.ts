@@ -3,9 +3,11 @@ import {
   type Channel,
   type ChannelId,
   channelMark,
+  dayKey,
   epochMs,
   type GuideEntry,
   type GuideRepeat,
+  type GuideWindow,
   type MarkState,
   type ProgrammeMark,
   type ProgrammeId,
@@ -20,6 +22,7 @@ import {
   makeGuide,
   type Guide,
   type GuideChannel,
+  type GuideCursor,
   type GuideProgramme,
 } from "../tv/guide/core/index.ts";
 
@@ -76,12 +79,14 @@ export interface GuideMarks {
  * Builds the guide the cursor runs on from API data: one row per visible channel, programmes
  * as epoch-ms cells, each marked from the scheduled and running recordings, the conflicts and
  * the airings the profile already has (the quiet check).
- * Channels without a number get -1, so digit entry never lands on them by accident.
+ * Channels without a number get -1, so digit entry never lands on them by accident. `span` is
+ * the time axis when only the rows and days near the view are loaded.
  */
 export const buildGuide = (
   channels: readonly Channel[],
   programmes: readonly GuideEntry[],
   marks: GuideMarks,
+  span?: GuideWindow,
 ): { readonly guide: Guide<AppProgramme>; readonly info: ReadonlyMap<string, ChannelInfo> } => {
   const marked = programmeMarks(marks.recordings, marks.conflicts, programmes, marks.repeats);
   const perChannel = new Map<string, AppProgramme[]>();
@@ -114,14 +119,49 @@ export const buildGuide = (
   const info = new Map<string, ChannelInfo>(
     visible.map((channel) => [channel.id, { name: channel.name, mark: channelMark(channel.name) }]),
   );
-  return { guide: makeGuide(rows), info };
+  return { guide: makeGuide(rows, span), info };
+};
+
+/** The rows a guide asks for at once: a few screens, so moving down rarely meets the edge. */
+const BLOCK_ROWS = 30;
+
+/** Where a guide is looked at: a household day and a block of rows ({@link channelBlocks}). */
+export interface GuideFocus {
+  readonly day: string | undefined;
+  readonly block: number | undefined;
+}
+
+/** A guide just opened: today, and the block of the channel it opens on. */
+export const openingFocus: GuideFocus = { day: undefined, block: undefined };
+
+/** The block a row is in. */
+export const blockOf = (row: number): number => Math.floor(Math.max(0, row) / BLOCK_ROWS);
+
+/** The guide's rows, cut into the blocks they load in. */
+export const channelBlocks = (channels: readonly Channel[]): readonly (readonly ChannelId[])[] => {
+  const ids = visibleChannels(channels).map((channel) => channel.id);
+  return Array.from({ length: Math.ceil(ids.length / BLOCK_ROWS) }, (_, block) =>
+    ids.slice(block * BLOCK_ROWS, (block + 1) * BLOCK_ROWS),
+  );
+};
+
+/** The focus for a cursor: `current` itself while it stays in the same day and block. */
+export const focusAt = (
+  current: GuideFocus,
+  cursor: Pick<GuideCursor, "anchor" | "row"> | undefined,
+  timeZone: string,
+): GuideFocus => {
+  if (cursor === undefined) return current;
+  const day = dayKey(cursor.anchor, timeZone);
+  const block = blockOf(cursor.row);
+  return day === current.day && block === current.block ? current : { day, block };
 };
 
 /** What {@link guideReady} weighs. */
 export interface GuideProgress {
   /** The channels, recordings or conflicts have not answered yet. */
   readonly marksPending: boolean;
-  /** The days whose programmes and repeat marks are in. */
+  /** The days whose programmes (of the rows in view) and repeat marks are in. */
   readonly loaded: ReadonlySet<string>;
   /** The day in view (a day key). */
   readonly focus: string;

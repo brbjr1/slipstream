@@ -35,7 +35,7 @@ export const PhoneHome = () => {
   const { model, recordings, loading, error, retry } = useHome(now);
   const todo = useTodoSheet(now);
   // The guide's first day loads while Home shows, so the Guide tab opens with its programmes.
-  useWarmGuide(now, guideDays, true);
+  useWarmGuide(now, guideDays);
 
   if (loading) return <HomeSkeleton />;
   if (error !== null) {
