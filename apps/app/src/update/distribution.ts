@@ -10,3 +10,12 @@ export type Distribution = "sideload" | "store";
 /** This build's distribution. */
 export const distribution: Distribution =
   Constants.expoConfig?.extra?.["distribution"] === "store" ? "store" : "sideload";
+
+const updateUrl: unknown = Constants.expoConfig?.extra?.["updateUrl"];
+
+/**
+ * The server asked for updates, from app.json's `extra.updateUrl`; undefined asks the one in use.
+ * A build for one household names its public address, reached from anywhere.
+ */
+export const updateServer: string | undefined =
+  typeof updateUrl === "string" && updateUrl !== "" ? updateUrl : undefined;

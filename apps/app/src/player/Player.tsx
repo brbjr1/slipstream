@@ -51,6 +51,7 @@ import { useApiQueries } from "../data/hooks.ts";
 import { useSession } from "../session/session-context.ts";
 import Animated, { useAnimatedStyle, useDerivedValue, withTiming } from "react-native-reanimated";
 import { SchemeOverride, useTheme } from "../theme/theme.ts";
+import { nativeUpdater } from "../update/native-updater.ts";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import { CaptureTimeline } from "../ui/CaptureTimeline.tsx";
@@ -1203,6 +1204,11 @@ export const Player = () => {
       ScreenOrientation.unlockAsync().catch(() => undefined);
     };
   }, [isTV]);
+  // The nightly update waits while the player is open, paused too.
+  useEffect(() => {
+    nativeUpdater?.setPlaying(true);
+    return () => nativeUpdater?.setPlaying(false);
+  }, []);
   return (
     <SchemeOverride value="dark">
       {isTV ? null : <StatusBar hidden />}

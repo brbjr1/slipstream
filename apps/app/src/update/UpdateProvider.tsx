@@ -3,7 +3,7 @@ import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } fro
 import { AppState } from "react-native";
 import { useSession } from "../session/session-context.ts";
 import { useToast } from "../ui/toast.ts";
-import { distribution } from "./distribution.ts";
+import { distribution, updateServer } from "./distribution.ts";
 import { appVersion, nativeUpdater } from "./native-updater.ts";
 import {
   apkFileName,
@@ -39,12 +39,14 @@ const canSelfUpdate = distribution === "sideload" && nativeUpdater !== undefined
  * a newer release otherwise is offered once per start, and only where the app installs it itself.
  * Update downloads the APK, checks its SHA-256 against the release's checksums and hands it to
  * Android to install over this app. A store build, or a release without an APK, only says which
- * version to install. Development builds only check from Settings.
+ * version to install. At night Android does all this by itself where it lets an app update itself
+ * (UpdateJob.kt). Development builds only check from Settings.
  */
 export const UpdateProvider = ({ children }: { readonly children: ReactNode }) => {
   const session = useSession();
   const toast = useToast();
-  const serverUrl = session.stored.server?.url;
+  const chosen = session.stored.server?.url;
+  const serverUrl = chosen === undefined ? undefined : (updateServer ?? chosen);
   const [version] = useState(appVersion);
   const [prompt, setPrompt] = useState<Prompt | undefined>(undefined);
   const [checking, setChecking] = useState(false);
@@ -93,6 +95,7 @@ export const UpdateProvider = ({ children }: { readonly children: ReactNode }) =
   // On start and on another server; development builds are installed by hand.
   useEffect(() => {
     if (__DEV__ || serverUrl === undefined) return;
+    if (canSelfUpdate) nativeUpdater?.scheduleUpdates(serverUrl);
     void check(false);
   }, [serverUrl, check]);
 

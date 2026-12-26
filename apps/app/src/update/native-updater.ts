@@ -17,6 +17,10 @@ export interface NativeUpdater {
   readonly cancelDownload: () => void;
   /** Installs a downloaded APK; settles with Android's answer (`installed`, or a coded error). */
   readonly install: (path: string) => Promise<string>;
+  /** Lets Android update the app at night to what this server names, without opening it. */
+  readonly scheduleUpdates: (serverUrl: string) => void;
+  /** Whether the player is open, which holds the nightly update off. */
+  readonly setPlaying: (playing: boolean) => void;
   readonly addListener: (
     event: "onDownloadProgress",
     listener: (progress: DownloadProgress) => void,
