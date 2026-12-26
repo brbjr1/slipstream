@@ -5,7 +5,7 @@ import {
   expectOverlaysFit,
   smallTargets,
 } from "./support/layout.ts";
-import { admin, requireServer, signIn } from "./support/session.ts";
+import { admin, api, requireServer, signIn } from "./support/session.ts";
 
 /*
  * Settings and the auth screens against a real server (`pnpm e2e`): every section loads
@@ -34,6 +34,54 @@ for (const viewport of [
         // Switches, links and buttons all answer a finger in 44 px (SPEC §9).
         if (touch) expect(await smallTargets(page, 44, "main")).toEqual([]);
       }
+    });
+
+    test("a source's channels, guide and options are set in three parts", async ({ page }) => {
+      await signIn(page);
+      await page.goto("/settings/sources");
+      await page.getByRole("button", { name: "Add source" }).first().click();
+      const form = page.getByRole("dialog", { name: "Add source" });
+      const tab = (name: string) => form.getByRole("tab", { name });
+      const add = form.getByRole("button", { name: "Add source" });
+
+      // Saving with a problem on another part shows that part.
+      await form.getByLabel("Name").fill("Parts");
+      await form.getByLabel("Playlist address (M3U)").fill("http://127.0.0.1:9/p.m3u");
+      await tab("Options").click();
+      await form.getByLabel("Starting at").fill("0");
+      await tab("Channels").click();
+      await add.click();
+      await expect(form.getByText("Enter a whole number from 1 to 99999.")).toBeVisible();
+      await expectOverlaysFit(page);
+      await form.getByLabel("Starting at").fill("7000");
+      await form.getByRole("button", { name: "Guide first" }).click();
+
+      await tab("Guide data").click();
+      await form.getByRole("button", { name: "None" }).click();
+      await expect(form.getByLabel("Refresh")).toHaveCount(0);
+      await form.getByRole("button", { name: "File" }).click();
+      await expect(
+        form.getByText('Put one in the "guides" folder', { exact: false }),
+      ).toBeVisible();
+      await form.getByRole("button", { name: "Address" }).click();
+      await expectOverlaysFit(page);
+
+      await tab("Channels").click();
+      await form.locator("#source-form-refresh").click();
+      await page.getByRole("option", { name: "Daily" }).click();
+      await expect(form.getByText("like Pluto TV", { exact: false })).toBeVisible();
+      await expectOverlaysFit(page);
+      await add.click();
+      await expect(form).toBeHidden({ timeout: 60_000 });
+
+      const sources = await api(page).get<Array<{ id: string; name: string }>>("/api/sources");
+      const saved = sources.find((source) => source.name === "Parts");
+      expect(saved).toMatchObject({
+        refreshIntervalMinutes: 1440,
+        startNumber: 7000,
+        logoFrom: "guide",
+      });
+      await api(page).delete(`/api/sources/${saved?.id}`);
     });
 
     test("adding a source is a dialog in the URL that fits and Back closes", async ({ page }) => {

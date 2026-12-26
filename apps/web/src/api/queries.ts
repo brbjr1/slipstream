@@ -51,6 +51,7 @@ export const keys = {
     ["collections", "similar", collectionId, recordingId] as const,
   sources: ["sources"] as const,
   sourceStreams: (id: SourceId) => ["sources", "streams", id] as const,
+  sourceFiles: ["sources", "files"] as const,
   captures: ["captures"] as const,
   devices: ["devices"] as const,
   /**
@@ -215,6 +216,11 @@ export const createQueries = (api: Api) => ({
     queryOptions({
       queryKey: keys.sources,
       queryFn: () => api.call((client) => client.sources.list()),
+    }),
+  sourceFiles: () =>
+    queryOptions({
+      queryKey: keys.sourceFiles,
+      queryFn: () => api.call((client) => client.sources.files()),
     }),
   sourceStreams: (id: SourceId) =>
     queryOptions({

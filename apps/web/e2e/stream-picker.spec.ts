@@ -48,6 +48,7 @@ test.describe("stream picker at 1440 × 900", () => {
       const form = page.getByRole("dialog");
       await form.getByLabel("Name").fill("Big panel");
       await form.getByLabel("Playlist address (M3U)").fill(bigPlaylist());
+      await form.getByRole("tab", { name: "Guide data" }).click();
       await form.getByLabel("Guide address (XMLTV)").fill(bigGuide());
       await form.getByRole("button", { name: "Add source" }).click();
 

@@ -68,6 +68,9 @@ export const sourcesGroup = (ctx: MockContext) => {
   return HttpApiBuilder.group(SlipstreamApi, "sources", (handlers) =>
     handlers
       .handle("list", () => Effect.sync(() => data.sources.map(viewSource)))
+      .handle("files", () =>
+        Effect.succeed({ playlists: ["cable.m3u", "pluto.m3u"], guides: ["cable.xml"] }),
+      )
       .handle("get", () => notInMock)
       .handle("create", ({ payload }) =>
         Effect.gen(function* () {
@@ -85,7 +88,12 @@ export const sourcesGroup = (ctx: MockContext) => {
         Effect.gen(function* () {
           yield* requireAdmin;
           const source = yield* findSource(params.sourceId);
-          const { config: configPatch, secretHeaders: headersPatch, ...rest } = payload;
+          const {
+            config: configPatch,
+            secretHeaders: headersPatch,
+            startNumber: startPatch,
+            ...rest
+          } = payload;
           const config =
             configPatch === undefined
               ? source.config
@@ -99,9 +107,12 @@ export const sourcesGroup = (ctx: MockContext) => {
             headersPatch === undefined
               ? source.secretHeaders
               : applySecretHeadersPatch(source.secretHeaders, headersPatch);
+          const { startNumber: before, ...unnumbered } = source;
+          const startNumber = startPatch === undefined ? before : startPatch;
           const updated: Source = {
-            ...source,
+            ...unnumbered,
             ...rest,
+            ...(startNumber === undefined || startNumber === null ? {} : { startNumber }),
             config,
             ...(secretHeaders === undefined ? {} : { secretHeaders }),
           };
