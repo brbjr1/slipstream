@@ -135,6 +135,8 @@ export const parseStreamLine = (message: string): ParsedTrack | null => {
 /** Collects the first input's summary from successive stderr messages. */
 export interface InputSummary {
   readonly phase: "before" | "input" | "done";
+  /** The programme whose tracks are being listed, when the input has programmes. */
+  readonly program?: number;
   readonly info: ProbedStream;
 }
 
@@ -146,9 +148,14 @@ export const emptyInputSummary: InputSummary = {
 
 /**
  * Feeds one stderr message into the summary. The phase turns `done` at `Stream mapping:` or the
- * first `Output #` line, which is when the info is complete.
+ * first `Output #` line, which is when the info is complete. With `program`, only that
+ * programme's tracks count: the ones the capture keeps.
  */
-export const summarizeInput = (summary: InputSummary, message: string): InputSummary => {
+export const summarizeInput = (
+  summary: InputSummary,
+  message: string,
+  program: number | null = null,
+): InputSummary => {
   if (summary.phase === "done") return summary;
   const input = /^Input #0, ([^,]+), from/.exec(message);
   if (input) {
@@ -159,8 +166,11 @@ export const summarizeInput = (summary: InputSummary, message: string): InputSum
   const duration = /^\s*Duration: .*bitrate: (\d+) kb\/s/.exec(message);
   if (duration)
     return { ...summary, info: { ...summary.info, bitrate: Number(duration[1]) * 1000 } };
+  const listed = /^\s*Program (\d+)/.exec(message);
+  if (listed) return { ...summary, program: Number(listed[1]) };
   const track = parseStreamLine(message);
   if (!track || track.input !== 0) return summary;
+  if (program !== null && summary.program !== program) return summary;
   return {
     ...summary,
     info:

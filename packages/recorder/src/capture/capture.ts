@@ -26,7 +26,7 @@ import {
   type Scope,
 } from "effect";
 import { CaptureFailed } from "./errors.ts";
-import { FfmpegConfig, captureArgs, type InputOptions } from "./ffmpeg.ts";
+import { FfmpegConfig, captureArgs, findBestVariant, type InputOptions } from "./ffmpeg.ts";
 import {
   emptyInputSummary,
   feedProgressLine,
@@ -201,7 +201,10 @@ const runOnce = (ctx: RunContext): Effect.Effect<RunOutcome, never, Scope.Scope>
 
     yield* emit({ _tag: "RunStarted", run: runRecord(null) });
 
+    // Asked again for every run: a provider may offer other sizes the next time.
+    const program = options.tuner === true ? null : yield* findBestVariant(options);
     const args = captureArgs(options, {
+      program,
       segmentSeconds,
       listFile,
       segmentPattern: `${prefix}-%06d.ts`,
@@ -219,7 +222,7 @@ const runOnce = (ctx: RunContext): Effect.Effect<RunOutcome, never, Scope.Scope>
         Effect.gen(function* () {
           const log = parseLogLine(line);
           const before = summary.phase;
-          summary = summarizeInput(summary, log.message);
+          summary = summarizeInput(summary, log.message, program);
           if (before !== "done" && summary.phase === "done") {
             yield* emit({ _tag: "StreamDetected", runId, info: summary.info });
           }

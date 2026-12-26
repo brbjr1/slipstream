@@ -1,5 +1,5 @@
 /** ffmpeg binaries and the argument lists Slipstream runs them with. */
-import { Context } from "effect";
+import { Context, Effect, Option } from "effect";
 
 /** Which ffmpeg and ffprobe binaries to run. Defaults to the ones on PATH. */
 export const FfmpegConfig = Context.Reference<{
@@ -56,8 +56,56 @@ export const inputArgs = (input: InputOptions): Array<string> => {
   return args;
 };
 
+/** The largest answer read when looking for an HLS master playlist. */
+const PLAYLIST_BYTES = 1_000_000;
+
+/**
+ * Which picture size of an HLS master playlist to take: the position of the one with the highest
+ * bandwidth, which is the number ffmpeg gives its programme. Null when there is no choice.
+ */
+export const bestVariant = (playlist: string): number | null => {
+  const bandwidths = [...playlist.matchAll(/^#EXT-X-STREAM-INF:(.*)$/gm)].map((match) =>
+    Number(/(?:^|,)BANDWIDTH=(\d+)/.exec(match[1] ?? "")?.[1] ?? 0),
+  );
+  return bandwidths.length < 2 ? null : bandwidths.indexOf(Math.max(...bandwidths));
+};
+
+/**
+ * Asks an HLS address (`.m3u8`) for its playlist and picks the best picture size. ffmpeg would
+ * otherwise fetch and store every size at once. Null for other inputs and when the playlist
+ * can't be read: ffmpeg then opens the address by itself and reports what is wrong.
+ */
+export const findBestVariant = (input: InputOptions): Effect.Effect<number | null> => {
+  if (!/^https?:/i.test(input.url) || !URL.canParse(input.url)) return Effect.succeed(null);
+  if (!new URL(input.url).pathname.toLowerCase().endsWith(".m3u8")) return Effect.succeed(null);
+  return Effect.tryPromise(async (signal) => {
+    const response = await fetch(input.url, {
+      signal,
+      headers: {
+        ...input.headers,
+        ...(input.userAgent === undefined ? {} : { "user-agent": input.userAgent }),
+      },
+    });
+    let text = "";
+    if (!response.ok || response.body === null) return null;
+    for await (const part of response.body.pipeThrough(new TextDecoderStream())) {
+      text += part;
+      if (text.length > PLAYLIST_BYTES || !"#EXTM3U".startsWith(text.trimStart().slice(0, 7))) {
+        return null;
+      }
+    }
+    return bestVariant(text);
+  }).pipe(
+    Effect.timeoutOption(input.ioTimeoutMs ?? 15_000),
+    Effect.map(Option.getOrNull),
+    Effect.orElseSucceed(() => null),
+  );
+};
+
 /** Where and how a capture run writes its segments. */
 export interface SegmentOutput {
+  /** The one ffmpeg programme to keep, of an input with several picture sizes. */
+  readonly program?: number | null;
   /** Target segment length; ffmpeg cuts at the next keyframe after it. */
   readonly segmentSeconds: number;
   /** csv segment list, relative to the working directory. */
@@ -67,7 +115,8 @@ export interface SegmentOutput {
 }
 
 /**
- * The full capture command line: stream copy of every video and audio track into MPEG-TS
+ * The full capture command line: stream copy of every video and audio track (of one programme
+ * when the output names it) into MPEG-TS
  * segments, a csv segment list that grows by one line per finished segment, and `-progress`
  * reports on stdout.
  */
@@ -85,9 +134,9 @@ export const captureArgs = (input: InputOptions, output: SegmentOutput): Array<s
   "+genpts+discardcorrupt",
   ...inputArgs(input),
   "-map",
-  "0:v?",
+  output.program == null ? "0:v?" : `0:p:${output.program}:v?`,
   "-map",
-  "0:a?",
+  output.program == null ? "0:a?" : `0:p:${output.program}:a?`,
   "-c",
   "copy",
   "-f",

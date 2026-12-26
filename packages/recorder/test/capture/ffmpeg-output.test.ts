@@ -1,3 +1,6 @@
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import {
   emptyInputSummary,
@@ -6,7 +9,7 @@ import {
   parseStreamLine,
   summarizeInput,
 } from "../../src/capture/ffmpeg-output.ts";
-import { captureArgs, inputArgs } from "../../src/capture/ffmpeg.ts";
+import { bestVariant, captureArgs, findBestVariant, inputArgs } from "../../src/capture/ffmpeg.ts";
 
 // Real ffmpeg 9 output from `-loglevel level+info` against an HTTP MPEG-TS input.
 const STDERR = [
@@ -170,5 +173,68 @@ describe("arguments", () => {
       "-c copy -f segment -segment_format mpegts -segment_time 6 -segment_list r0001.csv -segment_list_type csv",
     );
     expect(args.at(-1)).toBe("r0001-%06d.ts");
+  });
+});
+
+describe("an HLS address with several picture sizes", () => {
+  const MASTER = [
+    "#EXTM3U",
+    '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio",NAME="English",URI="audio.m3u8"',
+    '#EXT-X-STREAM-INF:AVERAGE-BANDWIDTH=9000000,BANDWIDTH=1042180,AUDIO="audio"',
+    "low.m3u8",
+    '#EXT-X-STREAM-INF:BANDWIDTH=3321280,AUDIO="audio"',
+    "high.m3u8",
+    '#EXT-X-STREAM-INF:BANDWIDTH=640930,AUDIO="audio"',
+    "lowest.m3u8",
+  ].join("\n");
+
+  it("picks the highest bandwidth, and nothing without a choice", () => {
+    expect(bestVariant(MASTER)).toBe(1);
+    expect(bestVariant("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nonly.m3u8")).toBeNull();
+    expect(bestVariant("#EXTM3U\n#EXTINF:5,\n1.ts")).toBeNull();
+  });
+
+  it("reads only the playlist of an .m3u8 address, and gives up quietly", async () => {
+    const asked: Array<string> = [];
+    const server = createServer((request, response) => {
+      asked.push(`${request.url} ${request.headers["user-agent"]}`);
+      if (request.url === "/gone.m3u8") response.writeHead(404).end();
+      else if (request.url === "/video.m3u8") response.write(Buffer.alloc(2000, 0x47));
+      else response.end(MASTER);
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const find = (path: string) =>
+      Effect.runPromise(findBestVariant({ url: `${base}${path}`, userAgent: "tv" }));
+    try {
+      expect(await find("/master.m3u8?token=1")).toBe(1);
+      expect(await find("/gone.m3u8")).toBeNull();
+      expect(await find("/video.m3u8")).toBeNull();
+      expect(await find("/live.ts")).toBeNull();
+      expect(asked).toEqual(["/master.m3u8?token=1 tv", "/gone.m3u8 tv", "/video.m3u8 tv"]);
+    } finally {
+      server.closeAllConnections();
+      server.close();
+    }
+  });
+
+  it("keeps and reports only that size's tracks", () => {
+    const args = captureArgs(
+      { url: "http://tv.local/1.m3u8" },
+      { program: 1, segmentSeconds: 6, listFile: "a.csv", segmentPattern: "a-%06d.ts" },
+    );
+    expect(args.join(" ")).toContain("-map 0:p:1:v? -map 0:p:1:a? -c copy");
+    const summary = [
+      "Input #0, hls, from 'x':",
+      "  Program 0 ",
+      "  Stream #0:1: Audio: aac (LC), 48000 Hz, stereo, fltp",
+      "  Stream #0:2: Video: h264 (High), yuv420p(progressive), 640x360, 30 fps",
+      "  Program 1 ",
+      "  Stream #0:1: Audio: aac (LC), 48000 Hz, stereo, fltp",
+      "  Stream #0:3: Video: h264 (High), yuv420p(progressive), 1280x720, 30 fps",
+      "Stream mapping:",
+    ].reduce((acc, line) => summarizeInput(acc, line, 1), emptyInputSummary);
+    expect(summary.info.video.map((track) => track.height)).toEqual([720]);
+    expect(summary.info.audio).toHaveLength(1);
   });
 });
