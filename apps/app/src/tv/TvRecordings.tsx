@@ -10,7 +10,7 @@ import {
   libraryCard,
   type LibraryCard,
   type LibraryFilter,
-  type LibraryOrder,
+  libraryOrders,
   libraryOrderStore,
 } from "../data/library.ts";
 import { useStore } from "../data/store.ts";
@@ -54,14 +54,6 @@ const HEADER_KEYS = {
   az: "order:az",
   za: "order:za",
 } as const;
-
-/** The ways to line up the shelves, in the header's second row. */
-const orders = (): readonly { readonly order: LibraryOrder; readonly label: string }[] => [
-  { order: "date", label: m.recordings_group_date() },
-  { order: "channel", label: m.recordings_group_channel() },
-  { order: "az", label: m.recordings_order_az() },
-  { order: "za", label: m.recordings_order_za() },
-];
 
 /** The picture behind the shelves: the focused card's. Only it redraws as focus moves. */
 const LibraryBackdrop = ({
@@ -345,7 +337,7 @@ export const TvRecordings = () => {
               marginTop: -1.4 * em,
             }}
           >
-            {orders().map((item) => (
+            {libraryOrders().map((item) => (
               <FocusButton
                 key={item.order}
                 label={item.label}

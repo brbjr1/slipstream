@@ -7,7 +7,17 @@ import { useState } from "react";
 import { Pressable, ScrollView, Text, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { pictureFor } from "../../data/artwork.ts";
-import { cardMeta, libraryCard } from "../../data/library.ts";
+import {
+  cardMeta,
+  channelShelves,
+  dateShelves,
+  libraryCard,
+  type LibraryFilter,
+  libraryOrders,
+  libraryOrderStore,
+} from "../../data/library.ts";
+import { useStore } from "../../data/store.ts";
+import { householdZone } from "../../data/zone.ts";
 import { useTheme } from "../../theme/theme.ts";
 import { Chip } from "../../ui/Chip.tsx";
 import { FocusButton } from "../../ui/FocusButton.tsx";
@@ -16,10 +26,20 @@ import { StatusScreen } from "../../ui/StatusScreen.tsx";
 import { EmptyState } from "../EmptyState.tsx";
 import { Thumb } from "../Thumb.tsx";
 import { LibrarySkeleton } from "../PhoneSkeletons.tsx";
-import { type LibraryFilter } from "../../data/library.ts";
 import { useLibraryView } from "../../recordings/use-recordings.ts";
 import { useNow } from "../../ui/use-now.ts";
 import { groupHref, recordingHref } from "../../routes.ts";
+import { EntryRow } from "./EntryRow.tsx";
+
+/** One item of the list: a place's tile, or by date and channel a heading or a recording's row. */
+type LibraryItem =
+  | {
+      readonly kind: "tile";
+      readonly key: string;
+      readonly group: LibraryGroup<RecordingEntry>;
+    }
+  | { readonly kind: "heading"; readonly key: string; readonly title: string }
+  | { readonly kind: "row"; readonly key: string; readonly entry: RecordingEntry };
 
 /** A link row under the title: Scheduled, Needs attention, with its count. */
 const LinkRow = ({
@@ -107,8 +127,9 @@ const GroupTile = ({
 /**
  * The phone library (the web's "Collections & shows" on a phone): the title with All and
  * Unwatched, Scheduled, Series recordings and Problems as links, what records now as a row of pictures, then
- * every place as a two-column grid of tiles. A place with one recording opens that recording's
- * page; one with more opens the place.
+ * every place by name as a two-column grid of tiles, or every recording as rows under its day or
+ * channel (remembered on this device). A place with one recording opens that recording's page;
+ * one with more opens the place.
  */
 export const PhoneLibrary = () => {
   const { colors, em, fonts, radii } = useTheme();
@@ -116,6 +137,7 @@ export const PhoneLibrary = () => {
   const router = useRouter();
   const { width } = useWindowDimensions();
   const [filter, setFilter] = useState<LibraryFilter>("all");
+  const order = useStore(libraryOrderStore);
   const now = useNow(60_000);
   const library = useLibraryView(filter, now);
   const labels = pathLabels();
@@ -154,6 +176,24 @@ export const PhoneLibrary = () => {
     const only = group.entries.length === 1 ? group.entries[0] : undefined;
     router.push(only === undefined ? groupHref(group.key) : recordingHref(only.id));
   };
+
+  const shown = library.groups
+    .flatMap((group) => group.entries)
+    .filter((entry) => entry.state !== "recording");
+  const items: readonly LibraryItem[] =
+    order === "date" || order === "channel"
+      ? (order === "date"
+          ? dateShelves(shown, now, householdZone(), labels)
+          : channelShelves(shown, library.channels, labels)
+        ).flatMap((shelf): readonly LibraryItem[] => [
+          { kind: "heading", key: shelf.key, title: shelf.title },
+          ...shelf.entries.map((entry): LibraryItem => ({ kind: "row", key: entry.id, entry })),
+        ])
+      : (order === "za" ? library.groups.toReversed() : library.groups).map((group) => ({
+          kind: "tile",
+          key: group.key,
+          group,
+        }));
 
   const header = (
     <View style={{ gap: 1.1 * em, paddingBottom: 0.6 * em }}>
@@ -256,16 +296,36 @@ export const PhoneLibrary = () => {
         </View>
       )}
       {library.groups.length === 0 ? null : (
-        <Text
-          style={{
-            fontFamily: fonts.fUiSemiBold,
-            fontSize: 1.1 * em,
-            color: colors.fg,
-            paddingHorizontal: side,
-          }}
-        >
-          {m.library_shows()}
-        </Text>
+        <View style={{ gap: 0.6 * em }}>
+          <Text
+            style={{
+              fontFamily: fonts.fUiSemiBold,
+              fontSize: 1.1 * em,
+              color: colors.fg,
+              paddingHorizontal: side,
+            }}
+          >
+            {m.library_shows()}
+          </Text>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            accessibilityRole="radiogroup"
+            accessibilityLabel={m.recordings_view_label()}
+            contentContainerStyle={{ gap: 0.5 * em, paddingHorizontal: side }}
+          >
+            {libraryOrders().map((item) => (
+              <FocusButton
+                key={item.order}
+                label={item.label}
+                variant={order === item.order ? "default" : "ghost"}
+                size={0.85}
+                selected={order === item.order}
+                onPress={() => libraryOrderStore.set(item.order)}
+              />
+            ))}
+          </ScrollView>
+        </View>
       )}
     </View>
   );
@@ -273,25 +333,57 @@ export const PhoneLibrary = () => {
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
       <FlashList
-        data={library.groups}
+        data={items}
         numColumns={2}
-        keyExtractor={(group) => group.key}
+        keyExtractor={(item) => item.key}
+        getItemType={(item) => item.kind}
+        overrideItemLayout={(layout, item) => {
+          layout.span = item.kind === "tile" ? 1 : 2;
+        }}
         contentContainerStyle={{ paddingTop: insets.top + em, paddingBottom: 1.5 * em }}
         ListHeaderComponent={header}
         ListEmptyComponent={
           <EmptyState title={m.recordings_empty()} body={m.recordings_empty_hint()} />
         }
-        renderItem={({ item, index }) => (
-          <View
-            style={{
-              paddingLeft: index % 2 === 0 ? side : gap / 2,
-              paddingRight: index % 2 === 0 ? gap / 2 : side,
-              paddingBottom: 1.1 * em,
-            }}
-          >
-            <GroupTile group={item} onPress={() => openGroup(item)} />
-          </View>
-        )}
+        renderItem={({ item, index }) =>
+          item.kind === "heading" ? (
+            <Text
+              accessibilityRole="header"
+              numberOfLines={2}
+              style={{
+                fontFamily: fonts.fUiSemiBold,
+                fontSize: 1.05 * em,
+                color: colors.fg,
+                paddingHorizontal: side,
+                paddingTop: 0.9 * em,
+                paddingBottom: 0.3 * em,
+              }}
+            >
+              {item.title}
+            </Text>
+          ) : item.kind === "row" ? (
+            <EntryRow
+              entry={item.entry}
+              card={libraryCard(item.entry, library.names, labels)}
+              title={
+                item.entry.subtitle === undefined
+                  ? undefined
+                  : `${item.entry.title} · ${item.entry.subtitle}`
+              }
+              onPress={() => router.push(recordingHref(item.entry.id))}
+            />
+          ) : (
+            <View
+              style={{
+                paddingLeft: index % 2 === 0 ? side : gap / 2,
+                paddingRight: index % 2 === 0 ? gap / 2 : side,
+                paddingBottom: 1.1 * em,
+              }}
+            >
+              <GroupTile group={item.group} onPress={() => openGroup(item.group)} />
+            </View>
+          )
+        }
       />
     </View>
   );

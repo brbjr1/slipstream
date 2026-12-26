@@ -102,7 +102,7 @@ export const libraryView = (
   };
 };
 
-/** How the TV library lines up its shelves: a shelf per day, per channel, or per show by name. */
+/** How the library lines up: a run per day, per channel, or the shows by name. */
 export type LibraryOrder = "date" | "channel" | "az" | "za";
 
 /** How it was last set on this device. */
@@ -112,6 +112,17 @@ export const libraryOrderStore = persistedStore<LibraryOrder>({
   parse: (raw) => (raw === "date" || raw === "channel" || raw === "za" ? raw : "az"),
   serialise: (order) => order,
 });
+
+/** The orders to choose from, in the order they are offered. */
+export const libraryOrders = (): readonly {
+  readonly order: LibraryOrder;
+  readonly label: string;
+}[] => [
+  { order: "date", label: m.recordings_group_date() },
+  { order: "channel", label: m.recordings_group_channel() },
+  { order: "az", label: m.recordings_order_az() },
+  { order: "za", label: m.recordings_order_za() },
+];
 
 /** A titled run of recordings, newest first. */
 export interface EntryShelf {
