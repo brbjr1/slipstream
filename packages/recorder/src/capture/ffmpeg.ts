@@ -43,7 +43,11 @@ const SCHEME = /^[a-z][a-z0-9+.-]+:/i;
  * self-check's test stream, files in tests) are read as they are.
  */
 export const inputArgs = (input: InputOptions): Array<string> => {
-  if (input.piped === true) return ["-f", "mpegts", "-i", "pipe:0"];
+  if (input.piped === true) {
+    // Its times are already joined. ffmpeg would take a stretch of more than 10 s without sound for
+    // a broken clock and pull the sound after it forward, away from the picture.
+    return ["-dts_delta_threshold", "1000000", "-f", "mpegts", "-i", "pipe:0"];
+  }
   const args: Array<string> = [];
   if (SCHEME.test(input.url)) {
     args.push("-protocol_whitelist", INPUT_PROTOCOLS);

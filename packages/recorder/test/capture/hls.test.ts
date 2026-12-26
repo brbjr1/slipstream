@@ -8,6 +8,8 @@ import { join } from "node:path";
 import { Effect, Stream } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { addressesOf, bestVariant, openInput, parseMediaPlaylist } from "../../src/capture/hls.ts";
+import { captureArgs } from "../../src/capture/ffmpeg.ts";
+import { readTracks, tsJoiner } from "../../src/capture/ts-join.ts";
 
 const MASTER = [
   "#EXTM3U",
@@ -244,6 +246,44 @@ describe.skipIf(!hasFfmpeg)("a channel with ad breaks", () => {
     ]);
     expect(read.stderr.toString()).toBe("");
   }, 30_000);
+
+  it("keeps the sound in step after a stretch without any", async () => {
+    const pieces: Array<Buffer> = [];
+    for (const [index, seconds] of [2, 12, 2].entries()) {
+      const piece = join(dir, `quiet-${index}.ts`);
+      const picture = ["-f", "lavfi", "-i", `testsrc2=size=160x90:rate=25:duration=${seconds}`];
+      const sound = ["-f", "lavfi", "-i", `sine=sample_rate=48000:duration=${seconds}`];
+      const codecs = ["-c:v", "mpeg2video", "-g", "25", "-c:a", "aac"];
+      run(ffmpeg, ...picture, ...(index === 1 ? [] : sound), ...codecs, "-f", "mpegts", piece);
+      pieces.push(await readFile(piece));
+    }
+    const { video, audio } = readTracks(pieces[0]!);
+    const input = tsJoiner({ video: video[0]!, audio: audio[0]! }).input("both");
+    const output = { segmentSeconds: 60, listFile: "quiet.csv", segmentPattern: "quiet-out%d.ts" };
+    const done = spawnSync(ffmpeg, captureArgs({ url: "", piped: true }, output), {
+      cwd: dir,
+      input: Buffer.concat(pieces.map((piece) => input.add(piece, 2, true))),
+    });
+    expect(done.status).toBe(0);
+    const last = (track: string) =>
+      Number.parseFloat(
+        run(
+          ...(["ffprobe", "-select_streams", track, "-show_entries", "packet=dts_time"] as const),
+          "-of",
+          "csv=p=0",
+          join(dir, "quiet-out0.ts"),
+        )
+          .trim()
+          .split("\n")
+          .at(-1)!,
+      );
+    expect(last("v")).toBeGreaterThan(15);
+    expect(Math.abs(last("v") - last("a"))).toBeLessThan(0.2);
+    // Opened during the silence, it ends when the sound comes, so that the next run has it.
+    const silent = tsJoiner({ video: video[0]! }).input("both");
+    expect(silent.add(pieces[1]!, 12, true).length).toBeGreaterThan(0);
+    expect(() => silent.add(pieces[2]!, 2, true)).toThrow("audio came later");
+  });
 
   it("keeps the source's headers on the channel's own origin", async () => {
     const asked: Array<string> = [];

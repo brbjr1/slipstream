@@ -129,7 +129,7 @@ describe("arguments", () => {
   it("adds network options only for network inputs", () => {
     expect(inputArgs({ url: "/tmp/x.ts" })).toEqual(["-i", "/tmp/x.ts"]);
     expect(inputArgs({ url: "http://tv.local/1.m3u8", piped: true }).join(" ")).toBe(
-      "-f mpegts -i pipe:0",
+      "-dts_delta_threshold 1000000 -f mpegts -i pipe:0",
     );
     // A tuner sends one programme: ffmpeg need not look for others.
     expect(inputArgs({ url: "http://box/v11.1", tuner: true }).join(" ")).toMatch(

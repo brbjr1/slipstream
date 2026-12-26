@@ -244,10 +244,12 @@ export const tsJoiner = (tracks: Partial<Record<Kind, Track>>) => {
           previous = file;
           const found = readTracks(file);
           const wanted = new Map<number, Kind>();
-          for (const kind of kinds) {
+          for (const kind of ["video", "audio"] as const) {
             const track = found[kind][0];
             if ((take !== "both" && take !== kind) || track === undefined) continue;
-            if (track.type !== tracks[kind]!.type) throw new Error(`the channel's ${kind} changed`);
+            // Joined in the middle of a silent ad: a new run takes the sound too.
+            if (tracks[kind] === undefined) throw new Error(`the channel's ${kind} came later`);
+            if (track.type !== tracks[kind].type) throw new Error(`the channel's ${kind} changed`);
             wanted.set(track.pid, kind);
           }
           const packets = [...packetsOf(file)].filter((packet) => wanted.has(pidOf(packet)));
