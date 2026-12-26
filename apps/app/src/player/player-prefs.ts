@@ -1,9 +1,12 @@
 import {
   type AudioLanguagePreference,
+  type BreakSkipMode,
   defaultAudioLanguagePreference,
+  defaultBreakSkip,
   defaultFit,
   type FitMode,
   parseAudioLanguagePreference,
+  parseBreakSkip,
   type QualityChoice,
   qualityChoices,
 } from "@slipstream/domain";
@@ -27,6 +30,8 @@ export interface PlayerPrefs {
   readonly stats: boolean;
   /** How the mini guide over live TV shows the channels. */
   readonly miniGuide: MiniGuideView;
+  /** What happens at a recording's commercial breaks. */
+  readonly breaks: BreakSkipMode;
 }
 
 /**
@@ -39,6 +44,7 @@ export const defaultPrefs: PlayerPrefs = {
   audioLanguage: defaultAudioLanguagePreference,
   stats: false,
   miniGuide: "tiles",
+  breaks: defaultBreakSkip,
 };
 
 /** Reads stored choices, keeping the default for anything missing or malformed. */
@@ -61,6 +67,7 @@ export const parsePrefs = (raw: string | null): PlayerPrefs => {
     audioLanguage: parseAudioLanguagePreference(audioLanguage),
     stats: stats === true,
     miniGuide: "miniGuide" in record && record.miniGuide === "grid" ? "grid" : "tiles",
+    breaks: parseBreakSkip("breaks" in record ? record.breaks : undefined),
   };
 };
 

@@ -11,6 +11,8 @@ export interface TimelineMarks {
   readonly preview?: number | undefined;
   /** Programme start and end ticks. */
   readonly ticks: readonly number[];
+  /** Commercial breaks, shaded. */
+  readonly breaks?: readonly { readonly from: number; readonly to: number }[];
 }
 
 const clamp = (value: number) => Math.min(1, Math.max(0, Number.isFinite(value) ? value : 0));
@@ -100,6 +102,19 @@ export const CaptureTimeline = ({
             }}
           />
         )}
+        {marks.breaks?.map(({ from, to }) => (
+          <View
+            key={from}
+            style={{
+              position: "absolute",
+              left: width * clamp(from),
+              top: 0,
+              bottom: 0,
+              width: Math.max(2, width * (clamp(to) - clamp(from))),
+              backgroundColor: colors.media,
+            }}
+          />
+        ))}
         {marks.ticks.map((tick) => (
           <View
             key={tick}

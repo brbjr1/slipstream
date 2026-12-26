@@ -1,6 +1,7 @@
 import {
   type AudioLanguagePreference,
   audioLanguagePreferences,
+  type BreakSkipMode,
   type FitMode,
   playbackSpeeds,
   type QualityChoice,
@@ -55,6 +56,7 @@ export const OptionsSheet = ({
   onSpeed,
   onFit,
   onStats,
+  onBreaks,
   onClose,
 }: {
   readonly prefs: PlayerPrefs;
@@ -66,6 +68,8 @@ export const OptionsSheet = ({
   readonly onSpeed: (speed: number) => void;
   readonly onFit: (fit: FitMode) => void;
   readonly onStats: (on: boolean) => void;
+  /** What happens at commercial breaks; only for a recording that has some. */
+  readonly onBreaks: ((mode: BreakSkipMode) => void) | undefined;
   readonly onClose: () => void;
 }) => {
   const { colors, em, fonts } = useTheme();
@@ -76,6 +80,11 @@ export const OptionsSheet = ({
   const stats: readonly { readonly value: "off" | "on"; readonly label: string }[] = [
     { value: "off", label: m.player_stats_off() },
     { value: "on", label: m.player_stats_on() },
+  ];
+  const breaks: readonly { readonly value: BreakSkipMode; readonly label: string }[] = [
+    { value: "ask", label: m.player_breaks_ask() },
+    { value: "auto", label: m.player_breaks_auto() },
+    { value: "off", label: m.player_breaks_off() },
   ];
   return (
     <Sheet label={m.action_options()} onClose={onClose}>
@@ -91,6 +100,17 @@ export const OptionsSheet = ({
           preferredFocus
           onPick={onFit}
         />
+        {onBreaks === undefined ? null : (
+          <>
+            <Heading>{m.player_breaks()}</Heading>
+            <Segmented
+              label={m.player_breaks()}
+              segments={breaks}
+              selected={prefs.breaks}
+              onPick={onBreaks}
+            />
+          </>
+        )}
         <Heading>{m.player_quality()}</Heading>
         {qualityChoices.map((choice) => (
           <OptionRow

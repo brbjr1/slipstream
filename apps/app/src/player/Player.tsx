@@ -1,16 +1,23 @@
 import {
   type AudioLanguagePreference,
+  breakAt,
+  type BreakStep,
+  type CommercialBreak,
   epochMs,
   carriesOnLive,
   extendedEnd,
   extendPadding,
   holdSpeed,
+  initialBreakSkip,
   liveEta,
   padRange,
+  playedTo,
   type QualityChoice,
   qualityRequest,
+  skipBreak,
+  undoSkip,
 } from "@slipstream/domain";
-import { formatLocale, m, streamLimitText } from "@slipstream/i18n";
+import { formatLocale, formatters, m, streamLimitText } from "@slipstream/i18n";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import * as ScreenOrientation from "expo-screen-orientation";
@@ -107,12 +114,15 @@ import {
   type PlayerProgress,
 } from "./seek.ts";
 import { statsRows } from "./stats.ts";
+import { BreakPill } from "./BreakPill.tsx";
 import { StatsOverlay } from "./StatsOverlay.tsx";
 import { usePlaybackSession } from "./use-playback-session.ts";
 import { preferredAudioTrack, wantedAudioLanguage } from "./audio-language.ts";
 
 /** How long the stream may wait for data before the spinner shows, ms. */
 const SPINNER_DELAY_MS = 400;
+
+const noBreaks: readonly CommercialBreak[] = [];
 
 /** A readable name for an audio track: its language in the reader's language, else its title. */
 const trackLabel = (track: AudioTrack): string => {
@@ -409,6 +419,36 @@ const PlayerBody = ({ onRetry }: { readonly onRetry: () => void }) => {
     setPendingSeek({ target: position, at: Date.now() });
   }, []);
 
+  // The recording's commercial breaks (`breaks.ts` in the domain): skipped by themselves where
+  // this device wants that, or offered; right after a skip the way back is.
+  const breaks = (finished ? recording.data?.breaks : undefined) ?? noBreaks;
+  const breakSkip = useRef(initialBreakSkip);
+  const [skipped, setSkipped] = useState(initialBreakSkip.skipped);
+  const takeStep = useCallback(
+    (step: BreakStep) => {
+      breakSkip.current = step.state;
+      setSkipped(step.state.skipped);
+      if (step.seekMs !== undefined) seek(step.seekMs / 1000);
+    },
+    [seek],
+  );
+  const headingTo = pendingSeek?.target ?? progress?.currentTime;
+  const inBreak =
+    prefs.breaks === "off" || headingTo === undefined
+      ? undefined
+      : breakAt(breaks, headingTo * 1000);
+  const skipNow =
+    inBreak === undefined || headingTo === undefined
+      ? undefined
+      : () => takeStep(skipBreak(breakSkip.current, inBreak, headingTo * 1000, Date.now()));
+  const skipBack =
+    skipped === undefined ? undefined : () => takeStep(undoSkip(breakSkip.current, breaks));
+  // What Right and Left do with the controls hidden, while there is something to skip.
+  const breakKeys = useRef({ skipNow, skipBack });
+  useEffect(() => {
+    breakKeys.current = { skipNow, skipBack };
+  });
+
   const apply = useCallback(
     (command: PlayerCommand | undefined) => {
       if (command === undefined) return;
@@ -451,6 +491,15 @@ const PlayerBody = ({ onRetry }: { readonly onRetry: () => void }) => {
   useEffect(() => stopRepeating, [stopRepeating]);
   const feed = useCallback(
     (key: PlayerKey, phase: "down" | "up") => {
+      if (phase === "down" && controlsRef.current.mode === "hidden") {
+        const act =
+          key === "right" || key === "fastForward"
+            ? breakKeys.current.skipNow
+            : key === "left" || key === "rewind"
+              ? breakKeys.current.skipBack
+              : undefined;
+        if (act !== undefined) return act();
+      }
       const result = reduceKey(controlsRef.current, key, phase, Date.now(), channelStrip);
       controlsRef.current = result.state;
       setControls(result.state);
@@ -576,6 +625,12 @@ const PlayerBody = ({ onRetry }: { readonly onRetry: () => void }) => {
     // Positions before the first seek are the playlist start, not where playback resumes.
     if (initialSeekDone.current) {
       saver.current?.report(next, Date.now());
+      if (breaks.length > 0 && pendingSeek === undefined) {
+        const positionMs = next.currentTime * 1000;
+        takeStep(
+          playedTo(breakSkip.current, { breaks, mode: prefs.breaks, positionMs, now: Date.now() }),
+        );
+      }
       return;
     }
     if (target === undefined || session._tag !== "Ready") return;
@@ -769,6 +824,10 @@ const PlayerBody = ({ onRetry }: { readonly onRetry: () => void }) => {
     played: playedAt === undefined ? 0 : bar.share(playedAt),
     preview: heading === undefined ? undefined : bar.share(heading),
     ticks: bar.layout.marks.map((mark) => mark / 100),
+    breaks: breaks.map((at) => ({
+      from: bar.share(at.startMs / 1000),
+      to: bar.share(at.endMs / 1000),
+    })),
   };
   // TV mounts the controls only while they show (its focus lives in them); phone fades them.
   const showOverlay = isTV ? chromeShown : !inPip;
@@ -916,6 +975,15 @@ const PlayerBody = ({ onRetry }: { readonly onRetry: () => void }) => {
           </Text>
         </View>
       ) : null}
+      {/* On TV only while Right and Left mean it: with the controls hidden. */}
+      {inPip || (isTV && chromeShown) ? null : (
+        <BreakPill
+          raised={chromeShown}
+          skip={skipNow}
+          back={skipBack}
+          skipped={skipped === undefined ? undefined : formatters().clock(skipped.lengthMs / 1000)}
+        />
+      )}
       {stats === undefined || inPip ? null : (
         <StatsOverlay rows={stats} top={(isTV ? 7.4 : 4.6) * em} left={pad} />
       )}
@@ -1099,6 +1167,7 @@ const PlayerBody = ({ onRetry }: { readonly onRetry: () => void }) => {
           onSpeed={changeSpeed}
           onFit={(fit) => savePrefs({ fit })}
           onStats={(on) => savePrefs({ stats: on })}
+          onBreaks={breaks.length === 0 ? undefined : (mode) => savePrefs({ breaks: mode })}
           onClose={() => {
             setOptionsOpen(false);
             setOptionsClosed(true);
