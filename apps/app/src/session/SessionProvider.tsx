@@ -232,7 +232,8 @@ export const SessionProvider = ({
       switchTo(() => {
         const now = Date.now();
         setStored((session) => addAccount(session, result, now, hasPin));
-        setPickedUserId(result.user.id);
+        // A TV signed in for everyone asks who is watching first.
+        setPickedUserId(result.device?.household === true ? undefined : result.user.id);
         setAddingProfile(false);
         setPickRequested(false);
       }),
