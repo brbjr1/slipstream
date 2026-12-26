@@ -42,6 +42,7 @@ export const pickerQueryKeys = {
   catalogue: (id: string) => ["sources", "catalogue", id] as const,
   groups: (id: string) => ["sources", "groups", id] as const,
   newCount: (id: string) => ["sources", "new", id] as const,
+  files: ["sources", "files"] as const,
 };
 
 /** Every stream of a source, in pages of 5,000 until all are in. */
@@ -59,7 +60,7 @@ const allStreams = (sourceId: SourceId) =>
     }
   });
 
-/** The picker's three reads, bound to the signed-in runtime. */
+/** The picker's and the source form's reads, bound to the signed-in runtime. */
 export const usePickerQueries = () => {
   const runtime = useApiRuntime();
   return useMemo(
@@ -75,6 +76,16 @@ export const usePickerQueries = () => {
           queryFn: ({ signal }) =>
             runtime.runPromise(
               Effect.flatMap(Api, (api) => api.sources.groups({ params: { sourceId } })),
+              { signal },
+            ),
+        }),
+      /** The files on the server a source can use by name. */
+      files: () =>
+        queryOptions({
+          queryKey: pickerQueryKeys.files,
+          queryFn: ({ signal }) =>
+            runtime.runPromise(
+              Effect.flatMap(Api, (api) => api.sources.files()),
               { signal },
             ),
         }),
