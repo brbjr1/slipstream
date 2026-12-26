@@ -416,18 +416,19 @@ export function GuidePage({
           loading={pending}
           className="flex flex-none flex-wrap items-center gap-x-6 gap-y-2.5 pb-3.5"
         >
-          <div className="flex min-w-0 flex-[1_1_auto] items-center">
+          <div className="flex flex-none items-center">
             <DaySwitcher days={days} day={shownDay} onDay={goToDay} />
           </div>
           {tablet ? (
+            // Its place is the same before the channels, which decide the buttons, are loaded.
             <div
               ref={filterScroller}
-              className="scroller scroller-fade min-w-0 flex-[0_1_auto] gap-2"
+              className="scroller scroller-fade min-w-0 flex-[1_1_0] gap-2 *:first:ml-auto"
               {...filterEdges}
               role="group"
               aria-label={m.guide_categories_label()}
             >
-              {filters.map((candidate) => (
+              {(channelsPending ? [] : filters).map((candidate) => (
                 <Chip
                   key={candidate}
                   pressed={candidate === filter}
