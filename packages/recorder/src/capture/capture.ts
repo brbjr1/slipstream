@@ -26,13 +26,14 @@ import {
   type Scope,
 } from "effect";
 import { CaptureFailed } from "./errors.ts";
-import { FfmpegConfig, captureArgs, findBestVariant, type InputOptions } from "./ffmpeg.ts";
+import { FfmpegConfig, captureArgs, type InputOptions } from "./ffmpeg.ts";
 import {
   emptyInputSummary,
   feedProgressLine,
   parseLogLine,
   summarizeInput,
 } from "./ffmpeg-output.ts";
+import { openInput } from "./hls.ts";
 import type { CaptureEvent, CaptureRun, LogLevel } from "./model.ts";
 import { spawnScoped } from "./process.ts";
 import {
@@ -202,14 +203,34 @@ const runOnce = (ctx: RunContext): Effect.Effect<RunOutcome, never, Scope.Scope>
     yield* emit({ _tag: "RunStarted", run: runRecord(null) });
 
     // Asked again for every run: a provider may offer other sizes the next time.
-    const program = options.tuner === true ? null : yield* findBestVariant(options);
-    const args = captureArgs(options, {
+    const reading = yield* Effect.acquireRelease(
+      Effect.sync(() => new AbortController()),
+      (controller) => Effect.sync(() => controller.abort()),
+    );
+    const { program, joined } = yield* openInput(options, reading.signal);
+    const args = captureArgs(joined === null ? options : { ...options, piped: true }, {
       program,
       segmentSeconds,
       listFile,
       segmentPattern: `${prefix}-%06d.ts`,
     });
-    const spawned = yield* Effect.result(spawnScoped(ctx.ffmpeg, args, { cwd: options.directory }));
+    // A reader that gives up ends ffmpeg's input, and with it the run.
+    const stdin = joined?.pipe(
+      Stream.catch((error) =>
+        Stream.fromEffectDrain(
+          Effect.suspend(() => {
+            live.lastError = error.message;
+            return emit({ _tag: "Log", runId, level: "error", message: error.message });
+          }),
+        ),
+      ),
+    );
+    const spawned = yield* Effect.result(
+      spawnScoped(ctx.ffmpeg, args, {
+        cwd: options.directory,
+        ...(stdin === undefined ? {} : { stdin }),
+      }),
+    );
     if (spawned._tag === "Failure") {
       live.lastError = spawned.failure.message;
       return { run: yield* finish("spawn-failed", null), cleanExit: false };

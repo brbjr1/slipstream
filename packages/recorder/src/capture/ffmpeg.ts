@@ -1,5 +1,5 @@
 /** ffmpeg binaries and the argument lists Slipstream runs them with. */
-import { Context, Effect, Option } from "effect";
+import { Context } from "effect";
 
 /** Which ffmpeg and ffprobe binaries to run. Defaults to the ones on PATH. */
 export const FfmpegConfig = Context.Reference<{
@@ -22,6 +22,8 @@ export interface InputOptions {
    * then stops looking for more programmes once it knows this one, instead of reading for 5 s.
    */
   readonly tuner?: boolean;
+  /** ffmpeg gets the stream as MPEG-TS on its standard input instead of opening `url`. */
+  readonly piped?: boolean;
 }
 
 /**
@@ -41,6 +43,7 @@ const SCHEME = /^[a-z][a-z0-9+.-]+:/i;
  * self-check's test stream, files in tests) are read as they are.
  */
 export const inputArgs = (input: InputOptions): Array<string> => {
+  if (input.piped === true) return ["-f", "mpegts", "-i", "pipe:0"];
   const args: Array<string> = [];
   if (SCHEME.test(input.url)) {
     args.push("-protocol_whitelist", INPUT_PROTOCOLS);
@@ -54,52 +57,6 @@ export const inputArgs = (input: InputOptions): Array<string> => {
   if (input.tuner === true) args.push("-scan_all_pmts", "0");
   args.push("-i", input.url);
   return args;
-};
-
-/** The largest answer read when looking for an HLS master playlist. */
-const PLAYLIST_BYTES = 1_000_000;
-
-/**
- * Which picture size of an HLS master playlist to take: the position of the one with the highest
- * bandwidth, which is the number ffmpeg gives its programme. Null when there is no choice.
- */
-export const bestVariant = (playlist: string): number | null => {
-  const bandwidths = [...playlist.matchAll(/^#EXT-X-STREAM-INF:(.*)$/gm)].map((match) =>
-    Number(/(?:^|,)BANDWIDTH=(\d+)/.exec(match[1] ?? "")?.[1] ?? 0),
-  );
-  return bandwidths.length < 2 ? null : bandwidths.indexOf(Math.max(...bandwidths));
-};
-
-/**
- * Asks an HLS address (`.m3u8`) for its playlist and picks the best picture size. ffmpeg would
- * otherwise fetch and store every size at once. Null for other inputs and when the playlist
- * can't be read: ffmpeg then opens the address by itself and reports what is wrong.
- */
-export const findBestVariant = (input: InputOptions): Effect.Effect<number | null> => {
-  if (!/^https?:/i.test(input.url) || !URL.canParse(input.url)) return Effect.succeed(null);
-  if (!new URL(input.url).pathname.toLowerCase().endsWith(".m3u8")) return Effect.succeed(null);
-  return Effect.tryPromise(async (signal) => {
-    const response = await fetch(input.url, {
-      signal,
-      headers: {
-        ...input.headers,
-        ...(input.userAgent === undefined ? {} : { "user-agent": input.userAgent }),
-      },
-    });
-    let text = "";
-    if (!response.ok || response.body === null) return null;
-    for await (const part of response.body.pipeThrough(new TextDecoderStream())) {
-      text += part;
-      if (text.length > PLAYLIST_BYTES || !"#EXTM3U".startsWith(text.trimStart().slice(0, 7))) {
-        return null;
-      }
-    }
-    return bestVariant(text);
-  }).pipe(
-    Effect.timeoutOption(input.ioTimeoutMs ?? 15_000),
-    Effect.map(Option.getOrNull),
-    Effect.orElseSucceed(() => null),
-  );
 };
 
 /** Where and how a capture run writes its segments. */

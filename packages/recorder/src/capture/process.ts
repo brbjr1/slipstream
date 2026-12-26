@@ -35,6 +35,8 @@ export interface RunningProcess {
 /** Options for {@link spawnScoped}. */
 export interface SpawnOptions {
   readonly cwd?: string;
+  /** What the process reads on its standard input; its end closes the input. Default nothing. */
+  readonly stdin?: Stream.Stream<Uint8Array>;
 }
 
 const nodeSpawner = NodeChildProcessSpawner.layer.pipe(
@@ -65,7 +67,7 @@ export const spawnScoped = (
       .spawn(
         ChildProcess.make(binary, args, {
           cwd: options.cwd,
-          stdin: "ignore",
+          stdin: options.stdin ?? "ignore",
           killSignal: "SIGTERM",
           forceKillAfter: KILL_AFTER,
         }),

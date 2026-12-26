@@ -1,6 +1,3 @@
-import { createServer } from "node:http";
-import type { AddressInfo } from "node:net";
-import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import {
   emptyInputSummary,
@@ -9,7 +6,7 @@ import {
   parseStreamLine,
   summarizeInput,
 } from "../../src/capture/ffmpeg-output.ts";
-import { bestVariant, captureArgs, findBestVariant, inputArgs } from "../../src/capture/ffmpeg.ts";
+import { captureArgs, inputArgs } from "../../src/capture/ffmpeg.ts";
 
 // Real ffmpeg 9 output from `-loglevel level+info` against an HTTP MPEG-TS input.
 const STDERR = [
@@ -131,6 +128,9 @@ describe("feedProgressLine", () => {
 describe("arguments", () => {
   it("adds network options only for network inputs", () => {
     expect(inputArgs({ url: "/tmp/x.ts" })).toEqual(["-i", "/tmp/x.ts"]);
+    expect(inputArgs({ url: "http://tv.local/1.m3u8", piped: true }).join(" ")).toBe(
+      "-f mpegts -i pipe:0",
+    );
     // A tuner sends one programme: ffmpeg need not look for others.
     expect(inputArgs({ url: "http://box/v11.1", tuner: true }).join(" ")).toMatch(
       /-scan_all_pmts 0 -i http:\/\/box\/v11\.1$/,
@@ -177,47 +177,6 @@ describe("arguments", () => {
 });
 
 describe("an HLS address with several picture sizes", () => {
-  const MASTER = [
-    "#EXTM3U",
-    '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio",NAME="English",URI="audio.m3u8"',
-    '#EXT-X-STREAM-INF:AVERAGE-BANDWIDTH=9000000,BANDWIDTH=1042180,AUDIO="audio"',
-    "low.m3u8",
-    '#EXT-X-STREAM-INF:BANDWIDTH=3321280,AUDIO="audio"',
-    "high.m3u8",
-    '#EXT-X-STREAM-INF:BANDWIDTH=640930,AUDIO="audio"',
-    "lowest.m3u8",
-  ].join("\n");
-
-  it("picks the highest bandwidth, and nothing without a choice", () => {
-    expect(bestVariant(MASTER)).toBe(1);
-    expect(bestVariant("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nonly.m3u8")).toBeNull();
-    expect(bestVariant("#EXTM3U\n#EXTINF:5,\n1.ts")).toBeNull();
-  });
-
-  it("reads only the playlist of an .m3u8 address, and gives up quietly", async () => {
-    const asked: Array<string> = [];
-    const server = createServer((request, response) => {
-      asked.push(`${request.url} ${request.headers["user-agent"]}`);
-      if (request.url === "/gone.m3u8") response.writeHead(404).end();
-      else if (request.url === "/video.m3u8") response.write(Buffer.alloc(2000, 0x47));
-      else response.end(MASTER);
-    });
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-    const find = (path: string) =>
-      Effect.runPromise(findBestVariant({ url: `${base}${path}`, userAgent: "tv" }));
-    try {
-      expect(await find("/master.m3u8?token=1")).toBe(1);
-      expect(await find("/gone.m3u8")).toBeNull();
-      expect(await find("/video.m3u8")).toBeNull();
-      expect(await find("/live.ts")).toBeNull();
-      expect(asked).toEqual(["/master.m3u8?token=1 tv", "/gone.m3u8 tv", "/video.m3u8 tv"]);
-    } finally {
-      server.closeAllConnections();
-      server.close();
-    }
-  });
-
   it("keeps and reports only that size's tracks", () => {
     const args = captureArgs(
       { url: "http://tv.local/1.m3u8" },
