@@ -129,7 +129,8 @@ export const SettingsScreen = () => {
   const rows = settingsRows({
     admin,
     tv: isTV,
-    shared: session.stored.accounts.length > 1 || (admin && !isTV),
+    shared:
+      session.stored.accounts.length > 1 || session.account?.household === true || (admin && !isTV),
   });
   // What "Household default" stands for here; everyone may read the household's defaults.
   const household = useQuery(queries.playbackSettings());

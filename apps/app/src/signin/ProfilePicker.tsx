@@ -141,7 +141,8 @@ const useHousehold = (): readonly Profile[] => {
  * sign-in, which the admin's phone approves as the chosen profile. On a phone, which shows no
  * code, the admin using it vouches instead: a tap opens the profile, and only another
  * admin without a PIN still signs in with a password. A profile with a PIN asks for it first,
- * and only a PIN the server accepted switches to it.
+ * and only a PIN the server accepted switches to it. A TV signed in for everyone shows the whole
+ * household and switches with a tap; only an admin without a PIN is left out.
  */
 export const ProfilePicker = () => {
   const { colors, em, fonts, isTV } = useTheme();
@@ -154,20 +155,25 @@ export const ProfilePicker = () => {
   const backToPicker = useCallback(() => setLocked(undefined), []);
   const profiles = profilesInOrder(stored);
   const anyAdmin = profiles.some((account) => account.role === "admin");
-  const away = (isTV ? anyAdmin : mayJoin) ? profilesNotHere(stored, household) : [];
+  const shared = isTV && mayJoin;
+  const away = (mayJoin || (isTV && anyAdmin) ? profilesNotHere(stored, household) : []).filter(
+    (profile) => profile.kind === "household" && !(shared && expectedLock(profile) === "password"),
+  );
   // The profile may have left this device (signed out) while its PIN was asked for.
   const asking =
     profiles.find((account) => account.userId === locked?.userId) ??
-    (isTV || !away.some((profile) => profile.id === locked?.userId) ? undefined : locked);
+    (mayJoin && away.some((profile) => profile.id === locked?.userId) ? locked : undefined);
+  const open = (userId: string) =>
+    void joinProfile(userId).then((result) => {
+      if (result._tag !== "Accepted") toast({ text: m.error_unexpected() });
+    });
   const join = (profile: Profile) => {
     const lock = expectedLock(profile);
-    if (isTV || lock === "password") addProfile();
+    if (!mayJoin || lock === "password") addProfile();
     else if (lock === "pin") {
       setLocked({ userId: profile.id, displayName: profile.displayName });
     } else {
-      void joinProfile(profile.id).then((result) => {
-        if (result._tag !== "Accepted") toast({ text: m.error_unexpected() });
-      });
+      open(profile.id);
     }
   };
   if (asking !== undefined) {
@@ -203,7 +209,10 @@ export const ProfilePicker = () => {
             locked={profileNeedsPin(account, household)}
             onPress={() => {
               // The fresh household decides: a PIN set since this device last looked still asks.
-              if (pickProfile(account.userId, household) === "NeedsPin") setLocked(account);
+              if (profileNeedsPin(account, household)) setLocked(account);
+              // The server says who the TV's own sign-in acts as, so it is told every time.
+              else if (account.household === true) open(account.userId);
+              else pickProfile(account.userId, household);
             }}
           />
         ))}
@@ -213,8 +222,8 @@ export const ProfilePicker = () => {
             label={profile.displayName}
             detail={detailFor(profile)}
             initial={profile.displayName.charAt(0).toUpperCase()}
-            away
-            locked={!isTV && profile.hasPin}
+            away={!shared}
+            locked={mayJoin && profile.hasPin}
             onPress={() => join(profile)}
           />
         ))}

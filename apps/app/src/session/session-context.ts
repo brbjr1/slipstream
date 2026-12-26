@@ -53,11 +53,14 @@ export interface Session {
    * PIN was right. A profile not on this phone yet joins it with the PIN.
    */
   readonly unlockProfile: (userId: string, pin: string) => Promise<PinResult>;
-  /** Whether `joinProfile` works now: an admin using this phone asked to switch profile. */
+  /**
+   * Whether `joinProfile` works now: an admin using this phone asked to switch profile, or this
+   * TV is signed in for everyone.
+   */
   readonly mayJoin: boolean;
   /**
    * Signs this phone in as a household profile that isn't on it yet, on the word of the admin
-   * using it (`mayJoin`), and uses it. A profile with a PIN goes through `unlockProfile`.
+   * using it, or has the TV's sign-in for everyone act as it (`mayJoin`), and uses it. A profile with a PIN goes through `unlockProfile`.
    */
   readonly joinProfile: (userId: string) => Promise<PinResult>;
   /** Shows "Who's watching?" again (Settings, "Switch profile"). */

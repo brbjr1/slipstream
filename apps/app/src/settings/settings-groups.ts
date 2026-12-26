@@ -38,7 +38,7 @@ export interface SettingsRows {
 export const settingsRows = (input: {
   readonly admin: boolean;
   readonly tv: boolean;
-  /** More than one profile is signed in here, or an admin on a phone, who may open any. */
+  /** More than one profile to open: signed in here, an admin's phone, or a TV for everyone. */
   readonly shared: boolean;
 }): SettingsRows => ({
   device: [

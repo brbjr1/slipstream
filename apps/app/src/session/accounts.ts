@@ -16,6 +16,11 @@ export const StoredAccount = Schema.Struct({
    * the picker still asks while the household cannot be read.
    */
   hasPin: Schema.optionalKey(Schema.Boolean),
+  /**
+   * The TV was signed in for everyone: this token switches between the household's profiles on
+   * the server, and the account is the profile it acts as now.
+   */
+  household: Schema.optionalKey(Schema.Boolean),
 });
 export type StoredAccount = typeof StoredAccount.Type;
 
@@ -86,6 +91,7 @@ export const addAccount = (
     token: result.token,
     lastUsedAt: now,
     ...(hasPin === undefined ? {} : { hasPin }),
+    ...(result.device?.household === true ? { household: true } : {}),
   };
   return {
     ...session,
@@ -95,6 +101,37 @@ export const addAccount = (
     ],
   };
 };
+
+/** The sign-in for everyone on this TV, if there is one. */
+export const sharedAccount = (session: StoredSession): StoredAccount | undefined =>
+  session.accounts.find((account) => account.household === true);
+
+/** The sign-in for everyone now acts as another profile: its token stays, the person changes. */
+export const switchShared = (
+  session: StoredSession,
+  { user }: Pick<LoginResult, "user">,
+  now: number,
+  hasPin: boolean,
+): StoredSession => ({
+  ...session,
+  accounts: session.accounts.flatMap((account) =>
+    account.household === true
+      ? [
+          {
+            ...account,
+            userId: user.id,
+            username: user.username,
+            displayName: user.displayName,
+            role: user.role,
+            lastUsedAt: now,
+            hasPin,
+          },
+        ]
+      : account.userId === user.id
+        ? []
+        : [account],
+  ),
+});
 
 /** Removes a profile from this device (sign out, or its token was revoked). */
 export const removeAccount = (session: StoredSession, userId: string): StoredSession => ({
@@ -123,8 +160,8 @@ export const lastUsedAccount = (session: StoredSession): StoredAccount | undefin
   profilesInOrder(session)[0];
 
 /**
- * Whether to show "Who's watching?": on shared devices (more than one profile signed in),
- * unless turned off, and only until someone has been picked in this launch. A phone is one
+ * Whether to show "Who's watching?": on shared devices (more than one profile signed in, or a TV
+ * signed in for everyone), unless turned off, and only until someone has been picked in this launch. A phone is one
  * person's: it opens as the profile used last, once that one is known to have no PIN.
  */
 export const needsProfilePicker = (
@@ -133,7 +170,7 @@ export const needsProfilePicker = (
   tv: boolean,
 ): boolean =>
   session.pickerEnabled &&
-  session.accounts.length > 1 &&
+  (session.accounts.length > 1 || sharedAccount(session) !== undefined) &&
   !pickedThisLaunch &&
   (tv || lastUsedAccount(session)?.hasPin !== false);
 
@@ -157,9 +194,11 @@ export const syncWithHousehold = (
       changed = true;
       return [];
     }
+    // A TV signed in for everyone never acts as an admin.
+    const role = account.household === true ? "user" : profile.role;
     if (
       profile.displayName === account.displayName &&
-      profile.role === account.role &&
+      role === account.role &&
       profile.hasPin === account.hasPin
     ) {
       return [account];
@@ -169,7 +208,7 @@ export const syncWithHousehold = (
       {
         ...account,
         displayName: profile.displayName,
-        role: profile.role,
+        role,
         hasPin: profile.hasPin,
       },
     ];

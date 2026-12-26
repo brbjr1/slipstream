@@ -30,6 +30,8 @@ import {
   syncWithHousehold,
   touchAccount,
   type StoredSession,
+  sharedAccount,
+  switchShared,
 } from "./accounts.ts";
 import { SessionContext, type Session } from "./session-context.ts";
 import { revokeToken } from "./sign-out.ts";
@@ -101,8 +103,12 @@ export const SessionProvider = ({
       (pickRequested && stored.accounts.length > 0)) &&
     !addingProfile;
   const switcher = stored.accounts.find((candidate) => candidate.userId === switcherId);
-  const voucher =
-    !Platform.isTV && pickRequested && switcher?.role === "admin" ? switcher : undefined;
+  // A TV signed in for everyone needs nobody's word.
+  const voucher = Platform.isTV
+    ? sharedAccount(stored)
+    : pickRequested && switcher?.role === "admin"
+      ? switcher
+      : undefined;
   const account = needsPicker
     ? undefined
     : (stored.accounts.find((candidate) => candidate.userId === pickedUserId) ??
@@ -233,6 +239,18 @@ export const SessionProvider = ({
     [switchTo],
   );
 
+  /** The TV's sign-in for everyone acts as this profile now. */
+  const sharedSwitched = useCallback(
+    (result: LoginResult, hasPin: boolean) =>
+      switchTo(() => {
+        const now = Date.now();
+        setStored((session) => switchShared(session, result, now, hasPin));
+        setPickedUserId(result.user.id);
+        setPickRequested(false);
+      }),
+    [switchTo],
+  );
+
   const joinProfile = useCallback(
     async (userId: string, pin?: string): Promise<PinResult> => {
       if (serverUrl === undefined || voucher === undefined) return { _tag: "Failed" };
@@ -241,7 +259,8 @@ export const SessionProvider = ({
         forgetAccount(voucher.userId),
       ).then(
         (login) => {
-          signedIn(login, pin !== undefined);
+          if (voucher.household === true) sharedSwitched(login, pin !== undefined);
+          else signedIn(login, pin !== undefined);
           return pinResult(undefined);
         },
         (error: unknown) => pinResult(error),
@@ -249,7 +268,7 @@ export const SessionProvider = ({
       await own.dispose();
       return result;
     },
-    [voucher, serverUrl, forgetAccount, signedIn],
+    [voucher, serverUrl, forgetAccount, signedIn, sharedSwitched],
   );
 
   const unlockProfile = useCallback(
@@ -266,7 +285,9 @@ export const SessionProvider = ({
         (error: unknown) => pinResult(error),
       );
       await own.dispose();
-      if (result._tag === "Accepted") enterProfile(userId);
+      if (result._tag !== "Accepted") return result;
+      if (target.household === true) return joinProfile(userId, pin);
+      enterProfile(userId);
       return result;
     },
     [stored.accounts, serverUrl, forgetAccount, enterProfile, joinProfile],

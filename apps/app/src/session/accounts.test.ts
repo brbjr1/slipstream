@@ -5,7 +5,7 @@ import {
   RateLimited,
   Unauthorized,
 } from "@slipstream/api";
-import { isPin, UserId } from "@slipstream/domain";
+import { Device, isPin, UserId } from "@slipstream/domain";
 import { Effect, Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { describe, expect, it } from "vitest";
@@ -24,6 +24,8 @@ import {
   profilesNotHere,
   removeAccount,
   setServer,
+  sharedAccount,
+  switchShared,
   syncWithHousehold,
   touchAccount,
   typePinDigit,
@@ -46,6 +48,42 @@ const login = (id: string, token: string | undefined, role = "user") =>
   });
 
 const server = { url: "http://unraid:8080", name: "unraid" };
+
+const everyone = (id: string, token: string): LoginResult => ({
+  ...login(id, token),
+  device: Schema.decodeUnknownSync(Device)({
+    id: "tv",
+    userId: id,
+    name: "Bedroom",
+    kind: "tv",
+    createdAt: "2026-11-01T00:00:00Z",
+    household: true,
+  }),
+});
+
+describe("a TV signed in for everyone", () => {
+  const tv = addAccount(emptySession, everyone("kim", "t1"), 1);
+
+  it("asks who is watching with one sign-in, at every start", () => {
+    expect(needsProfilePicker(tv, false, true)).toBe(true);
+    expect(needsProfilePicker(tv, true, true)).toBe(false);
+  });
+
+  it("keeps its token when it switches, and never holds a person twice", () => {
+    const both = addAccount(tv, login("alex", "t2"), 2);
+    const next = switchShared(both, login("alex", undefined), 3, true);
+    expect(next.accounts).toHaveLength(1);
+    expect(sharedAccount(next)).toMatchObject({ userId: "alex", token: "t1", hasPin: true });
+    expect(decodeSession(encodeSession(next))).toEqual(next);
+  });
+
+  it("never takes on the admin role", () => {
+    const [account] = syncWithHousehold(tv, [
+      { id: UserId.make("kim"), displayName: "KIM", role: "admin", hasPin: false },
+    ]).accounts;
+    expect(account?.role).toBe("user");
+  });
+});
 
 describe("accounts", () => {
   it("adds a profile per person and replaces an older token", () => {
