@@ -94,10 +94,10 @@ export const UpdateProvider = ({ children }: { readonly children: ReactNode }) =
 
   // On start and on another server; development builds are installed by hand.
   useEffect(() => {
-    if (__DEV__ || serverUrl === undefined) return;
-    if (canSelfUpdate) nativeUpdater?.scheduleUpdates(serverUrl);
-    void check(false);
-  }, [serverUrl, check]);
+    if (__DEV__ || !session.loaded) return;
+    nativeUpdater?.scheduleUpdates(canSelfUpdate ? (serverUrl ?? null) : null);
+    if (serverUrl !== undefined) void check(false);
+  }, [session.loaded, serverUrl, check]);
 
   // Back in the foreground: ask again now and then (a server may have been updated meanwhile).
   useEffect(() => {

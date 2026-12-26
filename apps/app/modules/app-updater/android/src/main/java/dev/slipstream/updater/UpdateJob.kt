@@ -16,7 +16,7 @@ import org.json.JSONObject
  * The nightly update: Android starts this every hour, and between 2 and 5 at night it installs the
  * release the server names, when that is newer and nothing plays. Android 12 and later let an app
  * update itself without asking; older ones are left to the prompt when the app is opened. The
- * download is checked against the release's SHA-256, and Android refuses an APK signed with
+ * download comes over https only and is checked against the release's SHA-256, and Android refuses an APK signed with
  * another key.
  */
 class UpdateJob : JobService() {
@@ -59,9 +59,9 @@ class UpdateJob : JobService() {
         ?.substringBefore(' ') ?: return
     downloading = true
     try {
-      val file = fetchVerified(context, url, sha256, fileName)
-      // Somebody may have started watching meanwhile.
-      if (playing) return
+      val file = fetchVerified(context, url, sha256, fileName, httpsOnly = true)
+      // Somebody may have started watching, or left the server, meanwhile.
+      if (playing || prefs(context).getString(SERVER, null) != server) return
       Log.i(TAG, "nightly update to $version")
       context.packageManager.packageInstaller.mySessions.forEach {
         runCatching { context.packageManager.packageInstaller.abandonSession(it.sessionId) }
@@ -73,7 +73,7 @@ class UpdateJob : JobService() {
   }
 
   private fun text(url: String, context: Context): String {
-    val connection = openUrl(url, context)
+    val connection = openUrl(url, context, httpsOnly = true)
     try {
       return connection.inputStream.bufferedReader().use { it.readText() }
     } finally {
@@ -89,10 +89,18 @@ class UpdateJob : JobService() {
     private fun prefs(context: Context) =
       context.getSharedPreferences("slipstream-updater", Context.MODE_PRIVATE)
 
-    /** Keeps the nightly job going for `server`, over restarts of the device too. */
-    fun schedule(context: Context, server: String) {
-      prefs(context).edit().putString(SERVER, server).apply()
+    /**
+     * Keeps the nightly job going for `server`, over restarts of the device too; without a server,
+     * or with one on plain http, there is none.
+     */
+    fun schedule(context: Context, server: String?) {
       val scheduler = context.getSystemService(JobScheduler::class.java)
+      if (server == null || !server.startsWith("https://")) {
+        prefs(context).edit().remove(SERVER).apply()
+        scheduler.cancel(JOB_ID)
+        return
+      }
+      prefs(context).edit().putString(SERVER, server).apply()
       if (scheduler.allPendingJobs.any { it.id == JOB_ID }) return
       scheduler.schedule(
         JobInfo.Builder(JOB_ID, ComponentName(context, UpdateJob::class.java))

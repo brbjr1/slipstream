@@ -75,7 +75,7 @@ class AppUpdaterModule : Module() {
     Function("cancelDownload") { cancelled = true }
 
     // The nightly update (UpdateJob): from which server, and never while something plays.
-    Function("scheduleUpdates") { server: String -> UpdateJob.schedule(context, server) }
+    Function("scheduleUpdates") { server: String? -> UpdateJob.schedule(context, server) }
 
     Function("setPlaying") { value: Boolean -> playing = value }
 
@@ -125,7 +125,7 @@ class AppUpdaterModule : Module() {
     cancelled = false
     thread(name = "SlipstreamUpdateDownload") {
       try {
-        val target = fetchVerified(context, url, sha256, fileName, { cancelled }, ::progress)
+        val target = fetchVerified(context, url, sha256, fileName, false, { cancelled }, ::progress)
         Log.i(TAG, "downloaded and verified $fileName (${target.length()} bytes)")
         promise.resolve(target.absolutePath)
       } catch (error: ChecksumException) {

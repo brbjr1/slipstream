@@ -50,6 +50,7 @@ internal fun fetchVerified(
   url: String,
   sha256: String,
   fileName: String,
+  httpsOnly: Boolean = false,
   isCancelled: () -> Boolean = { false },
   progress: (Long, Long) -> Unit = { _, _ -> },
 ): File {
@@ -57,7 +58,7 @@ internal fun fetchVerified(
   dir.listFiles()?.forEach { it.delete() }
   val partial = File(dir, "$fileName.part")
   val target = File(dir, fileName)
-  val connection = openUrl(url, context)
+  val connection = openUrl(url, context, httpsOnly)
   try {
     val total = connection.contentLengthLong
     val digest = MessageDigest.getInstance("SHA-256")
@@ -98,11 +99,12 @@ internal fun fetchVerified(
 /**
  * An open GET with a 200 answer, after following up to five redirects by hand:
  * HttpURLConnection does not follow one that changes the protocol (http to https).
+ * `httpsOnly` refuses plain http anywhere on the way.
  */
-internal fun openUrl(url: String, context: Context): HttpURLConnection {
+internal fun openUrl(url: String, context: Context, httpsOnly: Boolean = false): HttpURLConnection {
   var current = URL(url)
   repeat(MAX_REDIRECTS + 1) {
-    if (current.protocol != "https" && current.protocol != "http") {
+    if (current.protocol != "https" && (httpsOnly || current.protocol != "http")) {
       throw IOException("Unsupported URL $current")
     }
     val connection = current.openConnection() as HttpURLConnection
