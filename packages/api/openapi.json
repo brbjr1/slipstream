@@ -14937,6 +14937,11 @@
           "access": {
             "$ref": "#/components/schemas/AccessPolicy"
           },
+          "username": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
           "password": {
             "type": "string",
             "minLength": 5,

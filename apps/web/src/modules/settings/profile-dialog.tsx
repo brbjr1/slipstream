@@ -17,6 +17,7 @@ import {
   pinLength,
   type PinMode,
 } from "@slipstream/domain";
+import { passwordMinLength } from "@slipstream/api";
 import { useIsMutating } from "@tanstack/react-query";
 import { type RefObject, useRef, useState } from "react";
 import { m, toneLabel } from "@slipstream/i18n";
@@ -110,7 +111,16 @@ function ProfileForm({ profile, me, channels, collections, onDone, nameRef }: Pr
   const [pinMode, setPinMode] = useState<PinMode>("keep");
   const [pin, setPinValue] = useState("");
   const [currentPin, setCurrentPin] = useState("");
-  const [errors, setErrors] = useState<{ name?: string; pin?: string; form?: string }>({});
+  const [ownLogin, setOwnLogin] = useState(false);
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [errors, setErrors] = useState<{
+    name?: string;
+    pin?: string;
+    username?: string;
+    password?: string;
+    form?: string;
+  }>({});
   const busy = create.isPending || update.isPending || setPin.isPending || remove.isPending;
   const pinOn = pinMode === "set" || (hadPin && pinMode === "keep");
   const editsAccess = admin && role !== "admin" && !self;
@@ -119,6 +129,8 @@ function ProfileForm({ profile, me, channels, collections, onDone, nameRef }: Pr
     const problem = problemOf(error);
     if (problem._tag === "Conflict" && problem.code === "lastAdmin") {
       setErrors({ form: m.users_conflict_last_admin() });
+    } else if (problem._tag === "Conflict" && problem.code === "usernameTaken") {
+      setErrors({ username: m.users_conflict_username_taken() });
     } else if (problem._tag === "InvalidCredentials") {
       setErrors({ pin: m.profile_pin_wrong() });
     } else if (problem._tag === "RateLimited") {
@@ -135,8 +147,13 @@ function ProfileForm({ profile, me, channels, collections, onDone, nameRef }: Pr
     const next: typeof errors = {};
     if (trimmed === "") next.name = m.profile_name_missing();
     if (pinMode === "set" && !isPin(pin)) next.pin = m.profile_pin_invalid();
+    if (ownLogin && username.trim() === "") next.username = m.profile_username_missing();
+    if (ownLogin && password.length < passwordMinLength) {
+      next.password = m.setup_password_hint({ min: passwordMinLength });
+    }
     setErrors(next);
-    if (next.name !== undefined || next.pin !== undefined) return;
+    if (Object.keys(next).length > 0) return;
+    const login = ownLogin ? { username: username.trim(), password } : undefined;
     const access = editsAccess
       ? accessFromTokens(tokens, {
           ownRecordingsOnly: ownOnly,
@@ -152,6 +169,7 @@ function ProfileForm({ profile, me, channels, collections, onDone, nameRef }: Pr
           role,
           ...(pinMode === "set" && isPin(pin) ? { pin } : {}),
           ...(access === undefined ? {} : { access }),
+          ...(login === undefined ? {} : { login }),
         });
       } else {
         await update.mutateAsync({
@@ -161,6 +179,7 @@ function ProfileForm({ profile, me, channels, collections, onDone, nameRef }: Pr
             avatarTone: tone,
             ...(admin && !self && profile.kind === "household" ? { role } : {}),
             ...(access === undefined ? {} : { access }),
+            ...login,
           },
         });
         const change = pinChange({ mode: pinMode, pin, currentPin, needsCurrent: self && hadPin });
@@ -275,6 +294,57 @@ function ProfileForm({ profile, me, channels, collections, onDone, nameRef }: Pr
           </span>
         )}
       </div>
+      {admin && !self && profile?.kind !== "guest" ? (
+        <div className="grid gap-3">
+          <div className="flex items-center gap-3">
+            <div className="min-w-0 flex-1">
+              <div className="text-[14.5px] font-semibold" id="login-switch-label">
+                {m.profile_login()}
+              </div>
+              <div className="text-[12.5px] text-fg-3">{m.profile_login_hint()}</div>
+            </div>
+            <Switch
+              checked={ownLogin}
+              aria-labelledby="login-switch-label"
+              onCheckedChange={setOwnLogin}
+            />
+          </div>
+          {ownLogin ? (
+            <>
+              <Field
+                label={m.signin_username()}
+                htmlFor="profile-username"
+                {...(errors.username === undefined ? {} : { error: errors.username })}
+              >
+                <Input
+                  id="profile-username"
+                  value={username}
+                  autoComplete="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  aria-invalid={errors.username === undefined ? undefined : true}
+                  onChange={(event) => setUsername(event.target.value)}
+                />
+              </Field>
+              <Field
+                label={m.signin_password()}
+                hint={m.setup_password_hint({ min: passwordMinLength })}
+                htmlFor="profile-password"
+                {...(errors.password === undefined ? {} : { error: errors.password })}
+              >
+                <Input
+                  id="profile-password"
+                  type="password"
+                  value={password}
+                  autoComplete="new-password"
+                  aria-invalid={errors.password === undefined ? undefined : true}
+                  onChange={(event) => setPassword(event.target.value)}
+                />
+              </Field>
+            </>
+          ) : null}
+        </div>
+      ) : null}
       {editsAccess ? (
         <>
           <AccessField

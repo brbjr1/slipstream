@@ -88,7 +88,9 @@ export const profilesGroup = (ctx: MockContext) => {
           const me = yield* CurrentUser;
           const found = yield* findUser(params.userId);
           const admin = me.role === "admin";
-          const adminOnly = payload.role !== undefined || payload.access !== undefined;
+          const username = payload.username?.trim().toLowerCase();
+          const adminOnly =
+            payload.role !== undefined || payload.access !== undefined || username !== undefined;
           if (!admin && (found.id !== me.id || adminOnly)) {
             return yield* Effect.fail(new Forbidden());
           }
@@ -107,8 +109,12 @@ export const profilesGroup = (ctx: MockContext) => {
           if (payload.role === "user" && found.role === "admin" && adminCount() === 1) {
             return yield* conflict("lastAdmin");
           }
+          if (data.users.some((user) => user.username === username && user.id !== found.id)) {
+            return yield* conflict("usernameTaken");
+          }
           const updated: User = {
             ...found,
+            ...(username === undefined ? {} : { username }),
             ...(payload.displayName === undefined ? {} : { displayName: payload.displayName }),
             ...(payload.role === undefined ? {} : { role: payload.role }),
           };

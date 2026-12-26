@@ -137,6 +137,29 @@ describe("profiles as accounts", () => {
     expect((await signIn("kid", "kid password 3")).status).toBe(200);
   });
 
+  it("lets an admin give a profile its own sign-in", async () => {
+    const made = await admin.request("POST", "/api/profiles", {
+      displayName: "Dana",
+      avatarTone: "teal",
+    });
+    const id = (made.json as { id: string }).id;
+    const path = `/api/profiles/${id}`;
+    const login = { username: " Dana ", password: "dana password" };
+    const { browser: kid } = await signIn("kid", "kid password 3");
+    expect((await kid.request("PATCH", `/api/profiles/${kidId}`, { username: "x" })).status).toBe(
+      403,
+    );
+    expect((await admin.request("PATCH", path, { ...login, username: "KID" })).json).toMatchObject({
+      _tag: "Conflict",
+      code: "usernameTaken",
+    });
+    expect((await admin.request("PATCH", path, login)).status).toBe(200);
+    expect((await signIn("dana", login.password)).status).toBe(200);
+    // Its own name again is no conflict.
+    expect((await admin.request("PATCH", path, login)).status).toBe(200);
+    expect((await admin.request("DELETE", path)).status).toBe(204);
+  });
+
   it("keeps the last admin and refuses deleting oneself", async () => {
     const demote = await admin.request("PATCH", `/api/profiles/${adminId}`, { role: "user" });
     expect(demote.json).toMatchObject({ _tag: "Conflict", code: "lastAdmin" });

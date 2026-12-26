@@ -54,7 +54,9 @@ export type ProfileInput = typeof ProfileInput.Type;
  * `InvalidInput` with problem `{ path: "currentPassword", code: "incorrect" }`). Only admins
  * change roles, access and other people's passwords; a reset ends that person's browser
  * sessions. A new password of your own ends your other sessions and revokes your other devices;
- * wrong current passwords count against the sign-in rate limit (`RateLimited`). Guests never
+ * wrong current passwords count against the sign-in rate limit (`RateLimited`). `username` is for
+ * admins too: with a password it gives a profile its own sign-in; a taken one answers `Conflict`
+ * with code `usernameTaken`. Guests never
  * become admins. Demoting the last admin answers `Conflict` with code `lastAdmin`.
  */
 export const ProfileUpdate = Schema.Struct({
@@ -62,6 +64,7 @@ export const ProfileUpdate = Schema.Struct({
   avatarTone: Schema.optionalKey(AvatarTone),
   role: Schema.optionalKey(Role),
   access: Schema.optionalKey(AccessPolicy),
+  username: Schema.optionalKey(Name),
   password: Schema.optionalKey(Password),
   /** Required when someone changes their own password; ignored for admins changing others'. */
   currentPassword: Schema.optionalKey(Secret),

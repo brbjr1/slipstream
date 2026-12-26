@@ -262,7 +262,11 @@ const makeProfiles = Effect.gen(function* () {
     const self = actor.id === userId;
     if (!self) yield* requireAdmin(actor);
     const row = yield* findRow(userId);
-    if ((patch.role !== undefined && patch.role !== row.role) || patch.access !== undefined) {
+    if (
+      (patch.role !== undefined && patch.role !== row.role) ||
+      patch.access !== undefined ||
+      patch.username !== undefined
+    ) {
       yield* requireAdmin(actor);
     }
     // Guests never become admins, whoever asks.
@@ -285,14 +289,20 @@ const makeProfiles = Effect.gen(function* () {
       );
     }
     const displayName = patch.displayName?.trim();
+    const username = patch.username === undefined ? undefined : normaliseUsername(patch.username);
     const problems: Array<InputProblem> = [];
+    if (username === "") problems.push({ path: "username", code: "required" });
     if (displayName === "") problems.push({ path: "displayName", code: "required" });
     if (patch.access !== undefined) problems.push(...(yield* accessProblems(read, patch.access)));
     if (problems.length > 0) return yield* new InvalidInput({ problems });
     if (patch.role === "user" && row.role === "admin" && (yield* otherAdmins(userId)) === 0) {
       return yield* conflict("lastAdmin");
     }
+    if (username !== undefined && username !== row.username && (yield* usernameTaken(username))) {
+      return yield* conflict("usernameTaken");
+    }
     const changes = {
+      ...(username === undefined ? {} : { username }),
       ...(displayName === undefined ? {} : { displayName }),
       ...(patch.avatarTone === undefined ? {} : { avatarTone: patch.avatarTone }),
       ...(patch.role === undefined ? {} : { role: patch.role }),
