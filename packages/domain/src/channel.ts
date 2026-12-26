@@ -17,13 +17,16 @@ export const Channel = Schema.Struct({
   logoUrl: Schema.optionalKey(HttpUrl),
   /** XMLTV channel id the guide data is mapped from (auto by tvg-id, or a manual override). */
   guideChannelId: Schema.optionalKey(Schema.String),
+  /** The group its first stream is in ("Sports"), for the guide's filter. */
+  group: Schema.optionalKey(Schema.String),
+  /** Whether it is a favourite of the profile asking. */
   favourite: Schema.Boolean,
   hidden: Schema.Boolean,
 }).annotate({ identifier: "Channel" });
 export type Channel = typeof Channel.Type;
 
 /** What an admin sends to create a channel. */
-export const ChannelInput = Channel.mapFields(Struct.omit(["id", "subNumber"])).annotate({
+export const ChannelInput = Channel.mapFields(Struct.omit(["id", "subNumber", "group"])).annotate({
   identifier: "ChannelInput",
 });
 export type ChannelInput = typeof ChannelInput.Type;

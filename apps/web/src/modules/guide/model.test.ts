@@ -17,13 +17,11 @@ import {
   visibleChannels,
   gridWindow,
   guideDays,
-  inCategory,
   initialPosition,
   moveInGrid,
   narrowChannelColumn,
   type NavCell,
   nextAfter,
-  pickCategory,
   pickDay,
   pickSlot,
   pixelsPerMinute,
@@ -151,27 +149,6 @@ describe("slots", () => {
     expect(slotTime("19:00", today, evening)).toBe(berlin(19));
     expect(slotTime("20:15", tomorrow, evening)).toBe(berlin(20, 15, 23));
     expect(primeTime(today)).toBe(berlin(20, 15));
-  });
-});
-
-describe("categories", () => {
-  it("reads the genre like the artwork does: categories first, then the title", () => {
-    expect(inCategory(programme("Sportschau", 0, 1, { categories: ["Sport"] }), "sport")).toBe(
-      true,
-    );
-    expect(inCategory(programme("Live F1: Rennen", 0, 1), "sport")).toBe(true);
-    expect(inCategory(programme("Der Pate", 0, 1, { categories: ["Spielfilm"] }), "film")).toBe(
-      true,
-    );
-    expect(inCategory(programme("Der Pate", 0, 1, { categories: ["Spielfilm"] }), "news")).toBe(
-      false,
-    );
-    expect(inCategory(programme("Anything", 0, 1), "all")).toBe(true);
-  });
-
-  it("drops unknown categories", () => {
-    expect(pickCategory("kids")).toBe("kids");
-    expect(pickCategory("cooking")).toBe("all");
   });
 });
 

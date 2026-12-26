@@ -276,6 +276,24 @@ export const channels = table(
   (t) => [index("channels_guide_idx").on(t.guideChannelId)],
 );
 
+/**
+ * What a profile says about a channel's star. Without a row the channel's own `favourite` counts,
+ * the household's starting set, so a new profile starts with it too.
+ */
+export const channelFavourites = table(
+  "channel_favourites",
+  {
+    userId: text()
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    channelId: text()
+      .notNull()
+      .references(() => channels.id, { onDelete: "cascade" }),
+    favourite: flag().notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.channelId] })],
+);
+
 export const channelStreams = table(
   "channel_streams",
   {

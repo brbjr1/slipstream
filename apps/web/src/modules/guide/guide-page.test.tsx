@@ -147,8 +147,8 @@ describe("guide from 768 px", () => {
     expect(url()).toMatch(/[?&]sheet=prog%3Adas-erste%3A\d+/u);
   });
 
-  it("dims what the category doesn't match without hiding it", async () => {
-    harness = await mountGuide(<Harness initial={{ cat: "sport" }} />);
+  it("shows only the channels of the picked group", async () => {
+    harness = await mountGuide(<Harness initial={{ cat: "group:Sport" }} />);
     await harness.waitFor(() => expect(cells().length).toBeGreaterThan(20));
     const tatort = cells().find((cell) =>
       cell.getAttribute("aria-label")?.startsWith("Das Erste, Tatort"),
@@ -156,10 +156,10 @@ describe("guide from 768 px", () => {
     const race = cells().find((cell) =>
       cell.getAttribute("aria-label")?.includes("Live F1: Rennen"),
     );
-    expect(tatort?.className).toContain("opacity-[.28]");
-    expect(race?.className).not.toContain("opacity-[.28]");
+    expect(tatort).toBeUndefined();
+    expect(race).toBeDefined();
     expect(
-      document.querySelector('[aria-label="Category"] [aria-pressed="true"]')?.textContent,
+      document.querySelector('[aria-label="Channels shown"] [aria-pressed="true"]')?.textContent,
     ).toBe("Sport");
   });
 

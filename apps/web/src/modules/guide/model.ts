@@ -1,14 +1,7 @@
-import {
-  type ArtworkStyle,
-  artworkStyle,
-  type GuideDay,
-  timeOnDay,
-  type Programme,
-  type Weekday,
-} from "@slipstream/domain";
+import { type GuideDay, timeOnDay, type Weekday } from "@slipstream/domain";
 
 /*
- * Pure guide logic (SPEC §8.2): days, slots, categories, cell placement in pixels, markers and
+ * Pure guide logic (SPEC §8.2): days, slots, cell placement in pixels, markers and
  * arrow-key movement. The components draw exactly what these return. Days are calendar days in
  * the household's time zone (the server's `system.timeZone`), the zone the server's own day
  * boundaries, rules and groups use, never the browser's.
@@ -127,32 +120,7 @@ export const slotTime = (slot: GuideAt, day: GuideDay, now: number): number => {
 export const primeTime = (day: GuideDay): number => timeOnDay(day, 20, 15);
 
 // ---------------------------------------------------------------------------------------------
-// Categories
-
-/** The category chips; programmes of other kinds are dimmed, never hidden. */
-export type GuideCategory = "all" | Exclude<ArtworkStyle, "show">;
-
-/** Every category in chip order. */
-export const guideCategories: readonly GuideCategory[] = [
-  "all",
-  "sport",
-  "film",
-  "crime",
-  "docs",
-  "kids",
-  "news",
-];
-
-/** The category the URL names, or all. */
-export const pickCategory = (value: string | undefined): GuideCategory =>
-  guideCategories.find((category) => category === value) ?? "all";
-
-/**
- * Whether a programme belongs to a category, by the same genre reading the generated artwork
- * uses (guide categories first, then the title), so a sport cell and its sport artwork agree.
- */
-export const inCategory = (programme: Programme, category: GuideCategory): boolean =>
-  category === "all" || artworkStyle(programme.categories, programme.title) === category;
+// Sizes
 
 /** Pixels per minute: 5 from 1100 px, 4 below (SPEC §8.2). */
 export const pixelsPerMinute = (desktop: boolean): number => (desktop ? 5 : 4);

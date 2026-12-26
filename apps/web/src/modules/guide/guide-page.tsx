@@ -3,16 +3,20 @@ import { Link } from "@tanstack/react-router";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   type Channel,
+  type ChannelFilter,
+  channelFilters,
   ChannelId,
   epochMs,
+  filterChannels,
   type GuideEntry,
   loadedDays,
+  pickChannelFilter,
   programmeMarks,
 } from "@slipstream/domain";
 import { useHouseholdTimeZone } from "~/api/hooks.ts";
 import { keys } from "~/api/queries.ts";
 import { formatClock } from "~/i18n/formats.ts";
-import { m } from "@slipstream/i18n";
+import { channelFilterLabel, m } from "@slipstream/i18n";
 import { isTyping } from "~/shell/shortcuts.ts";
 import { Chip, Segmented } from "~/ui/controls.tsx";
 import { Icon } from "~/ui/icon.tsx";
@@ -29,18 +33,15 @@ import { useScrollEdges } from "~/ui/use-scroll-edges.ts";
 import { cn } from "~/ui/utils.ts";
 import { ChannelList } from "./channel-list.tsx";
 import { DaySwitcher, FilterMenu } from "./guide-menus.tsx";
-import { categoryLabel } from "./labels.ts";
+import { readChannelFilter, storeChannelFilter } from "./channel-filter-store.ts";
 import {
   channelColumnWidth,
   gridWindow,
-  guideCategories,
   visibleChannels,
   guideDays,
   narrowChannelColumn,
   pendingGuideDays,
-  type GuideCategory,
   type GuideDay,
-  pickCategory,
   pickDay,
   pickSlot,
   pixelsPerMinute,
@@ -99,7 +100,7 @@ const placeholderChannel = (index: number): Channel => ({
 
 /**
  * The guide (SPEC §8.2): the header with Now / 20:15 and the view switch, the day switcher and
- * the categories (a Filter chip under 768 px, one header row in short landscape), then the
+ * the channel filter (a Filter chip under 768 px, one header row in short landscape), then the
  * Timeline grid (one timeline across every day of guide data, on phones too) or the Channels
  * list. Loading draws the same layout; errors and empty guides keep the header.
  */
@@ -116,7 +117,7 @@ export function GuidePage({
   const desktop = useMediaQuery(media.desktop);
   const short = useMediaQuery(media.shortLandscape);
   const grid = useRef<TimelineGridHandle | null>(null);
-  const { ref: categoryScroller, edges: categoryEdges } = useScrollEdges<HTMLDivElement>();
+  const { ref: filterScroller, edges: filterEdges } = useScrollEdges<HTMLDivElement>();
 
   const client = useQueryClient();
   const timeZone = useHouseholdTimeZone();
@@ -128,7 +129,6 @@ export function GuidePage({
     [now, timeZone],
   );
   const day = pickDay(days, search.day);
-  const category = pickCategory(search.cat);
   const slot = pickSlot(search.at, day);
   const view: GuideView = search.view ?? (tablet || short ? "timeline" : "channels");
   const gridView = view === "timeline";
@@ -166,7 +166,11 @@ export function GuidePage({
   // scrolling) and change when a day's answer arrives. The grid places the cells it draws.
   const merged = guide.programmes;
   const channelsPending = channels.isPending;
-  const listed = useMemo(() => visibleChannels(channels.data ?? []), [channels.data]);
+  const visible = useMemo(() => visibleChannels(channels.data ?? []), [channels.data]);
+  const filters = useMemo(() => channelFilters(visible), [visible]);
+  // The URL's filter, else the one this browser used last.
+  const filter = pickChannelFilter(filters, search.cat ?? readChannelFilter());
+  const listed = useMemo(() => filterChannels(visible, filter), [visible, filter]);
   const listedCount = channelsPending || listed.length === 0 ? undefined : listed.length;
   // The channel count of the previous visit, so the skeleton draws exactly that many rows.
   const expectedRows = useRememberedCount("guide-rows", listedCount, defaultRows, maxGuideRows);
@@ -251,7 +255,10 @@ export function GuidePage({
     onSearch({ day: next.offset === 0 ? undefined : next.key, at: undefined });
   // The timeline moves to the same time of day on the picked day; the list switches its day.
   const goToDay = (next: GuideDay) => (gridView ? grid.current?.showDay(next) : setDay(next));
-  const setCategory = (next: GuideCategory) => onSearch({ cat: next === "all" ? undefined : next });
+  const setFilter = (next: ChannelFilter) => {
+    storeChannelFilter(next);
+    onSearch({ cat: next === "all" ? undefined : next });
+  };
   const setSlot = (next: GuideAt) =>
     onSearch({ at: next === pickSlot(undefined, day) ? undefined : next });
 
@@ -311,7 +318,6 @@ export function GuidePage({
           ppm={ppm}
           channelWidth={channelColumnWidth(desktop, short)}
           compact={narrowChannelColumn(desktop, short)}
-          category={category}
           initialTime={onToday ? now : timeOnDay(day, 19, 0)}
           onOpen={open}
         />
@@ -324,7 +330,6 @@ export function GuidePage({
         isNow={slot === "now"}
         now={now}
         marks={marks}
-        category={category}
         onOpen={open}
         onWatch={watch}
       />
@@ -365,8 +370,9 @@ export function GuidePage({
             {short ? <DaySwitcher days={days} day={shownDay} onDay={goToDay} compact /> : null}
             {!tablet || short ? (
               <FilterMenu
-                category={category}
-                onCategory={setCategory}
+                filter={filter}
+                filters={filters}
+                onFilter={setFilter}
                 {...(short && view === "channels"
                   ? { slots: { day, now, value: slot, onChange: setSlot } }
                   : {})}
@@ -415,19 +421,19 @@ export function GuidePage({
           </div>
           {tablet ? (
             <div
-              ref={categoryScroller}
+              ref={filterScroller}
               className="scroller scroller-fade min-w-0 flex-[0_1_auto] gap-2"
-              {...categoryEdges}
+              {...filterEdges}
               role="group"
               aria-label={m.guide_categories_label()}
             >
-              {guideCategories.map((candidate) => (
+              {filters.map((candidate) => (
                 <Chip
                   key={candidate}
-                  pressed={candidate === category}
-                  onPressedChange={() => setCategory(candidate)}
+                  pressed={candidate === filter}
+                  onPressedChange={() => setFilter(candidate)}
                 >
-                  {categoryLabel(candidate)}
+                  {channelFilterLabel(candidate)}
                 </Chip>
               ))}
             </div>

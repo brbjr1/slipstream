@@ -60,6 +60,24 @@ export const loadGuideIcons = (db: Database) =>
       Effect.orDie,
     );
 
+/** Each channel's group: the one of its first stream. */
+export const loadChannelGroups = (db: Database) =>
+  db
+    .select({ channelId: channelStreams.channelId, group: sourceStreams.group })
+    .from(channelStreams)
+    .innerJoin(sourceStreams, eq(sourceStreams.id, channelStreams.sourceStreamId))
+    .orderBy(asc(channelStreams.priority))
+    .pipe(
+      Effect.map((rows) => {
+        const groups = new Map<string, string | null>();
+        for (const row of rows) {
+          if (!groups.has(row.channelId)) groups.set(row.channelId, row.group);
+        }
+        return groups;
+      }),
+      Effect.orDie,
+    );
+
 /** SQL condition: a channel nobody removed. */
 export const liveChannel = isNull(channels.removedAt);
 

@@ -13,6 +13,8 @@ export const storageKeys = {
   locale: `${prefix}locale`,
   /** Where the desktop mini player sits and how wide it is. */
   miniPlayer: `${prefix}mini-player`,
+  /** Which channels the guide shows. */
+  channelFilter: `${prefix}channel-filter`,
   /** The last answer of a read, for its skeleton. */
   shape: (name: string) => `${prefix}shape.${name}`,
   /** How many rows a list had last time, for its skeleton. */

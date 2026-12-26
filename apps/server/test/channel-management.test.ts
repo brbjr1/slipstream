@@ -34,6 +34,7 @@ interface Channel {
   readonly number?: number;
   readonly guideChannelId?: string;
   readonly favourite: boolean;
+  readonly group?: string;
 }
 interface StreamEntry {
   readonly id: string;
@@ -238,6 +239,44 @@ describe("importing a small playlist", () => {
     // Marking the source reviewed clears "new".
     await call("POST", `/api/sources/${small}/reviewed`);
     expect((await catalogue(small, "&filter=new")).total).toBe(0);
+  });
+});
+
+const stars = async (browser: Browser) =>
+  ((await browser.request("GET", "/api/channels")).json as Array<Channel>)
+    .filter((channel) => channel.favourite)
+    .map((channel) => channel.name);
+
+describe("each profile's own favourites", () => {
+  it("starts from the shared ones, then keeps what the profile set", async () => {
+    const zdf = await byName("ZDF HD");
+    const kabel = await byName("kabel eins");
+    expect(zdf.group).toBe("Vollprogramm");
+    // What was marked for everyone before profiles had their own.
+    await server.run(
+      server.db.write.update(channels).set({ favourite: true }).where(eq(channels.id, zdf.id)),
+    );
+    await call("POST", "/api/profiles", {
+      displayName: "Kim",
+      avatarTone: "teal",
+      login: { username: "kim", password: "kim password 1" },
+    });
+    const kim = new Browser(server.url);
+    await kim.request("POST", "/api/auth/login", { username: "kim", password: "kim password 1" });
+    expect(await stars(kim)).toEqual(["ZDF HD"]);
+
+    const set = (id: string, favourite: boolean) =>
+      kim.request("PUT", `/api/channels/${id}/favourite`, { favourite });
+    expect((await set(kabel.id, true)).status).toBe(204);
+    expect((await set(zdf.id, false)).status).toBe(204);
+    expect(await stars(kim)).toEqual(["kabel eins"]);
+    expect(await stars(admin)).toEqual(["ZDF HD"]);
+    expect((await set("nope", true)).status).toBe(404);
+
+    // The admin's star in the lineup is the admin's own as well.
+    await call("PATCH", `/api/channels/${zdf.id}`, { favourite: false });
+    expect(await stars(admin)).toEqual([]);
+    expect(await stars(kim)).toEqual(["kabel eins"]);
   });
 });
 

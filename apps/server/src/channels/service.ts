@@ -42,10 +42,11 @@ import {
   type User,
 } from "@slipstream/domain";
 import { requireAdmin } from "../auth/service.ts";
-import { Db, type Transaction } from "../db/client.ts";
+import { type Database, Db, type Transaction } from "../db/client.ts";
 import { opt } from "../db/codec.ts";
 import {
   captures,
+  channelFavourites,
   channels,
   channelsApart,
   channelStreams,
@@ -64,7 +65,13 @@ import { newId } from "../ids.ts";
 import { Recorder } from "../recorder/engine.ts";
 import { parseChannelNumber } from "../sources/mapping.ts";
 import { Sources } from "../sources/service.ts";
-import { liveChannel, loadGuideIcons, takenNumbers, toChannel } from "./lineup.ts";
+import {
+  liveChannel,
+  loadChannelGroups,
+  loadGuideIcons,
+  takenNumbers,
+  toChannel,
+} from "./lineup.ts";
 
 type ChannelRow = typeof channels.$inferSelect;
 
@@ -157,6 +164,16 @@ const softRemove = (tx: Transaction, ids: ReadonlyArray<string>, now: number) =>
       .where(inArray(channels.id, [...ids]));
   });
 
+/** Sets a profile's own star; everyone else keeps theirs. */
+const star = (db: Database | Transaction, actor: User, channelId: string, favourite: boolean) =>
+  db
+    .insert(channelFavourites)
+    .values({ userId: actor.id, channelId, favourite })
+    .onConflictDoUpdate({
+      target: [channelFavourites.userId, channelFavourites.channelId],
+      set: { favourite },
+    });
+
 const makeChannels = Effect.gen(function* () {
   const { write, read } = yield* Db;
   const sourcesService = yield* Sources;
@@ -176,10 +193,29 @@ const makeChannels = Effect.gen(function* () {
 
   const liveRows = read.select().from(channels).where(liveChannel).pipe(Effect.orDie);
 
-  const lineup = Effect.gen(function* () {
-    const icons = yield* loadGuideIcons(read);
-    return (yield* liveRows).map((row) => toChannel(row, icons)).toSorted(guideChannelOrder);
-  });
+  /** Turns rows into channels as `actor` sees them: with their group and the profile's own stars. */
+  const channelsFor = (actor: User) =>
+    Effect.gen(function* () {
+      const icons = yield* loadGuideIcons(read);
+      const groups = yield* loadChannelGroups(read);
+      const stars = new Map(
+        (yield* read
+          .select()
+          .from(channelFavourites)
+          .where(eq(channelFavourites.userId, actor.id))
+          .pipe(Effect.orDie)).map((row) => [row.channelId, row.favourite]),
+      );
+      return (row: ChannelRow) => ({
+        ...toChannel(row, icons),
+        ...opt("group", groups.get(row.id) || null),
+        favourite: stars.get(row.id) ?? row.favourite,
+      });
+    });
+
+  const lineup = (actor: User) =>
+    Effect.gen(function* () {
+      return (yield* liveRows).map(yield* channelsFor(actor)).toSorted(guideChannelOrder);
+    });
 
   const streamsOf = (channelId: string) =>
     read
@@ -340,14 +376,21 @@ const makeChannels = Effect.gen(function* () {
     list: (actor: User, includeHidden: boolean) =>
       Effect.gen(function* () {
         const viewer = yield* loadViewer(read, actor);
-        return (yield* lineup).filter(
+        return (yield* lineup(actor)).filter(
           (channel) => (includeHidden || !channel.hidden) && seesChannel(viewer, channel.id),
         );
       }),
     get: (actor: User, channelId: string) =>
       Effect.gen(function* () {
         yield* requireChannel(yield* loadViewer(read, actor), channelId);
-        return toChannel(yield* findRow(channelId), yield* loadGuideIcons(read));
+        return (yield* channelsFor(actor))(yield* findRow(channelId));
+      }),
+    /** Any profile, for itself. */
+    setFavourite: (actor: User, channelId: string, favourite: boolean) =>
+      Effect.gen(function* () {
+        yield* requireChannel(yield* loadViewer(read, actor), channelId);
+        yield* findRow(channelId);
+        yield* star(write, actor, channelId, favourite).pipe(Effect.orDie);
       }),
     create: (actor: User, input: typeof ChannelInput.Type) =>
       Effect.gen(function* () {
@@ -388,7 +431,6 @@ const makeChannels = Effect.gen(function* () {
           logoUrl: "logoUrl" in patch ? (patch.logoUrl ?? null) : row.logoUrl,
           guideChannelId:
             "guideChannelId" in patch ? (patch.guideChannelId ?? null) : row.guideChannelId,
-          favourite: patch.favourite ?? row.favourite,
           hidden: patch.hidden ?? row.hidden,
         };
         // A number belongs to one channel: taking one another channel has moves that one to the
@@ -397,13 +439,14 @@ const makeChannels = Effect.gen(function* () {
           .transaction((tx) =>
             Effect.gen(function* () {
               yield* tx.update(channels).set(next).where(eq(channels.id, channelId));
+              if (patch.favourite !== undefined) yield* star(tx, actor, channelId, patch.favourite);
               if (number !== null && number !== row.number) {
                 yield* placeIn(tx, [ChannelId.make(channelId)], number);
               }
             }),
           )
           .pipe(Effect.orDie);
-        return toChannel(yield* findRow(channelId), yield* loadGuideIcons(read));
+        return (yield* channelsFor(actor))(yield* findRow(channelId));
       }),
     /** Sets one channel's number; the channel holding it moves to the next free one above. */
     setNumber: (actor: User, channelId: string, number: number) =>
@@ -413,7 +456,7 @@ const makeChannels = Effect.gen(function* () {
         yield* write
           .transaction((tx) => placeIn(tx, [ChannelId.make(channelId)], number))
           .pipe(Effect.orDie);
-        return yield* lineup;
+        return yield* lineup(actor);
       }),
     /** Moves channels to consecutive numbers from `start`; holders move to the next free ones. */
     placeNumbers: (actor: User, ids: ReadonlyArray<ChannelId>, start: number) =>
@@ -421,7 +464,7 @@ const makeChannels = Effect.gen(function* () {
         yield* requireAdmin(actor);
         yield* checkIds(ids, "ids");
         yield* write.transaction((tx) => placeIn(tx, ids, start)).pipe(Effect.orDie);
-        return yield* lineup;
+        return yield* lineup(actor);
       }),
     /** What removing `ids` would cancel: one-off recordings still scheduled on them. */
     removePreview: (actor: User, ids: ReadonlyArray<ChannelId>) =>
@@ -554,6 +597,25 @@ const makeChannels = Effect.gen(function* () {
                   })
                   .where(eq(users.id, row.id));
               }
+              // Each profile keeps the star it gave any of them.
+              const starred = yield* tx
+                .selectDistinct({ userId: channelFavourites.userId })
+                .from(channelFavourites)
+                .where(
+                  and(
+                    inArray(channelFavourites.channelId, moved),
+                    eq(channelFavourites.favourite, true),
+                  ),
+                );
+              for (const { userId } of starred) {
+                yield* tx
+                  .insert(channelFavourites)
+                  .values({ userId, channelId: keepId, favourite: true })
+                  .onConflictDoUpdate({
+                    target: [channelFavourites.userId, channelFavourites.channelId],
+                    set: { favourite: true },
+                  });
+              }
               yield* tx
                 .update(channels)
                 .set({
@@ -576,7 +638,7 @@ const makeChannels = Effect.gen(function* () {
             }),
           )
           .pipe(Effect.orDie);
-        return toChannel(yield* findRow(keepId), yield* loadGuideIcons(read));
+        return (yield* channelsFor(actor))(yield* findRow(keepId));
       }),
     /**
      * Takes one stream out of a channel into a new channel of its own: named after the stream,
@@ -651,7 +713,7 @@ const makeChannels = Effect.gen(function* () {
             }),
           )
           .pipe(Effect.orDie);
-        return toChannel(yield* findRow(id), yield* loadGuideIcons(read));
+        return (yield* channelsFor(actor))(yield* findRow(id));
       }),
     /** "Not the same": `ids` are never suggested for merging with one another again. */
     keepApart: (actor: User, ids: ReadonlyArray<ChannelId>) =>

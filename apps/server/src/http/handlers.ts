@@ -176,6 +176,10 @@ const ChannelsHandlers = HttpApiBuilder.group(SlipstreamApi, "channels", (handle
         Effect.flatMap(withUser, (user) =>
           channels.setNumber(user, params.channelId, payload.number),
         ),
+      setFavourite: ({ params, payload }) =>
+        Effect.flatMap(withUser, (user) =>
+          channels.setFavourite(user, params.channelId, payload.favourite),
+        ),
       placeNumbers: ({ payload }) =>
         Effect.flatMap(withUser, (user) => channels.placeNumbers(user, payload.ids, payload.start)),
       removePreview: ({ payload }) =>

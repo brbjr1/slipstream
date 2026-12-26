@@ -1,4 +1,5 @@
-import { m } from "@slipstream/i18n";
+import type { ChannelFilter } from "@slipstream/domain";
+import { channelFilterLabel, m } from "@slipstream/i18n";
 import { Sk } from "~/ui/skeleton.tsx";
 import { cn } from "~/ui/utils.ts";
 import { Icon } from "~/ui/icon.tsx";
@@ -12,27 +13,24 @@ import {
   ResponsiveMenu,
 } from "~/ui/menu.tsx";
 import { media, useMediaQuery } from "~/ui/use-media-query.ts";
-import { categoryLabel, dayHeading, dayPillLabel, slotLabel } from "./labels.ts";
-import {
-  type GuideCategory,
-  type GuideDay,
-  guideCategories,
-  type GuideAt,
-  slotsFor,
-} from "./model.ts";
+import { dayHeading, dayPillLabel, slotLabel } from "./labels.ts";
+import { type GuideDay, type GuideAt, slotsFor } from "./model.ts";
 
 /**
- * The Filter chip (SPEC §8.2): the categories under 768 px and in short landscape, a menu on
+ * The Filter chip (SPEC §8.2): the channel filter under 768 px and in short landscape, a menu on
  * desktop and a sheet on touch phones (`?dlg=filter`). In short landscape's Channels view it
  * also holds the time slots, so the header stays one row.
  */
 export function FilterMenu({
-  category,
-  onCategory,
+  filter,
+  filters,
+  onFilter,
   slots,
 }: {
-  category: GuideCategory;
-  onCategory: (category: GuideCategory) => void;
+  filter: ChannelFilter;
+  /** What the lineup offers. */
+  filters: readonly ChannelFilter[];
+  onFilter: (filter: ChannelFilter) => void;
   slots?: {
     readonly day: GuideDay;
     readonly now: number;
@@ -47,14 +45,9 @@ export function FilterMenu({
       name="filter"
       label={m.guide_filter_label()}
       trigger={
-        <button
-          type="button"
-          className="chip"
-          aria-haspopup="menu"
-          aria-pressed={category !== "all"}
-        >
+        <button type="button" className="chip" aria-haspopup="menu" aria-pressed={filter !== "all"}>
           <Icon icon={FilterIcon} size={16} />
-          {category === "all" ? m.guide_filter() : categoryLabel(category)}
+          {filter === "all" ? m.guide_filter() : channelFilterLabel(filter)}
         </button>
       }
     >
@@ -79,15 +72,15 @@ export function FilterMenu({
       ) : null}
       {slots || !asSheet ? <MenuLabel>{m.guide_filter_label()}</MenuLabel> : null}
       <MenuRadioGroup
-        value={category}
+        value={filter}
         onValueChange={(value) => {
-          const picked = guideCategories.find((candidate) => candidate === value);
-          if (picked) onCategory(picked);
+          const picked = filters.find((candidate) => candidate === value);
+          if (picked) onFilter(picked);
         }}
       >
-        {guideCategories.map((candidate) => (
+        {filters.map((candidate) => (
           <MenuRadioItem key={candidate} value={candidate}>
-            {categoryLabel(candidate)}
+            {channelFilterLabel(candidate)}
           </MenuRadioItem>
         ))}
       </MenuRadioGroup>

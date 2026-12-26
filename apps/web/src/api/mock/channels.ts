@@ -88,6 +88,14 @@ export const channelsGroup = (ctx: MockContext) => {
           return applyNumbers(placeNumbers(data.channels, [found.id], payload.number));
         }),
       )
+      .handle("setFavourite", ({ params, payload }) =>
+        Effect.gen(function* () {
+          const found = yield* findChannel(params.channelId);
+          data.channels = data.channels.map((c) =>
+            c.id === found.id ? { ...c, favourite: payload.favourite } : c,
+          );
+        }),
+      )
       .handle("placeNumbers", ({ payload }) =>
         Effect.gen(function* () {
           yield* requireAdmin;

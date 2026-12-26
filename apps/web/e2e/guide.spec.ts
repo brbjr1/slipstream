@@ -385,7 +385,7 @@ test.describe("phone 390 × 844", () => {
     await page.getByRole("button", { name: "Filter" }).tap();
     await expect(page).toHaveURL(/dlg=filter/u);
     await page.getByRole("menuitemradio", { name: "Sport" }).tap();
-    await expect(page).toHaveURL(/cat=sport/u);
+    await expect(page).toHaveURL(/cat=group%3ASport/u);
     await expect(page).not.toHaveURL(/dlg=/u);
   });
 });

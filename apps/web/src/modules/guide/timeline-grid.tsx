@@ -43,10 +43,8 @@ import { ChannelMenu } from "./channel-menu.tsx";
 import { cellLabel, cellTimeWords, dayHeading, daySentenceLabel, markWords } from "./labels.ts";
 import {
   dayAt,
-  type GuideCategory,
   type GuideDay,
   type GuideWindow,
-  inCategory,
   initialPosition,
   moveInGrid,
   type NavCell,
@@ -186,7 +184,6 @@ export function TimelineGrid({
   ppm,
   channelWidth,
   compact,
-  category,
   initialTime,
   onOpen,
 }: {
@@ -206,7 +203,6 @@ export function TimelineGrid({
   channelWidth: number;
   /** The narrow channel column: number and logo only, the name in the row's label. */
   compact: boolean;
-  category: GuideCategory;
   /** Where the grid first scrolls when it has no saved position. */
   initialTime: number;
   onOpen: (programme: GuideEntry) => void;
@@ -518,7 +514,6 @@ export function TimelineGrid({
                 width={width}
                 days={days}
                 compact={compact}
-                category={category}
                 onCellFocus={focusedCell}
                 onCellPointerDown={keepPlace}
                 onCellOpen={openCell}
@@ -550,7 +545,6 @@ function GridRowView({
   width,
   days,
   compact,
-  category,
   onCellFocus,
   onCellPointerDown,
   onCellOpen,
@@ -571,7 +565,6 @@ function GridRowView({
   width: number;
   days: readonly GuideDay[];
   compact: boolean;
-  category: GuideCategory;
   onCellFocus: (position: NavPosition) => void;
   onCellPointerDown: () => void;
   onCellOpen: (programme: GuideEntry) => void;
@@ -642,7 +635,6 @@ function GridRowView({
               tabbable={tabbable === index}
               channelLabel={name}
               days={days}
-              dim={!inCategory(cell.programme, category)}
               onFocus={onCellFocus}
               onPointerDown={onCellPointerDown}
               onOpen={onCellOpen}
@@ -705,7 +697,6 @@ interface GridCellProps {
   /** The row's channel, first in the spoken label. */
   channelLabel: string;
   days: readonly GuideDay[];
-  dim: boolean;
   onFocus: (position: NavPosition) => void;
   onPointerDown: () => void;
   onOpen: (programme: GuideEntry) => void;
@@ -766,7 +757,6 @@ const sameGridCell = (before: GridCellProps, after: GridCellProps): boolean =>
   before.tabbable === after.tabbable &&
   before.channelLabel === after.channelLabel &&
   before.days === after.days &&
-  before.dim === after.dim &&
   before.onFocus === after.onFocus &&
   before.onPointerDown === after.onPointerDown &&
   before.onOpen === after.onOpen;
@@ -778,7 +768,6 @@ const GridCell = memo(function GridCell({
   tabbable,
   channelLabel,
   days,
-  dim,
   onFocus,
   onPointerDown,
   onOpen,
@@ -828,7 +817,6 @@ const GridCell = memo(function GridCell({
         cell.size === "tiny" && "pr-1.5 [--pad:6px]",
         cell.size === "micro" &&
           "p-0 after:absolute after:-inset-x-[3px] after:-inset-y-1.5 *:hidden",
-        dim && "opacity-[.28]",
       )}
       style={style}
       onFocus={() => onFocus({ row, index })}

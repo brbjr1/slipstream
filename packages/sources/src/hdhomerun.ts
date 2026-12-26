@@ -4,6 +4,7 @@
  * channel under its number on the device.
  */
 import { Schema } from "effect";
+import { localGroup } from "@slipstream/domain";
 import type { M3uPlaylist } from "./m3u.ts";
 import type { XmltvChannel, XmltvProgramme } from "./xmltv.ts";
 
@@ -18,7 +19,6 @@ export const Lineup = Schema.Array(
     URL: Schema.String,
     /** 1 for copy-protected channels, which only HDHomeRun's own apps can play. */
     DRM: Schema.optionalKey(Schema.Number),
-    Favorite: Schema.optionalKey(Schema.Number),
   }),
 );
 type Lineup = typeof Lineup.Type;
@@ -70,7 +70,7 @@ export const devicePlaylist = (
         duration: -1,
         tvgId: guideId(entry.GuideNumber),
         tvgLogo: logos.get(guideId(entry.GuideNumber)),
-        groupTitle: entry.Favorite === 1 ? "Favorites" : undefined,
+        groupTitle: localGroup,
         channelNumber: entry.GuideNumber,
         attributes: {},
         line: index + 1,

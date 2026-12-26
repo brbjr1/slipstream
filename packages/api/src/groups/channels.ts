@@ -29,6 +29,12 @@ export const ChannelNumber = Schema.Struct({
 }).annotate({ identifier: "ChannelNumber" });
 export type ChannelNumber = typeof ChannelNumber.Type;
 
+/** Marks a channel as a favourite of the profile asking, or takes the mark away. */
+export const ChannelFavourite = Schema.Struct({ favourite: Schema.Boolean }).annotate({
+  identifier: "ChannelFavourite",
+});
+export type ChannelFavourite = typeof ChannelFavourite.Type;
+
 /**
  * Moves channels to consecutive numbers from `start`, in the given order (admin). Channels
  * holding those numbers move to the next free number above; no other channel changes.
@@ -169,7 +175,8 @@ export type GuideChannelView = typeof GuideChannelView.Type;
 
 const params = { channelId: ChannelId };
 
-/** Channels: the curated channel list. Reading is for everyone, editing for admins. */
+/** Channels: the curated channel list. Reading is for everyone, and so are
+ * favourites (each profile has its own); editing is for admins. */
 export class ChannelsGroup extends HttpApiGroup.make("channels")
   .add(
     HttpApiEndpoint.get("list", "/", {
@@ -234,6 +241,12 @@ export class ChannelsGroup extends HttpApiGroup.make("channels")
       payload: ChannelNumber,
       success: Schema.Array(Channel),
       error: [NotFound, Forbidden],
+    }),
+    HttpApiEndpoint.put("setFavourite", "/:channelId/favourite", {
+      params,
+      payload: ChannelFavourite,
+      success: HttpApiSchema.NoContent,
+      error: NotFound,
     }),
     HttpApiEndpoint.post("split", "/:channelId/split", {
       params,

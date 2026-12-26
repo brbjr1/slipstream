@@ -5,7 +5,7 @@ import {
   type Programme,
   type RecordSheetState,
 } from "@slipstream/domain";
-import { m } from "@slipstream/i18n";
+import { episodeFacts, m } from "@slipstream/i18n";
 import { ChannelLogo } from "~/ui/artwork/artwork.tsx";
 import { Badge } from "~/ui/controls.tsx";
 
@@ -64,6 +64,7 @@ export function SheetHeader({
   live: boolean;
   facts: string;
 }) {
+  const episode = episodeFacts(programme);
   const badges = state === undefined ? [] : badgesFor(state, live);
   return (
     <>
@@ -77,6 +78,7 @@ export function SheetHeader({
         {programme.subtitle ? (
           <div className="mt-1 text-fg-2 wrap-break-word">{programme.subtitle}</div>
         ) : null}
+        {episode === "" ? null : <div className="mt-1 text-[13px] text-fg-3">{episode}</div>}
       </div>
       <p
         className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-2.5 text-[13.5px] leading-6 text-fg-2"

@@ -3,11 +3,11 @@ import { useNavigate } from "@tanstack/react-router";
 import { type ReactElement, useState } from "react";
 import { type Channel, type ChannelChange, channelChangePayload } from "@slipstream/domain";
 import { m } from "@slipstream/i18n";
-import { useUpdateChannel } from "~/api/mutations.ts";
+import { useSetFavourite, useUpdateChannel } from "~/api/mutations.ts";
 import { Dialog } from "~/ui/dialog.tsx";
 import { Field } from "~/ui/controls.tsx";
 import { Icon } from "~/ui/icon.tsx";
-import { EditIcon, HideIcon, ImageIcon, PlayIcon } from "~/ui/icons.ts";
+import { EditIcon, FavouriteIcon, HideIcon, ImageIcon, PlayIcon } from "~/ui/icons.ts";
 import { Button } from "~/ui/primitives/button.tsx";
 import { Input } from "~/ui/primitives/input.tsx";
 import { toast } from "~/ui/toast-manager.ts";
@@ -70,13 +70,14 @@ function RenameDialog({
 }
 
 /**
- * The guide's channel menu (right click, or a long press on touch): watch it live and, for an
- * admin, rename it, change its logo or hide it (with Undo). The cell itself still plays on click.
+ * The guide's channel menu (right click, or a long press on touch): watch it live, make
+ * it a favourite and, for an admin, rename it, change its logo or hide it (with Undo). The cell itself still plays on click.
  */
 export function ChannelMenu({ channel, children }: { channel: Channel; children: ReactElement }) {
   const { isAdmin: admin } = useViewer();
   const navigate = useNavigate();
   const update = useUpdateChannel();
+  const setFavourite = useSetFavourite();
   const [dialog, setDialog] = useState<"rename" | "logo" | null>(null);
   const save = (change: ChannelChange, onSuccess?: () => void) =>
     update.mutate(
@@ -104,6 +105,20 @@ export function ChannelMenu({ channel, children }: { channel: Channel; children:
                   <Icon icon={PlayIcon} size={16} />
                 </span>
                 {m.player_watch_live()}
+              </ContextMenu.Item>
+              <ContextMenu.Item
+                className={item}
+                onClick={() =>
+                  setFavourite.mutate(
+                    { id: channel.id, favourite: !channel.favourite },
+                    { onError: () => toast({ title: m.guide_action_failed(), type: "error" }) },
+                  )
+                }
+              >
+                <span className="menu-item-icon">
+                  <Icon icon={FavouriteIcon} size={16} />
+                </span>
+                {channel.favourite ? m.lineup_remove_favourite() : m.lineup_add_favourite()}
               </ContextMenu.Item>
               {admin ? (
                 <>

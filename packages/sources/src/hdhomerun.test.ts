@@ -17,7 +17,7 @@ const guide = `<tv>${channel("US1", "KHOU", "111.1 KHOU", "111.1")}${channel("US
 <programme channel="US9" start="20261224190000 +0000" stop="20261224200000 +0000"><title>Other</title></programme></tv>`;
 
 const lineup = JSON.stringify([
-  { GuideNumber: "11.1", GuideName: "KHOU-HD", URL: "http://box/v11.1", Favorite: 1 },
+  { GuideNumber: "11.1", GuideName: "KHOU-HD", URL: "http://box/v11.1" },
   { GuideNumber: "27.2", GuideName: "Lease5", URL: "http://box/v27.2" },
   { GuideNumber: "111.1", GuideName: "KHOU", URL: "http://box/v111.1" },
   { GuideNumber: "30.1", GuideName: "Locked", URL: "http://box/v30.1", DRM: 1 },
@@ -76,7 +76,7 @@ describe("an HDHomeRun", () => {
           url: "http://box/v11.1",
           tvgId: "hdhomerun:11.1",
           tvgLogo: "http://logo.test/US1.png",
-          groupTitle: "Favorites",
+          groupTitle: "Local",
         },
         // Not in the guide today, and still the same channel; the protected one is left out.
         { name: "27.2 Lease5", tvgId: "hdhomerun:27.2" },

@@ -1,14 +1,7 @@
 import { epochMs, type GuideEntry, type ProgrammeMark, repeatKind } from "@slipstream/domain";
 import { formatClock } from "~/i18n/formats.ts";
 import { m } from "@slipstream/i18n";
-import {
-  type GuideCategory,
-  type GuideDay,
-  pillDay,
-  type GuideAt,
-  type SlotKey,
-  slotTime,
-} from "./model.ts";
+import { type GuideDay, pillDay, type GuideAt, type SlotKey, slotTime } from "./model.ts";
 
 /*
  * How the guide phrases things: day words, the cell labels screen readers hear and a channel's
@@ -48,26 +41,6 @@ export const slotSub = (slot: SlotKey): string | undefined => {
 /** A slot's own words: "Now 18:42", "20:15". */
 export const slotLabel = (slot: GuideAt, day: GuideDay, now: number): string =>
   slot === "now" ? m.guide_now({ now: new Date(now) }) : formatClock(slotTime(slot, day, now));
-
-/** A category chip's words. */
-export const categoryLabel = (category: GuideCategory): string => {
-  switch (category) {
-    case "all":
-      return m.guide_cat_all();
-    case "sport":
-      return m.guide_cat_sport();
-    case "film":
-      return m.guide_cat_film();
-    case "crime":
-      return m.guide_cat_crime();
-    case "docs":
-      return m.guide_cat_doc();
-    case "kids":
-      return m.guide_cat_kids();
-    case "news":
-      return m.guide_cat_news();
-  }
-};
 
 /**
  * The marker's spoken words: "recording", "scheduled", "scheduled, conflict", or for an episode

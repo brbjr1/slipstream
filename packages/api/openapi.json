@@ -3815,6 +3815,68 @@
         }
       }
     },
+    "/api/channels/{channelId}/favourite": {
+      "put": {
+        "tags": [
+          "Channels"
+        ],
+        "operationId": "channels.setFavourite",
+        "parameters": [
+          {
+            "name": "channelId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "<No Content>"
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundEncoded"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChannelFavourite"
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    },
     "/api/channels/{channelId}/split": {
       "post": {
         "tags": [
@@ -12700,6 +12762,9 @@
           "guideChannelId": {
             "type": "string"
           },
+          "group": {
+            "type": "string"
+          },
           "favourite": {
             "type": "boolean"
           },
@@ -12725,6 +12790,18 @@
         },
         "required": [
           "sourceStreamId"
+        ],
+        "additionalProperties": false
+      },
+      "ChannelFavourite": {
+        "type": "object",
+        "properties": {
+          "favourite": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "favourite"
         ],
         "additionalProperties": false
       },

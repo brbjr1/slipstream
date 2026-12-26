@@ -18,7 +18,7 @@ import { Sk } from "~/ui/skeleton.tsx";
 import { useIsLoading } from "~/ui/skeleton-state.ts";
 import { cn } from "~/ui/utils.ts";
 import { cellLabel } from "./labels.ts";
-import { type GuideCategory, inCategory, nextAfter, programmeAt } from "./model.ts";
+import { nextAfter, programmeAt } from "./model.ts";
 import { MarkDot } from "./timeline-grid.tsx";
 
 /** One channel in the Channels view: what is on at the chosen time and what comes next. */
@@ -40,7 +40,6 @@ export function ChannelList({
   isNow,
   now,
   marks,
-  category,
   onOpen,
   onWatch,
 }: {
@@ -51,7 +50,6 @@ export function ChannelList({
   isNow: boolean;
   now: number;
   marks: ReadonlyMap<string, ProgrammeMark>;
-  category: GuideCategory;
   onOpen: (programme: GuideEntry) => void;
   /** Opens the watch choice of a recording that is running. */
   onWatch: (recording: string) => void;
@@ -72,7 +70,6 @@ export function ChannelList({
           isNow={isNow}
           now={now}
           marks={marks}
-          category={category}
           onOpen={onOpen}
           onWatch={onWatch}
         />
@@ -95,7 +92,6 @@ function ChannelRow({
   isNow,
   now,
   marks,
-  category,
   onOpen,
   onWatch,
 }: {
@@ -106,7 +102,6 @@ function ChannelRow({
   isNow: boolean;
   now: number;
   marks: ReadonlyMap<string, ProgrammeMark>;
-  category: GuideCategory;
   onOpen: (programme: GuideEntry) => void;
   onWatch: (recording: string) => void;
 }) {
@@ -170,13 +165,9 @@ function ChannelRow({
   // Recorded or scheduled already: no Record. An episode the viewer merely has keeps it, as its
   // sheet still offers Record (anyway).
   const scheduled = mark !== undefined && mark.state !== "repeat";
-  const dim = current !== undefined && !inCategory(current, category);
 
   return (
-    <div
-      className={cn(rowGrid, "transition-opacity duration-(--t-fast)", dim && "opacity-35")}
-      role="listitem"
-    >
+    <div className={rowGrid} role="listitem">
       {who}
       <button
         type="button"

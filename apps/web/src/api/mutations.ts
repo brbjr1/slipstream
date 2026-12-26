@@ -386,6 +386,22 @@ export const useTestSource = () => {
   });
 };
 
+/** Marks a channel as this profile's favourite, or takes the mark away. */
+export const useSetFavourite = () => {
+  const api = useApi();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { readonly id: ChannelId; readonly favourite: boolean }) =>
+      api.call((c) =>
+        c.channels.setFavourite({
+          params: { channelId: input.id },
+          payload: { favourite: input.favourite },
+        }),
+      ),
+    onSuccess: () => invalidateFor(client, "channels"),
+  });
+};
+
 /** Changes a channel: name, number, hidden, favourite. */
 export const useUpdateChannel = () => {
   const api = useApi();

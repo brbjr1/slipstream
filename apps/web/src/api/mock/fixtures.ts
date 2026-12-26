@@ -148,12 +148,12 @@ export const makeMockData = (now: number): MockData => {
   const household = user("household", "Household", "user");
   const kim = user("kim", "Kim", "user");
 
-  const skyF1 = channel("sky-sport-f1", "Sky Sport F1", 1, { favourite: true });
-  const sky1 = channel("sky-sport-1", "Sky Sport 1", 2);
-  const ard = channel("das-erste", "Das Erste", 3, { favourite: true });
-  const zdf = channel("zdf", "ZDF", 4);
+  const skyF1 = channel("sky-sport-f1", "Sky Sport F1", 1, { group: "Sport", favourite: true });
+  const sky1 = channel("sky-sport-1", "Sky Sport 1", 2, { group: "Sport" });
+  const ard = channel("das-erste", "Das Erste", 3, { group: "Local", favourite: true });
+  const zdf = channel("zdf", "ZDF", 4, { group: "Local" });
   const arte = channel("arte", "arte", 5);
-  const euro = channel("eurosport-1", "Eurosport 1", 6);
+  const euro = channel("eurosport-1", "Eurosport 1", 6, { group: "Sport" });
   const news = channel("sky-sport-news", "Sky Sport News", 7);
   const shop = channel("teleshop-24", "Teleshop 24", 99, { hidden: true });
   const channels = [skyF1, sky1, ard, zdf, arte, euro, news, shop];

@@ -5,6 +5,7 @@ export * from "./audio-language.ts";
 export * from "./breaks.ts";
 export * from "./capture.ts";
 export * from "./category.ts";
+export * from "./channel-group.ts";
 export * from "./channel-match.ts";
 export * from "./channel-order.ts";
 export * from "./channel.ts";
