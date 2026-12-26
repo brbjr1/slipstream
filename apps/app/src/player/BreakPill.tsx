@@ -8,13 +8,14 @@ import { useTheme } from "../theme/theme.ts";
  * while the controls are hidden (`Player.tsx`).
  */
 export const BreakPill = ({
-  raised,
+  right,
+  bottom,
   skip,
   back,
   skipped,
 }: {
-  /** The controls show: sit above them. */
-  readonly raised: boolean;
+  readonly right: number;
+  readonly bottom: number;
   readonly skip: (() => void) | undefined;
   readonly back: (() => void) | undefined;
   /** How much the last skip skipped ("3:10"), while it can be taken back. */
@@ -37,8 +38,8 @@ export const BreakPill = ({
       onPress={isTV ? undefined : (back ?? skip)}
       style={{
         position: "absolute",
-        right: (isTV ? 4 : 1.5) * em,
-        bottom: (isTV ? 3 : raised ? 11 : 1.5) * em,
+        right,
+        bottom,
         paddingHorizontal: 1.2 * em,
         paddingVertical: (isTV ? 0.6 : 0.8) * em,
         borderRadius: 2 * em,

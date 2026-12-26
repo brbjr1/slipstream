@@ -306,6 +306,7 @@ export const MiniGuide = ({
           // The phone's grid scrolls on under the gesture bar.
           paddingBottom: isTV ? 1.6 * em : miniGuide === "grid" ? 0 : insets.bottom,
           paddingLeft: isTV ? 0 : insets.left,
+          paddingRight: isTV ? 0 : insets.right,
           gap: 0.5 * em,
           backgroundColor: colors.scrim,
           ...(!isTV && miniGuide === "grid" ? { height: PHONE_SHARE * height } : {}),
