@@ -6,7 +6,7 @@
  * Comskip guesses from black frames, silence, logos and captions, and one set of settings is
  * wrong now and then in its own way. So every recording is judged with two (`comskip/*.ini`):
  * decoded once, which takes minutes, and judged again from the measurements, which takes seconds.
- * What both call commercials is `sure`.
+ * What both call commercials is `sure`; players skip the whole break either way.
  *
  * One recording at a time, newest first, at the lowest CPU priority.
  */
@@ -65,11 +65,10 @@ export interface FoundBreak extends Span {
 
 /**
  * One list from both scans. The broad scan has the breaks' real length more often, so its ends
- * count. The part the strict scan also calls commercials is `sure`, so a skip without asking
- * rather stops early than runs into the programme. A broad break too long to be one shrinks to
- * its sure parts. What only one scan found is offered but not sure. Whatever touches the start
- * or end of the recording is left out: there Comskip takes a programme's opening scene or
- * credits for commercials.
+ * count. The part the strict scan also calls commercials is `sure`. A broad break too long to be
+ * one shrinks to its sure parts, or a skip would cost programme. Whatever touches the start or
+ * end of the recording is left out: there Comskip takes a programme's opening scene or credits
+ * for commercials.
  */
 export const combineBreaks = (
   broad: ReadonlyArray<Span>,

@@ -37,23 +37,23 @@ describe("breakAt", () => {
 });
 
 describe("playedTo", () => {
-  it("skips the sure part of a break that playback runs into, and offers the way back for a while", () => {
-    const { state, seekMs } = move(59_500, 60_500);
-    expect(seekMs).toBe(240_000);
-    expect(state.skipped).toEqual({ backMs: 60_000, lengthMs: 180_000, until: SKIP_UNDO_MS });
+  it("skips a break that playback runs into, and offers the way back for a while", () => {
+    const { state, seekMs } = move(49_500, 50_500);
+    expect(seekMs).toBe(250_000);
+    expect(state.skipped).toEqual({ backMs: 50_500, lengthMs: 199_500, until: SKIP_UNDO_MS });
     const later = playedTo(state, { breaks, mode: "auto", positionMs: 249_000, now: SKIP_UNDO_MS });
     expect(later.state.skipped).toBeUndefined();
   });
 
-  it("only skips by itself when asked to, and never a break only one scan found", () => {
-    expect(move(59_500, 60_500, "ask").seekMs).toBeUndefined();
-    expect(move(59_500, 60_500, "off").seekMs).toBeUndefined();
-    expect(move(599_500, 600_500).seekMs).toBeUndefined();
+  it("only skips by itself when asked to, then also a break only one scan found", () => {
+    expect(move(49_500, 50_500, "ask").seekMs).toBeUndefined();
+    expect(move(49_500, 50_500, "off").seekMs).toBeUndefined();
+    expect(move(599_500, 600_500).seekMs).toBe(720_000);
   });
 
-  it("plays a break that was seeked or resumed into", () => {
+  it("skips a break skipped forward into, and plays one gone back to or resumed inside", () => {
+    expect(move(45_000, 55_000).seekMs).toBe(250_000);
     expect(move(300_000, 70_000).seekMs).toBeUndefined();
-    expect(move(10_000, 70_000).seekMs).toBeUndefined();
     const opened = { breaks, mode: "auto", positionMs: 60_500, now: 0 } as const;
     expect(playedTo(initialBreakSkip, opened).seekMs).toBeUndefined();
   });
@@ -61,10 +61,10 @@ describe("playedTo", () => {
 
 describe("undoSkip", () => {
   it("goes back to where the skip was made and leaves the break alone after", () => {
-    const back = undoSkip(move(59_500, 60_500).state, breaks);
-    expect(back.seekMs).toBe(60_000);
+    const back = undoSkip(move(49_500, 50_500).state, breaks);
+    expect(back.seekMs).toBe(50_500);
     // The seek may land a little before the break and run into it again.
-    expect(move(59_500, 60_500, "auto", back.state).seekMs).toBeUndefined();
+    expect(move(49_500, 50_500, "auto", back.state).seekMs).toBeUndefined();
   });
 
   it("returns into the middle of a break skipped by hand", () => {

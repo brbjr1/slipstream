@@ -13,8 +13,8 @@ export const CommercialBreak = Schema.Struct({
   startMs: Position,
   endMs: Position,
   /**
-   * The part both ways of looking for breaks call commercials: only this is skipped without
-   * asking. Absent when just one of them found the break.
+   * The part both ways of looking for breaks call commercials. Absent when just one of them
+   * found the break. Players skip the whole break either way; the way back is one press.
    */
   sure: Schema.optionalKey(Schema.Struct({ startMs: Position, endMs: Position })),
 }).annotate({ identifier: "CommercialBreak" });
@@ -33,9 +33,6 @@ export const parseBreakSkip = (value: unknown): BreakSkipMode =>
 
 /** With less than this left of a break there is nothing worth skipping, ms. */
 const TAIL_MS = 2000;
-
-/** Playback moves less than this between two looks; anything more was a seek, ms. */
-const STEP_MS = 5000;
 
 /** How long the way back is offered after a skip, ms. */
 export const SKIP_UNDO_MS = 8000;
@@ -68,10 +65,10 @@ export const breakAt = (
 ): CommercialBreak | undefined =>
   breaks.find((at) => positionMs >= at.startMs && positionMs < at.endMs - TAIL_MS);
 
-/** Skips from `fromMs` to the end of `at`, a break or the sure part of one. */
+/** Skips from `fromMs` to the end of `at`. */
 export const skipBreak = (
   state: BreakSkip,
-  at: { readonly endMs: number },
+  at: CommercialBreak,
   fromMs: number,
   now: number,
 ): BreakStep => ({
@@ -99,8 +96,8 @@ export const undoSkip = (state: BreakSkip, breaks: readonly CommercialBreak[]): 
 };
 
 /**
- * Playback got to `positionMs`. With `auto`, the sure part of a break is skipped when playback
- * runs into it; one that was seeked or resumed into plays, as does one someone went back to.
+ * Playback got to `positionMs`. With `auto`, a break is skipped when playback runs or skips
+ * forward into it; one gone back to, or resumed inside, plays.
  */
 export const playedTo = (
   state: BreakSkip,
@@ -119,14 +116,10 @@ export const playedTo = (
     skipped: state.skipped !== undefined && now < state.skipped.until ? state.skipped : undefined,
   };
   const at = mode === "auto" ? breakAt(breaks, positionMs) : undefined;
-  const sure = at?.sure;
-  const ranInto =
-    sure !== undefined &&
+  return at !== undefined &&
     before !== undefined &&
-    before < sure.startMs &&
-    positionMs >= sure.startMs &&
-    positionMs - before < STEP_MS;
-  return at !== undefined && ranInto && !state.kept.includes(at.startMs)
-    ? skipBreak(next, sure, sure.startMs, now)
+    before < at.startMs &&
+    !state.kept.includes(at.startMs)
+    ? skipBreak(next, at, positionMs, now)
     : { state: next };
 };
