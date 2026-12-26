@@ -51,13 +51,41 @@ export const ListSkeleton = ({
   );
 };
 
+/** A heading and a row of cards, as Home's rows are. */
+const CardRowShapes = () => {
+  const { em, radii } = useTheme();
+  const thumb = 13 * em;
+  const side = 1.1 * em;
+  return (
+    <View style={{ gap: 0.7 * em }}>
+      <View style={{ paddingHorizontal: side }}>
+        <Bone width={10 * em} height={1.1 * em} />
+      </View>
+      <View style={{ flexDirection: "row", gap: 0.8 * em, paddingHorizontal: side }}>
+        {[0, 1].map((index) => (
+          <View key={index} style={{ gap: 0.4 * em }}>
+            <Bone width={thumb} height={(thumb * 9) / 16} radius={radii.rM} />
+            <Bone width={thumb * 0.8} height={0.9 * em} />
+          </View>
+        ))}
+      </View>
+    </View>
+  );
+};
+
+/** Home's On now row while it loads. */
+export const OnNowBones = () => (
+  <Skeleton>
+    <CardRowShapes />
+  </Skeleton>
+);
+
 /** Home: the mark, the picture of what records, its lines and buttons, a row to continue. */
 export const HomeSkeleton = () => {
   const { colors, em, radii } = useTheme();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const side = 1.1 * em;
-  const thumb = 13 * em;
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg, paddingTop: insets.top + 0.8 * em }}>
       <View style={{ paddingHorizontal: side, paddingBottom: 1.6 * em }}>
@@ -74,18 +102,8 @@ export const HomeSkeleton = () => {
             <Bone width={9 * em} height={2.8 * em} radius={radii.rM} />
           </View>
         </View>
-        <View style={{ paddingTop: 1.6 * em, gap: 0.7 * em }}>
-          <View style={{ paddingHorizontal: side }}>
-            <Bone width={10 * em} height={1.1 * em} />
-          </View>
-          <View style={{ flexDirection: "row", gap: 0.8 * em, paddingHorizontal: side }}>
-            {[0, 1].map((index) => (
-              <View key={index} style={{ gap: 0.4 * em }}>
-                <Bone width={thumb} height={(thumb * 9) / 16} radius={radii.rM} />
-                <Bone width={thumb * 0.8} height={0.9 * em} />
-              </View>
-            ))}
-          </View>
+        <View style={{ paddingTop: 1.6 * em }}>
+          <CardRowShapes />
         </View>
       </Skeleton>
     </View>

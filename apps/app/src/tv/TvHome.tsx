@@ -15,7 +15,7 @@ import { useTheme } from "../theme/theme.ts";
 import { CaptureTimeline } from "../ui/CaptureTimeline.tsx";
 import { Chip } from "../ui/Chip.tsx";
 import { FocusButton } from "../ui/FocusButton.tsx";
-import { Bone } from "../ui/Skeleton.tsx";
+import { Bone, Skeleton } from "../ui/Skeleton.tsx";
 import { useNow } from "../ui/use-now.ts";
 import { Backdrop } from "./Backdrop.tsx";
 import { CardRow } from "./CardRow.tsx";
@@ -339,11 +339,11 @@ export const TvHome = () => {
   const { colors, em, fonts } = useTheme();
   const router = useRouter();
   const now = useNow(30_000);
-  const { model, recordings, loading, error, retry } = useHome(now);
+  const { model, recordings, loading, onNowLoading, error, retry } = useHome(now);
   const todo = useTodoSheet(now);
   const spotlight = useSpotlight();
   // The guide's first days load while Home shows, so the guide opens with its programmes.
-  useWarmGuide(now, tvGuideDays);
+  useWarmGuide(now, tvGuideDays, !loading && !onNowLoading);
   const hero = model.hero;
   const heroKeys =
     hero === undefined
@@ -486,7 +486,11 @@ export const TvHome = () => {
               </View>
             )}
             {/* What airs now, as on the web's Home: OK watches the channel live. */}
-            {model.onNow.length === 0 ? null : (
+            {onNowLoading ? (
+              <Skeleton>
+                <CardRowBones />
+              </Skeleton>
+            ) : model.onNow.length === 0 ? null : (
               <View style={{ gap: 0.4 * em }}>
                 <Text
                   numberOfLines={1}

@@ -2,7 +2,15 @@ import type { RecordingEntry } from "@slipstream/api";
 import { epochMs, guideDays } from "@slipstream/domain";
 import { formatters, m } from "@slipstream/i18n";
 import { useRouter } from "expo-router";
-import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import {
+  FlatList,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useHome, useWarmGuide } from "../data/hooks.ts";
 import { windowMarks } from "../data/capture-marks.ts";
@@ -19,7 +27,7 @@ import { StatusScreen } from "../ui/StatusScreen.tsx";
 import { useNow } from "../ui/use-now.ts";
 import { Thumb } from "./Thumb.tsx";
 import { EmptyState } from "./EmptyState.tsx";
-import { HomeSkeleton } from "./PhoneSkeletons.tsx";
+import { HomeSkeleton, OnNowBones } from "./PhoneSkeletons.tsx";
 
 /**
  * Phone home (the TV's home for one hand): the running recording leads with its picture and
@@ -32,10 +40,10 @@ export const PhoneHome = () => {
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const now = useNow(30_000);
-  const { model, recordings, loading, error, retry } = useHome(now);
+  const { model, recordings, loading, onNowLoading, error, retry } = useHome(now);
   const todo = useTodoSheet(now);
   // The guide's first day loads while Home shows, so the Guide tab opens with its programmes.
-  useWarmGuide(now, guideDays);
+  useWarmGuide(now, guideDays, !loading && !onNowLoading);
 
   if (loading) return <HomeSkeleton />;
   if (error !== null) {
@@ -257,7 +265,9 @@ export const PhoneHome = () => {
           </View>
         )}
         {/* What airs now, as on the web's Home: a tap watches the channel live. */}
-        {model.onNow.length === 0 ? null : (
+        {onNowLoading ? (
+          <OnNowBones />
+        ) : model.onNow.length === 0 ? null : (
           <View style={{ gap: 0.7 * em }}>
             <Text
               style={{
@@ -269,14 +279,22 @@ export const PhoneHome = () => {
             >
               {m.guide_on_now()}
             </Text>
-            <ScrollView
+            <FlatList
               horizontal
               showsHorizontalScrollIndicator={false}
-              contentContainerStyle={{ gap: 0.8 * em, paddingHorizontal: side }}
-            >
-              {model.onNow.map(({ channel, programme, progress }) => (
+              contentContainerStyle={{ paddingHorizontal: side }}
+              data={model.onNow}
+              keyExtractor={({ channel }) => channel.id}
+              // Only the cards near the screen exist: a lineup has hundreds of channels.
+              initialNumToRender={4}
+              windowSize={5}
+              getItemLayout={(_, index) => ({
+                length: 13.8 * em,
+                offset: side + 13.8 * em * index,
+                index,
+              })}
+              renderItem={({ item: { channel, programme, progress } }) => (
                 <Pressable
-                  key={channel.id}
                   accessibilityRole="button"
                   accessibilityLabel={m.home_card_live_label({
                     channel: channel.name,
@@ -286,7 +304,7 @@ export const PhoneHome = () => {
                     const target = channelPlayTarget(channel.id, recordings, Date.now());
                     if (target !== undefined) play(playerParams(target));
                   }}
-                  style={{ width: 13 * em, gap: 0.4 * em }}
+                  style={{ width: 13 * em, marginRight: 0.8 * em, gap: 0.4 * em }}
                 >
                   <Thumb subject={programme} progress={progress} width={13 * em} />
                   <Text
@@ -306,8 +324,8 @@ export const PhoneHome = () => {
                     })}
                   </Text>
                 </Pressable>
-              ))}
-            </ScrollView>
+              )}
+            />
           </View>
         )}
         <View style={{ paddingHorizontal: side }}>

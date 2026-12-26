@@ -50,8 +50,9 @@ export const useHome = (now: number) => {
     model,
     /** The library, for what "Watch live" opens on a channel being recorded. */
     recordings: recordings.data ?? [],
-    // On now waits too, so its row arrives with the rest instead of pushing in under it.
-    loading: recordings.isPending || channels.isPending || nowNext.isPending,
+    loading: recordings.isPending || channels.isPending,
+    /** What is on is still coming: the largest answer, so the page doesn't wait for it. */
+    onNowLoading: nowNext.isPending,
     error: recordings.error ?? channels.error,
     retry: () => {
       void recordings.refetch();
@@ -262,28 +263,30 @@ const quiet = { notifyOnChangeProps: [] };
  * Loads what a guide opens with while another screen shows (Home): the channels, today on the
  * first rows, and the recordings and conflicts that mark them. The guide then draws at once
  * instead of starting from its skeleton. The queries stay observed, so live events refresh them,
- * and only the channels re-render the caller.
+ * and only the channels re-render the caller. It waits for `ready`: the page showing comes first.
  */
 export const useWarmGuide = (
   now: number,
   pick: (now: number, zone: string) => readonly GuideDay[],
+  ready: boolean,
 ) => {
   const queries = useApiQueries();
   const { days, today } = useHouseholdDays(now, pick);
+  const later = { ...quiet, enabled: ready };
   const asked = requestWindow(days);
   const { shown } = useChannelFilter(useQuery(queries.channels()).data);
   const first = useMemo(() => channelBlocks(shown).slice(0, 1), [shown]);
   const opening = daysAround(days, today, 0);
   useQuery({ ...queries.recordings(), ...quiet });
-  useQuery({ ...queries.conflicts(asked.from, asked.to), ...quiet });
-  useQuery({ ...queries.guideExtent(), ...quiet });
+  useQuery({ ...queries.conflicts(asked.from, asked.to), ...later });
+  useQuery({ ...queries.guideExtent(), ...later });
   useQueries({
     queries: opening.flatMap((day) =>
-      first.map((ids) => ({ ...queries.guide(day.start, day.end, ids), ...quiet })),
+      first.map((ids) => ({ ...queries.guide(day.start, day.end, ids), ...later })),
     ),
   });
   useQueries({
-    queries: opening.map((day) => ({ ...queries.guideRepeats(day.start, day.end), ...quiet })),
+    queries: opening.map((day) => ({ ...queries.guideRepeats(day.start, day.end), ...later })),
   });
 };
 

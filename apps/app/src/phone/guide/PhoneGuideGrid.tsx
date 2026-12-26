@@ -57,6 +57,9 @@ const PHONE_PPM = 4;
  */
 const REPORT_EVERY_DP = 48;
 
+/** The channel column is drawn this many rows beyond the cells, and moves on in such steps. */
+const COLUMN_STEP = 20;
+
 /** What the guide screen can ask of the grid. */
 export interface PhoneGuideGridHandle {
   /** Scrolls so `time` shows with some context before it. */
@@ -378,18 +381,23 @@ const Cell = memo(function Cell({
  */
 const ChannelColumn = memo(function ChannelColumn({
   channels,
+  from,
+  to,
   onChannel,
   onHoldChannel,
 }: {
   readonly channels: readonly Channel[];
+  /** The rows that are drawn, `to` exclusive. */
+  readonly from: number;
+  readonly to: number;
   readonly onChannel: (channel: Channel) => void;
   readonly onHoldChannel: (channel: Channel) => void;
 }) {
   const { colors, em, fonts, radii } = useTheme();
   const { channelWidth, rowHeight } = gridMetrics(em);
   return (
-    <View style={{ width: channelWidth }}>
-      {channels.map((channel) => (
+    <View style={{ width: channelWidth, paddingTop: from * rowHeight }}>
+      {channels.slice(from, to).map((channel) => (
         <Pressable
           key={channel.id}
           accessibilityRole="button"
@@ -646,7 +654,13 @@ export const PhoneGuideGrid = ({
         }}
       >
         <View style={{ flexDirection: "row" }}>
-          <ChannelColumn channels={channels} onChannel={onChannel} onHoldChannel={onHoldChannel} />
+          <ChannelColumn
+            channels={channels}
+            from={Math.max(0, (Math.floor(rowFrom / COLUMN_STEP) - 1) * COLUMN_STEP)}
+            to={(Math.ceil(rowTo / COLUMN_STEP) + 1) * COLUMN_STEP}
+            onChannel={onChannel}
+            onHoldChannel={onHoldChannel}
+          />
           <Animated.ScrollView
             ref={scroller}
             horizontal
