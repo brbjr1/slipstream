@@ -56,6 +56,17 @@ describe("parseM3u on messy input", () => {
     });
   });
 
+  it("takes channel-id as the guide id only when there is no tvg-id", () => {
+    const text = [
+      "#EXTM3U",
+      '#EXTINF:0 channel-id="cars-1" tvg-chno="10000",Cars',
+      "http://example.com/1.m3u8",
+      '#EXTINF:0 channel-id="s9" tvg-id="ch9",Nine',
+      "http://example.com/2.m3u8",
+    ].join("\n");
+    expect(parseM3u(text).entries.map((entry) => entry.tvgId)).toEqual(["cars-1", "ch9"]);
+  });
+
   it("keeps quotes inside a quoted value and a comma inside the name", () => {
     const playlist = parseM3u(
       '#EXTM3U\n#EXTINF:-1 tvg-name="Foo "HD"" tvg-id="foo",Foo, the channel\nhttp://example.com/foo\n',

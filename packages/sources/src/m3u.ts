@@ -222,7 +222,8 @@ export const parseM3u = (input: string): M3uPlaylist => {
       name: info?.name ?? tvgName ?? url,
       url,
       duration: info?.duration ?? -1,
-      tvgId: nonEmpty(attributes["tvg-id"]),
+      // Playlists made for Channels DVR (Pluto for Channels) only have the second.
+      tvgId: nonEmpty(attributes["tvg-id"] ?? attributes["channel-id"]),
       tvgName,
       tvgLogo: nonEmpty(attributes["tvg-logo"] ?? attributes["logo"]),
       groupTitle: nonEmpty(attributes["group-title"]) ?? group,
