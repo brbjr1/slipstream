@@ -11,6 +11,7 @@ import { DeviceSection } from "./device-section.tsx";
 import { PlaybackSection } from "./playback-section.tsx";
 import PinDialog from "./pin-dialog.tsx";
 import { RecordingSection } from "./recording-section.tsx";
+import { SourcesSection } from "./sources-section.tsx";
 import { mountWithMock } from "./test-support.tsx";
 import { UsersSection } from "./users-section.tsx";
 
@@ -34,6 +35,16 @@ const button = (name: string) =>
     (element) =>
       element.getAttribute("aria-label") === name || element.textContent?.trim() === name,
   );
+
+describe("Sources", () => {
+  it("fills Edit source when the page opens with it", async () => {
+    const view = await mountWithMock(<SourcesSection />, "/?dlg=source:tvproxy");
+    cleanup = view.cleanup;
+    await view.waitFor(() =>
+      expect(document.querySelector<HTMLInputElement>("#source-form-name")?.value).toBe("tvproxy"),
+    );
+  });
+});
 
 describe("Users & devices", () => {
   it("shows the household with Add profile last, guests, invites and devices", async () => {
