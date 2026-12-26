@@ -180,7 +180,14 @@ export const ProfilePicker = () => {
         { backgroundColor: colors.bg, alignItems: "center", justifyContent: "center", gap: 3 * em },
       ]}
     >
-      <Text style={{ fontFamily: fonts.fDisplay, fontSize: 3.6 * em, color: colors.fg }}>
+      <Text
+        style={{
+          fontFamily: fonts.fDisplay,
+          fontSize: 3.6 * em,
+          color: colors.fg,
+          textAlign: "center",
+        }}
+      >
         {m.profiles_title().toUpperCase()}
       </Text>
       <View
