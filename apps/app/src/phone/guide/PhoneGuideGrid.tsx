@@ -81,6 +81,8 @@ interface Props {
   /** A finger came down on a programme: its details can start loading before the sheet opens. */
   readonly onTouch: (programme: GuideEntry) => void;
   readonly onChannel: (channel: Channel) => void;
+  /** A finger held on a channel. */
+  readonly onHoldChannel: (channel: Channel) => void;
 }
 
 /** The grid's measures in dp, shared with its skeleton so the loaded grid lands in place. */
@@ -368,15 +370,18 @@ const Cell = memo(function Cell({
 }, sameCell);
 
 /**
- * The channel column: fixed while the cells scroll sideways; a tap watches the channel. Its own
+ * The channel column: fixed while the cells scroll sideways; a tap watches the channel, holding
+ * it stars it. Its own
  * memoised part, so a sideways scroll that places new cells leaves every logo alone.
  */
 const ChannelColumn = memo(function ChannelColumn({
   channels,
   onChannel,
+  onHoldChannel,
 }: {
   readonly channels: readonly Channel[];
   readonly onChannel: (channel: Channel) => void;
+  readonly onHoldChannel: (channel: Channel) => void;
 }) {
   const { colors, em, fonts, radii } = useTheme();
   const { channelWidth, rowHeight } = gridMetrics(em);
@@ -388,6 +393,7 @@ const ChannelColumn = memo(function ChannelColumn({
           accessibilityRole="button"
           accessibilityLabel={m.guide_watch_channel_live({ channel: channel.name })}
           onPress={() => onChannel(channel)}
+          onLongPress={() => onHoldChannel(channel)}
           style={({ pressed }) => ({
             height: rowHeight,
             alignItems: "center",
@@ -411,6 +417,7 @@ const ChannelColumn = memo(function ChannelColumn({
             numberOfLines={1}
             style={{ fontFamily: fonts.fMono, fontSize: 0.7 * em, color: colors.fg3 }}
           >
+            {channel.favourite ? <Text style={{ color: colors.brand }}>★ </Text> : null}
             {channelNumberLabel(channel)}
           </Text>
         </Pressable>
@@ -439,6 +446,7 @@ export const PhoneGuideGrid = ({
   onOpen,
   onTouch,
   onChannel,
+  onHoldChannel,
 }: Props & { readonly ref?: Ref<PhoneGuideGridHandle> }) => {
   const { colors, em, fonts, radii } = useTheme();
   const { width: screenWidth, height: screenHeight } = useWindowDimensions();
@@ -626,7 +634,7 @@ export const PhoneGuideGrid = ({
         onScroll={(event) => follow({ top: event.nativeEvent.contentOffset.y })}
       >
         <View style={{ flexDirection: "row" }}>
-          <ChannelColumn channels={channels} onChannel={onChannel} />
+          <ChannelColumn channels={channels} onChannel={onChannel} onHoldChannel={onHoldChannel} />
           <Animated.ScrollView
             ref={scroller}
             horizontal

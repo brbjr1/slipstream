@@ -42,6 +42,8 @@ export const usePhoneGuide = (now: number, shownDay: string | undefined) => {
   return {
     ...derived,
     days,
+    filters: window.filters,
+    filter: window.filter,
     pending: window.pending,
     recordings: window.recordings,
     conflicts: window.conflicts,

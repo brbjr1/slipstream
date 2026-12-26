@@ -14,6 +14,8 @@ import {
   type TVRemoteEvent,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useChannelFilter } from "../data/channel-filter.ts";
+import { useToggleFavourite } from "../data/favourite.ts";
 import { cellLabel } from "../data/guide-data.ts";
 import { useApiQueries, useGuideData } from "../data/hooks.ts";
 import { householdZone } from "../data/zone.ts";
@@ -31,6 +33,7 @@ import {
   remoteToAction,
 } from "../tv/guide/remote.ts";
 import { useCursor } from "../tv/guide/use-cursor.ts";
+import { ChannelFilterBar } from "../ui/ChannelFilterBar.tsx";
 import { Segmented } from "../ui/Segmented.tsx";
 import { useNow } from "../ui/use-now.ts";
 import { ChannelStrip } from "./ChannelStrip.tsx";
@@ -85,6 +88,7 @@ const TvMiniGrid = ({
   const now = useNow(30_000);
   const [focusDay, setFocusDay] = useState<string | undefined>(undefined);
   const data = useGuideData(now, focusDay);
+  const toggleFavourite = useToggleFavourite();
   const { guide, info } = data;
   const [layout, config] = useMemo(
     () => [
@@ -93,7 +97,7 @@ const TvMiniGrid = ({
     ],
     [width, em],
   );
-  const [cursor, setCursor] = useCursor(guide, config, now, playing);
+  const [cursor, setCursor] = useCursor(guide, config, now, playing, data.filter);
   // The latest cursor for the remote: a held arrow moves on between renders.
   const latest = useRef(cursor);
   useEffect(() => {
@@ -175,7 +179,9 @@ const TvMiniGrid = ({
           else onChannel(channelId);
         }}
         onLongPress={() => {
+          const channel = data.channels.find((candidate) => candidate.id === channelId);
           if (programme !== undefined) onProgramme(programme.source);
+          else if (channel !== undefined) toggleFavourite(channel);
         }}
         accessibilityLabel={[
           info.get(channelId)?.name,
@@ -209,11 +215,14 @@ const PhoneMiniGrid = ({ playing, onChannel, onProgramme }: GridProps) => {
   const now = useNow(30_000);
   const [shownDay, setShownDay] = useState<string | undefined>(undefined);
   const guide = usePhoneGuide(now, shownDay);
+  const toggleFavourite = useToggleFavourite();
   if (guide.error !== null) return <GridNote>{m.guide_error_title()}</GridNote>;
   if (guide.loading) return <PhoneGuideSkeleton />;
   if (guide.channels.length === 0) return <GridNote>{m.guide_empty()}</GridNote>;
   return (
     <PhoneGuideGrid
+      // Another group opens at its own first row.
+      key={guide.filter}
       channels={guide.channels}
       rows={guide.rows}
       marks={guide.marks}
@@ -233,13 +242,14 @@ const PhoneMiniGrid = ({ playing, onChannel, onProgramme }: GridProps) => {
       }}
       onTouch={() => undefined}
       onChannel={(channel) => onChannel(channel.id)}
+      onHoldChannel={toggleFavourite}
     />
   );
 };
 
 /**
- * The mini guide over whatever plays: the channels as tiles or as the guide's grid, with a switch this
- * device remembers, while the picture plays on above. Picking a channel plays it (`onPick`;
+ * The mini guide over whatever plays: the channels as tiles or as the guide's grid, with a switch and
+ * a channel filter this device remembers, while the picture plays on above. Picking a channel plays it (`onPick`;
  * nothing for the one already playing), picking a later show opens its details, and Back (or a
  * tap on the picture) closes. It only reads the guide, so looking around takes no stream.
  */
@@ -256,12 +266,13 @@ export const MiniGuide = ({
   readonly onClose: () => void;
 }) => {
   const { colors, em, isTV } = useTheme();
-  const { height } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const queries = useApiQueries();
   const channels = useQuery(queries.channels());
   const recordings = useQuery(queries.recordings());
   const { miniGuide } = usePlayerPrefs();
+  const { filters, filter } = useChannelFilter(channels.data);
   const [details, setDetails] = useState<GuideEntry | undefined>(undefined);
   const closeDetails = useCallback(() => setDetails(undefined), []);
   // TV: whether the grid or the switch above it has the focus.
@@ -321,7 +332,12 @@ export const MiniGuide = ({
           trapFocusUp
           trapFocusLeft
           trapFocusRight
-          style={{ paddingLeft: isTV ? 3 * em : 0 }}
+          // Upright, a phone has no room for both in one row.
+          style={{
+            paddingLeft: isTV ? 3 * em : 0,
+            gap: 0.5 * em,
+            ...(width > height ? { flexDirection: "row", alignItems: "center" } : {}),
+          }}
         >
           <View style={{ width: 17 * em }}>
             <Segmented
@@ -338,9 +354,15 @@ export const MiniGuide = ({
               }}
             />
           </View>
+          <ChannelFilterBar
+            filters={filters}
+            filter={filter}
+            inset={em}
+            onPick={() => setOnSwitch(false)}
+          />
         </TVFocusGuideView>
         {miniGuide === "tiles" ? (
-          <ChannelStrip playing={playing} onPick={watch} />
+          <ChannelStrip key={filter} playing={playing} onPick={watch} onProgramme={setDetails} />
         ) : isTV ? (
           <TvMiniGrid
             {...grid}

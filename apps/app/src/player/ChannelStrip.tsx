@@ -1,8 +1,10 @@
-import { type ChannelId, channelNumberLabel, epochMs } from "@slipstream/domain";
+import { type ChannelId, channelNumberLabel, epochMs, type GuideEntry } from "@slipstream/domain";
 import { formatters, m } from "@slipstream/i18n";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { FlatList, Pressable, Text, TVFocusGuideView, View } from "react-native";
+import { useChannelFilter } from "../data/channel-filter.ts";
+import { useToggleFavourite } from "../data/favourite.ts";
 import { channelStripItems, type ChannelStripItem } from "../data/home.ts";
 import { useApiQueries } from "../data/hooks.ts";
 import { useTheme } from "../theme/theme.ts";
@@ -19,23 +21,28 @@ const ChannelCard = ({
   preferredFocus,
   onFocus,
   onPress,
+  onLongPress,
 }: {
   readonly item: ChannelStripItem;
   readonly preferredFocus: boolean;
   readonly onFocus: () => void;
   readonly onPress: () => void;
+  readonly onLongPress: () => void;
 }) => {
   const { colors, em, fonts, isTV, radii } = useTheme();
   // Only a TV shows focus, as on every button.
   const [hasFocus, setFocused] = useState(false);
   const focused = isTV && hasFocus;
   const { channel, now, next, progress } = item;
-  const name = [channelNumberLabel(channel), channel.name].filter((part) => part !== "").join(" ");
+  const name = [channel.favourite ? "★" : "", channelNumberLabel(channel), channel.name]
+    .filter((part) => part !== "")
+    .join(" ");
   const title = now?.title ?? m.guide_no_data();
   const quiet = { fontFamily: fonts.fUi, fontSize: em, color: colors.fg2 };
   return (
     <Pressable
       onPress={onPress}
+      onLongPress={onLongPress}
       onFocus={() => {
         setFocused(true);
         onFocus();
@@ -89,23 +96,28 @@ const ChannelCard = ({
 
 /**
  * The mini guide's tiles: one card per channel in a row, starting at the one playing. OK or a
- * tap picks its channel. It only reads the guide, so looking around takes no stream.
+ * tap picks its channel; held, it opens the details of what airs there. It only reads the guide, so looking around takes no stream.
  */
 export const ChannelStrip = ({
   playing,
   onPick,
+  onProgramme,
 }: {
   readonly playing: ChannelId | undefined;
   readonly onPick: (channelId: ChannelId) => void;
+  /** A card was held: what airs there now, to open its details. */
+  readonly onProgramme: (programme: GuideEntry) => void;
 }) => {
   const { em, isTV } = useTheme();
   const queries = useApiQueries();
   const channels = useQuery(queries.channels());
   const nowNext = useQuery(queries.nowNext());
   const now = useNow(30_000);
+  const { shown } = useChannelFilter(channels.data);
+  const toggleFavourite = useToggleFavourite();
   const items = useMemo(
-    () => channelStripItems(channels.data ?? [], nowNext.data ?? [], now),
-    [channels.data, nowNext.data, now],
+    () => channelStripItems(shown, nowNext.data ?? [], now),
+    [shown, nowNext.data, now],
   );
   // Only the opening card asks for focus: the list drops cards far away, and the playing
   // channel's would take focus again each time it came back.
@@ -131,6 +143,10 @@ export const ChannelStrip = ({
               preferredFocus={!entered && index === first}
               onFocus={() => setEntered(true)}
               onPress={() => onPick(item.channel.id)}
+              onLongPress={() => {
+                if (item.now === undefined) toggleFavourite(item.channel);
+                else onProgramme(item.now);
+              }}
             />
           </View>
         )}

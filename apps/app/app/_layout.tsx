@@ -28,6 +28,7 @@ import {
 import { connectQueryToApp } from "../src/api/app-state.ts";
 import { usePendingDeviceLink } from "../src/approve/use-pending-link.ts";
 import { applyDeviceLocale, useFollowDeviceLanguage } from "../src/i18n/locale.ts";
+import { channelFilterStore } from "../src/data/channel-filter.ts";
 import { playerPrefs } from "../src/player/player-prefs.ts";
 import { recentSearches } from "../src/search/use-search.ts";
 import { lastUsedAccount } from "../src/session/accounts.ts";
@@ -45,8 +46,9 @@ connectQueryToApp();
 // @gorhom/bottom-sheet passes dependency arrays to Reanimated, which native ignores; the
 // library's warning is not ours to fix and would cover the sheets in development.
 LogBox.ignoreLogs([/Dependencies should only be used on the web/u]);
-// This device's player Fit/Fill and quality and its recent searches; empty until they are read.
+// This device's player Fit/Fill and quality, its channel filter and its recent searches; empty until they are read.
 void playerPrefs.load(SecureStore);
+void channelFilterStore.load(SecureStore);
 void recentSearches.load(SecureStore);
 SplashScreen.preventAutoHideAsync().catch(() => undefined);
 

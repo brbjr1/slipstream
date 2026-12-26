@@ -343,6 +343,11 @@ export const apiQueries = (runtime: ApiRuntime) => ({
 
 /** The writes the app makes, as effects for `runAction` (./actions.ts). */
 export const apiActions = {
+  /** Stars a channel for this profile, or takes its star away. */
+  setFavourite: (channelId: ChannelId, favourite: boolean) =>
+    Effect.flatMap(Api, (api) =>
+      api.channels.setFavourite({ params: { channelId }, payload: { favourite } }),
+    ),
   recordProgramme: (request: RecordingRequest) =>
     Effect.flatMap(Api, (api) => api.recordings.create({ payload: request })),
   /** "Record series" / "Record every…": creates the series recording. */

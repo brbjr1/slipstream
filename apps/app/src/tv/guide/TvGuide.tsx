@@ -17,6 +17,7 @@ import {
   dayKey,
   type ProgrammeId,
   type RecordingChoice,
+  visibleChannels,
 } from "@slipstream/domain";
 import { useQuery } from "@tanstack/react-query";
 import { useFocusEffect, useIsFocused, useRouter } from "expo-router";
@@ -32,12 +33,15 @@ import {
   View,
   type TVRemoteEvent,
 } from "react-native";
+import { setChannelFilter } from "../../data/channel-filter.ts";
+import { useToggleFavourite } from "../../data/favourite.ts";
 import { type AppProgramme, cellLabel } from "../../data/guide-data.ts";
 import { useApiQueries, useGuideData } from "../../data/hooks.ts";
 import { householdZone } from "../../data/zone.ts";
 import { channelPlayTarget, playerParams } from "../../player/playback.ts";
 import { choiceTarget, pickProgramme } from "../../player/watch-choice.ts";
 import { useTheme } from "../../theme/theme.ts";
+import { ChannelFilterBar } from "../../ui/ChannelFilterBar.tsx";
 import { Chip } from "../../ui/Chip.tsx";
 import { useNow } from "../../ui/use-now.ts";
 import { useDigitKeys } from "../digit-keys.ts";
@@ -51,10 +55,11 @@ import { HELD_REPEAT_MS, readPress, type RemoteEventLike, remoteToAction } from 
 import { useCursor } from "./use-cursor.ts";
 
 /**
- * The one remote shortcut shown top right, the one nothing else reveals: hold OK to record.
+ * The remote shortcuts shown top right, the ones nothing else reveals.
  * Paging, days and digits work as on every TV guide and need no legend.
  */
 const KEYS: readonly (readonly [string, () => string, () => string])[] = [
+  ["back", () => m.guide_key_back(), () => m.guide_hint_filter()],
   ["hold-ok", () => m.guide_key_hold_ok(), () => m.guide_hint_record()],
 ];
 
@@ -65,7 +70,7 @@ const DETAILS_AFTER_MS = 150;
  * TV guide (design doc "TV · Guide"). The grid is one focusable view: native focus stays on it
  * while the guide core's cursor handles every key. OK plays the focused programme, holding
  * OK opens the record options, CH +/- page, rewind and fast-forward change the day, digits jump
- * to a channel, Back returns to now and then leaves.
+ * to a channel, Back returns to now, then goes to the channel filter and then leaves.
  */
 export const TvGuide = () => {
   const { colors, em, fonts } = useTheme();
@@ -77,6 +82,7 @@ export const TvGuide = () => {
   const [focusDay, setFocusDay] = useState<string | undefined>(undefined);
   const data = useGuideData(now, focusDay);
   const queries = useApiQueries();
+  const toggleFavourite = useToggleFavourite();
   const { guide, info } = data;
   const layout = useMemo(
     () => guideLayout(width, height, em, defaultGuideConfig.visibleSpan),
@@ -86,7 +92,7 @@ export const TvGuide = () => {
     () => ({ ...defaultGuideConfig, visibleRows: layout.visibleRows }),
     [layout.visibleRows],
   );
-  const [cursor, setCursor] = useCursor(guide, config, now);
+  const [cursor, setCursor] = useCursor(guide, config, now, undefined, data.filter);
   const [sheetFor, setSheetFor] = useState<AppProgramme | undefined>(undefined);
   const [digits, setDigits] = useState<DigitEntry | undefined>(undefined);
   const digitsRef = useRef<DigitEntry | undefined>(undefined);
@@ -100,7 +106,12 @@ export const TvGuide = () => {
   // the guide's own item in it goes back to the grid.
   const [railOpen, setRailOpen] = useState(false);
   const closeRail = useCallback(() => setRailOpen(false), []);
-  const active = screenFocused && sheetFor === undefined && choice === undefined && !railOpen;
+  // The channel filter above the grid has the remote: Back at now or Up at the first row.
+  const [onFilter, setOnFilter] = useState(false);
+  const leaveFilter = useCallback(() => setOnFilter(false), []);
+  const hasFilter = data.filters.length > 1;
+  const free = screenFocused && sheetFor === undefined && choice === undefined && !railOpen;
+  const active = free && !onFilter;
 
   // A held arrow: Android sends it going down once past its long press, so the guide repeats it
   // until it comes up, through the same acceleration as a remote's own repeats.
@@ -114,6 +125,12 @@ export const TvGuide = () => {
   }, [active, stopRepeating]);
   useEffect(() => stopRepeating, [stopRepeating]);
 
+  // Whether the cursor is on the first row, for the remote between renders.
+  const atTop = useRef(false);
+  useEffect(() => {
+    atTop.current = cursor?.row === 0;
+  }, [cursor]);
+
   const onRemote = useCallback(
     (event: TVRemoteEvent) => {
       const press = readPress(event);
@@ -122,7 +139,15 @@ export const TvGuide = () => {
         if (press?.key === "right" && press.phase === "down") setRailOpen(false);
         return;
       }
+      if (free && onFilter) {
+        if (press?.key === "down" && press.phase === "down") setOnFilter(false);
+        return;
+      }
       if (!active) return;
+      if (press?.key === "up" && press.phase === "down" && hasFilter && atTop.current) {
+        setOnFilter(true);
+        return;
+      }
       const move = (input: RemoteEventLike) => {
         const result = remoteToAction(hold.current, input, Date.now());
         hold.current = result.hold;
@@ -140,19 +165,43 @@ export const TvGuide = () => {
         repeating.current = setInterval(() => move(again), HELD_REPEAT_MS);
       }
     },
-    [railOpen, active, guide, config, setCursor, stopRepeating],
+    [railOpen, free, onFilter, hasFilter, active, guide, config, setCursor, stopRepeating],
   );
   useTVEventHandler(onRemote);
 
   // Digit keys (forwarded by the with-digit-keys plugin) collect into a channel number.
-  const numbers = useMemo(() => guide.channels.map((channel) => channel.number), [guide]);
+  // Every channel's, whatever the filter shows.
+  const { allChannels } = data;
+  const numbers = useMemo(
+    () =>
+      visibleChannels(allChannels).flatMap((channel) =>
+        channel.number === undefined ? [] : [channel.number],
+      ),
+    [allChannels],
+  );
+  const [jumpAfter, setJumpAfter] = useState<number | undefined>(undefined);
   const jumpTo = useCallback(
-    (number: number) =>
+    (number: number) => {
+      // A channel the filter leaves out: every channel shows again, then the cursor goes there.
+      if (numbers.includes(number) && !guide.channels.some((row) => row.number === number)) {
+        setChannelFilter("all");
+        setJumpAfter(number);
+        return;
+      }
       setCursor((current) =>
         current === undefined ? current : step(guide, config, current, { _tag: "Channel", number }),
-      ),
-    [guide, config, setCursor],
+      );
+    },
+    [guide, config, numbers, setCursor],
   );
+  if (jumpAfter !== undefined && data.filter === "all") {
+    setJumpAfter(undefined);
+    setCursor((current) =>
+      current === undefined
+        ? current
+        : step(guide, config, current, { _tag: "Channel", number: jumpAfter }),
+    );
+  }
   const onDigit = useCallback(
     (digit: number) => {
       const result = typeDigit(digitsRef.current, digit, Date.now(), undefined, numbers);
@@ -182,7 +231,12 @@ export const TvGuide = () => {
   useEffect(() => {
     latest.current = cursor;
   }, [cursor]);
-  // Back returns to now, then opens the rail; Back from the rail leaves for Home.
+  const filterRef = useRef({ has: hasFilter, on: onFilter });
+  useEffect(() => {
+    filterRef.current = { has: hasFilter, on: onFilter };
+  }, [hasFilter, onFilter]);
+  // Back returns to now, then goes to the channel filter, then opens the rail; Back from the
+  // rail leaves for Home.
   const railOpenRef = useRef(railOpen);
   useEffect(() => {
     railOpenRef.current = railOpen;
@@ -193,12 +247,21 @@ export const TvGuide = () => {
         if (railOpenRef.current) return false;
         const at = Date.now();
         const current = latest.current;
-        if (current !== undefined && !isAtNow(guide, config, current, at)) {
+        if (
+          !filterRef.current.on &&
+          current !== undefined &&
+          !isAtNow(guide, config, current, at)
+        ) {
           setCursor((value) =>
             value === undefined ? value : step(guide, config, value, { _tag: "Now", now: at }),
           );
           return true;
         }
+        if (filterRef.current.has && !filterRef.current.on) {
+          setOnFilter(true);
+          return true;
+        }
+        setOnFilter(false);
         setRailOpen(true);
         return true;
       });
@@ -206,6 +269,7 @@ export const TvGuide = () => {
         subscription.remove();
         // Back here later: the grid has focus, not the rail.
         setRailOpen(false);
+        setOnFilter(false);
       };
     }, [guide, config, setCursor]),
   );
@@ -395,9 +459,11 @@ export const TvGuide = () => {
         <Pressable
           onPress={watch}
           onLongPress={() => {
+            const held = data.channels.find((candidate) => candidate.id === focused?.channel.id);
             if (programme !== undefined) setSheetFor(programme);
+            else if (held !== undefined) toggleFavourite(held);
           }}
-          hasTVPreferredFocus={!railOpen}
+          hasTVPreferredFocus={!railOpen && !onFilter}
           accessibilityLabel={
             programme === undefined
               ? [channel?.name, m.guide_no_info()].filter((part) => part !== undefined).join(", ")
@@ -415,6 +481,27 @@ export const TvGuide = () => {
             pending={data.pending}
           />
         </Pressable>
+      </TVFocusGuideView>
+      <TVFocusGuideView
+        trapFocusUp
+        trapFocusDown
+        trapFocusLeft
+        trapFocusRight
+        style={{
+          position: "absolute",
+          top: layout.headerHeight - 3 * em,
+          left: 0,
+          right: 0,
+          opacity: onFilter ? 1 : 0.75,
+        }}
+      >
+        <ChannelFilterBar
+          filters={data.filters}
+          filter={data.filter}
+          inset={4 * em}
+          preferredFocus={onFilter}
+          onPick={leaveFilter}
+        />
       </TVFocusGuideView>
       {railOpen ? <Rail current="guide" takeFocus onCurrent={closeRail} /> : null}
       {digits === undefined ? null : (

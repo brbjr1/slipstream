@@ -2,6 +2,7 @@ import { type QueryObserverResult, useQueries, useQuery } from "@tanstack/react-
 import { useMemo, useState } from "react";
 import { apiQueries } from "../api/queries.ts";
 import { useApiRuntime } from "../session/session-context.ts";
+import { useChannelFilter } from "./channel-filter.ts";
 import { buildGuide, guideReady } from "./guide-data.ts";
 import { channelNames, homeModel } from "./home.ts";
 import { todoItems } from "./recording-text.ts";
@@ -130,6 +131,7 @@ export const useGuideWindow = (days: readonly GuideDay[], focus: string) => {
   const queries = useApiQueries();
   const asked = requestWindow(days);
   const channels = useQuery(queries.channels());
+  const { filters, filter, shown } = useChannelFilter(channels.data);
   const loaded = useGuideDays(days, focus);
   const recordings = useQuery(queries.recordings());
   const conflicts = useQuery(queries.conflicts(asked.from, asked.to));
@@ -144,7 +146,12 @@ export const useGuideWindow = (days: readonly GuideDay[], focus: string) => {
   });
   if (ready && !settled) setSettled(true);
   return {
-    channels: channels.data ?? [],
+    /** The channels the filter shows. */
+    channels: shown,
+    /** Every channel, whatever the filter. */
+    allChannels: channels.data ?? [],
+    filters,
+    filter,
     programmes: loaded.programmes,
     repeats: loaded.repeats,
     /** The days not loaded yet: the grid draws skeleton cells in their stretch. */

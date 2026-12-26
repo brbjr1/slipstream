@@ -6,7 +6,9 @@ import * as Haptics from "expo-haptics";
 import { useCallback, useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useToggleFavourite } from "../data/favourite.ts";
 import { useApiQueries } from "../data/hooks.ts";
+import { ChannelFilterBar } from "../ui/ChannelFilterBar.tsx";
 import { PickerSheet } from "../ui/PickerSheet.tsx";
 import { channelPlayTarget, playerParams } from "../player/playback.ts";
 import { useTheme } from "../theme/theme.ts";
@@ -127,7 +129,7 @@ const DaySwitcher = ({
  * The phone guide (the web's timeline on a phone): every channel across the household's days on
  * one track, the day switcher following the scroll and moving it, Now to come back. A tap on a
  * programme opens its sheet (watch, record, the series); a tap on a channel watches it live, or
- * the recording running on it from its live edge.
+ * the recording running on it from its live edge; holding a channel makes it a favourite.
  */
 export const PhoneGuide = () => {
   const { colors, em, fonts } = useTheme();
@@ -145,6 +147,7 @@ export const PhoneGuide = () => {
   const closeSheet = useCallback(() => setSheetFor(undefined), []);
 
   const { recordings } = guide;
+  const toggleFavourite = useToggleFavourite();
   const watchChannel = useCallback(
     (channel: Channel) => {
       const target = channelPlayTarget(channel.id, recordings, Date.now());
@@ -217,12 +220,15 @@ export const PhoneGuide = () => {
           />
         </View>
       </View>
-      <View style={{ paddingHorizontal: em, paddingBottom: 0.6 * em }}>
+      <View style={{ paddingHorizontal: em }}>
         <DaySwitcher
           days={guide.days}
           day={guide.days.find((day) => day.key === shownDay) ?? guide.days[0]}
           onDay={goToDay}
         />
+      </View>
+      <View style={{ paddingBottom: 0.8 * em }}>
+        <ChannelFilterBar filters={guide.filters} filter={guide.filter} inset={em} />
       </View>
     </View>
   );
@@ -246,6 +252,8 @@ export const PhoneGuide = () => {
         <PhoneGuideSkeleton />
       ) : (
         <PhoneGuideGrid
+          // Another group of channels opens at its own first row.
+          key={guide.filter}
           ref={grid}
           channels={guide.channels}
           rows={guide.rows}
@@ -258,6 +266,7 @@ export const PhoneGuide = () => {
           onOpen={open}
           onTouch={touch}
           onChannel={watchChannel}
+          onHoldChannel={toggleFavourite}
         />
       )}
       {sheetFor === undefined ? null : (

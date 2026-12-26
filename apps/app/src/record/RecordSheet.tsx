@@ -8,7 +8,7 @@ import {
   type RecordingChoice,
   seriesRule,
 } from "@slipstream/domain";
-import { conflictText, formatters, m } from "@slipstream/i18n";
+import { conflictText, episodeFacts, formatters, m } from "@slipstream/i18n";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Effect } from "effect";
 import { useRouter } from "expo-router";
@@ -17,6 +17,7 @@ import { Pressable, Text, useTVEventHandler, View, type TVRemoteEvent } from "re
 import type { Api } from "../api/client.ts";
 import { queryKeys } from "../api/keys.ts";
 import { apiActions } from "../api/queries.ts";
+import { useToggleFavourite } from "../data/favourite.ts";
 import { useApiQueries } from "../data/hooks.ts";
 import { conflictWords } from "../data/recording-text.ts";
 import { playerParams, type PlayTarget } from "../player/playback.ts";
@@ -24,6 +25,7 @@ import { choiceTarget, pickTarget } from "../player/watch-choice.ts";
 import { useRemind } from "../session/remind-context.ts";
 import { useSession } from "../session/session-context.ts";
 import { useTheme } from "../theme/theme.ts";
+import { Artwork } from "../ui/Artwork.tsx";
 import { Icon, type IconName } from "../ui/Icon.tsx";
 import { TOAST_ACTION_MILLIS, useToast } from "../ui/toast.ts";
 import { useNow } from "../ui/use-now.ts";
@@ -217,7 +219,7 @@ export const RecordSheet = ({
   onClose,
   onPlay,
 }: RecordSheetProps) => {
-  const { colors, em, fonts, isTV } = useTheme();
+  const { colors, em, fonts, isTV, radii } = useTheme();
   const { runAction } = useSession();
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -244,6 +246,9 @@ export const RecordSheet = ({
     () => new Map((channels.data ?? []).map((channel) => [channel.id as string, channel.name])),
     [channels.data],
   );
+  const channel = channels.data?.find((candidate) => candidate.id === programme.channelId);
+  const toggleFavourite = useToggleFavourite();
+  const facts = details.data === undefined ? "" : episodeFacts(details.data);
   const sheet = sheetProgramme(programme);
   // The options as they were when a write started: the answer that comes back after it (now
   // scheduled, "Don't record") must not flash up in the moment before the sheet closes.
@@ -459,6 +464,18 @@ export const RecordSheet = ({
     // Back closes the sheet (Sheet handles it); in the offer step that is "Not now", which
     // never declines.
     <Sheet label={programme.title} onClose={onClose}>
+      {stepShown || details.data?.imageUrl === undefined ? null : (
+        <View
+          style={{
+            width: isTV ? 17 * em : "100%",
+            aspectRatio: 16 / 9,
+            borderRadius: radii.rM,
+            overflow: "hidden",
+          }}
+        >
+          <Artwork subject={details.data} logoHeight={3 * em} />
+        </View>
+      )}
       <Text style={textStyle}>
         {`${channelName} · ${f.day(start)} · ${f.timeRange(start, new Date(sheet.end))}`}
       </Text>
@@ -469,17 +486,25 @@ export const RecordSheet = ({
         {programme.title}
       </Text>
       {stepShown ? null : details.isPending ? (
-        // Two lines held while the description loads, so the rows below never move down.
+        // Two lines held while the description loads, so the rows below barely move.
         <Skeleton>
           <View style={{ gap: 0.35 * em, paddingVertical: 0.15 * em }}>
             <Bone width="92%" height={0.9 * em} />
             <Bone width="60%" height={0.9 * em} />
           </View>
         </Skeleton>
-      ) : details.data?.description === undefined ? null : (
-        <Text numberOfLines={2} style={textStyle}>
-          {details.data.description}
-        </Text>
+      ) : details.data === undefined ? null : (
+        <>
+          {details.data.subtitle === undefined ? null : (
+            <Text style={{ fontFamily: fonts.fUiSemiBold, fontSize: 1.1 * em, color: colors.fg }}>
+              {details.data.subtitle}
+            </Text>
+          )}
+          {facts === "" ? null : <Text style={textStyle}>{facts}</Text>}
+          {details.data.description === undefined ? null : (
+            <Text style={textStyle}>{details.data.description}</Text>
+          )}
+        </>
       )}
       <View style={{ gap: 0.3 * em, marginTop: 0.6 * em }}>
         {offer !== undefined ? offerRows(offer) : null}
@@ -662,6 +687,18 @@ export const RecordSheet = ({
                 }}
               />
             ) : null}
+            {channel === undefined ? null : (
+              <OptionRow
+                icon="star"
+                title={
+                  channel.favourite
+                    ? m.guide_favourite_remove({ channel: channel.name })
+                    : m.guide_favourite_add({ channel: channel.name })
+                }
+                onFocus={leaveStepper}
+                onPress={() => toggleFavourite(channel)}
+              />
+            )}
           </>
         )}
       </View>

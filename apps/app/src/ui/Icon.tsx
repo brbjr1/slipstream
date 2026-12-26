@@ -13,6 +13,7 @@ export type IconName =
   | "play"
   | "pause"
   | "start"
+  | "star"
   | "back"
   | "fwd"
   | "speed"
@@ -226,6 +227,13 @@ const glyph = (name: IconName, stroke: Stroke, filled: Filled) => {
       return <Path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" {...stroke} />;
     case "chevronLeft":
       return <Path d="M14.5 5.5 8 12l6.5 6.5" {...stroke} />;
+    case "star":
+      return (
+        <Path
+          d="m12 3.6 2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z"
+          {...stroke}
+        />
+      );
     case "check":
       return <Path d="M5 12.5 9.8 17 19 7" {...stroke} />;
     case "download":
