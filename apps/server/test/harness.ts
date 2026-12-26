@@ -14,6 +14,7 @@ import { writeRecordingFiles } from "../src/recordings/files.ts";
 import { ServerConfig, type ServerSettings } from "../src/config.ts";
 import { Db, type DbShape } from "../src/db/client.ts";
 import { makeServer } from "../src/server.ts";
+import { Sources } from "../src/sources/service.ts";
 import { testSettings } from "./support.ts";
 
 /** A running test server. */
@@ -27,6 +28,8 @@ export interface TestServer {
   readonly lookUpOnlineArtwork: () => Promise<void>;
   /** Writes finished recordings' files (and deletes orphans) now instead of every minute. */
   readonly writeRecordingFiles: () => Promise<void>;
+  /** Refreshes the sources that are due now instead of every `sourceCheckIntervalMillis`. */
+  readonly refreshDue: () => Promise<void>;
   /** Looks for commercial breaks now, with the Comskip at this path. */
   readonly findBreaks: (comskip: string) => Promise<void>;
   /** One of the server's services, to drive or inspect it directly. */
@@ -114,6 +117,13 @@ export const startTestServer = async (
           writeRecordingFiles.pipe(
             Effect.provideContext(context),
             Effect.provideService(References.MinimumLogLevel, "Error"),
+          ),
+        ),
+      refreshDue: () =>
+        Effect.runPromise(
+          Context.get(context, Sources).refreshDue.pipe(
+            Effect.provideService(References.MinimumLogLevel, "Error"),
+            Effect.provideService(Clock.Clock, clock),
           ),
         ),
       findBreaks: (comskip) =>

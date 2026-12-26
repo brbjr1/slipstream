@@ -27,14 +27,14 @@ export const toRewriteRules = (cleanup: GuideCleanup): Array<RewriteRule> =>
     replacement: rewrite.replacement,
   }));
 
-/** Adapter settings for an M3U source, or for an HDHomeRun by its address. */
+/** Adapter settings for an M3U source, or for an HDHomeRun by its address; files as full paths. */
 export const adapterConfig = (
-  config: Omit<Extract<SourceConfig, { readonly _tag: "M3u" }>, "_tag"> & {
-    readonly guideFile?: string;
-  },
+  config: Omit<Extract<SourceConfig, { readonly _tag: "M3u" }>, "_tag">,
   source: Pick<Source, "userAgent" | "headers" | "secretHeaders" | "guideCleanup">,
 ): M3uXmltvConfig => ({
-  playlistUrl: config.playlistUrl,
+  playlistUrl: config.playlistUrl ?? "",
+  ...(config.playlistFile === undefined ? {} : { playlistFile: config.playlistFile }),
+  ...(config.noGuide === true ? { noGuide: true } : {}),
   ...(config.guideUrl === undefined ? {} : { guideUrl: config.guideUrl }),
   ...(config.guideFile === undefined ? {} : { guideFile: config.guideFile }),
   ...(source.userAgent === undefined ? {} : { userAgent: source.userAgent }),

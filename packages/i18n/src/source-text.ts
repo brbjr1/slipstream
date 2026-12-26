@@ -53,7 +53,9 @@ const problemText = (problem: SourceProblem | undefined): string | undefined => 
     case "urlInvalid":
       return m.source_url_invalid();
     case "fileInvalid":
-      return m.source_file_invalid();
+      return m.source_file_missing();
+    case "numberInvalid":
+      return m.source_number_invalid();
     case undefined:
       return undefined;
   }
@@ -62,15 +64,28 @@ const problemText = (problem: SourceProblem | undefined): string | undefined => 
 /** The source form's problems (`sourceDraftProblems`) in words, per field. */
 export const sourceProblemTexts = (
   problems: SourceProblems,
-): { name?: string; playlist?: string; guide?: string; guideFile?: string } => {
-  const name = problemText(problems.name);
-  const playlist = problemText(problems.playlist);
-  const guide = problemText(problems.guide);
-  const guideFile = problemText(problems.guideFile);
-  return {
-    ...(name === undefined ? {} : { name }),
-    ...(playlist === undefined ? {} : { playlist }),
-    ...(guide === undefined ? {} : { guide }),
-    ...(guideFile === undefined ? {} : { guideFile }),
-  };
+): { -readonly [Field in keyof SourceProblems]?: string } => {
+  const texts: { -readonly [Field in keyof SourceProblems]?: string } = {};
+  for (const field of [
+    "name",
+    "playlist",
+    "playlistFile",
+    "guide",
+    "guideFile",
+    "startNumber",
+  ] as const) {
+    const text = problemText(problems[field]);
+    if (text !== undefined) texts[field] = text;
+  }
+  return texts;
 };
+
+/** How often something is read again ("Every 6 hours", "Daily", "Never"). */
+export const refreshText = (minutes: number): string =>
+  minutes === 0
+    ? m.source_refresh_never()
+    : minutes === 1440
+      ? m.source_refresh_daily()
+      : minutes % 60 === 0
+        ? m.source_refresh_hours({ count: minutes / 60 })
+        : m.source_refresh_minutes({ count: minutes });

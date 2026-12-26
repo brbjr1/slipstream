@@ -58,9 +58,47 @@ export const streamPicker = defineArea({
     picker_quality_sd: "SD",
     source_auto_add: "Add new streams automatically",
     source_auto_add_hint: "New streams in groups you added become channels on the next refresh.",
-    source_own_numbers: "Use the source's channel numbers",
     source_own_numbers_hint:
       "Its channels keep their own numbers, like 2.1. A number another channel has stays with that one.",
+    source_part_channels: "Channels",
+    source_part_options: "Options",
+    source_from: "Playlist",
+    source_from_address: "Address",
+    source_from_file: "File",
+    source_playlist_file: "Playlist file",
+    source_files_empty: (p: { folder: string }) =>
+      `No file there yet. Put one in the "${p.folder}" folder of the server's config folder.`,
+    source_file_pick: "Choose a file",
+    source_file_missing: "Choose a file.",
+    source_refresh_every: "Refresh",
+    source_refresh_minutes: (p: { count: number }, f: F) =>
+      f.plural(p.count, { one: "Every minute", other: "Every # minutes" }),
+    source_refresh_hours: (p: { count: number }, f: F) =>
+      f.plural(p.count, { one: "Every hour", other: "Every # hours" }),
+    source_refresh_daily: "Daily",
+    source_refresh_never: "Never",
+    source_refresh_rare_hint:
+      "Some providers, like Pluto TV, give addresses that stop working after a day. Those need a shorter time.",
+    source_guide_none: "None",
+    source_guide_none_hint: "Its channels still show the guide of another source that lists them.",
+    source_guide_empty_hint: "Leave empty to use the one the playlist names.",
+    source_numbers: "Channel numbers",
+    source_numbers_assign: "Assign new",
+    source_numbers_own: "Use the source's",
+    source_start_number: "Starting at",
+    source_start_hint:
+      "Leave empty to give each new channel the playlist's number or the next free one.",
+    source_start_kept: "Numbers other channels have are skipped.",
+    source_start_moves: (p: { count: number }, f: F) =>
+      f.plural(p.count, {
+        one: "Saving gives # channel a new number. Numbers other channels have are skipped.",
+        other: "Saving gives # channels new numbers. Numbers other channels have are skipped.",
+      }),
+    source_number_invalid: "Enter a whole number from 1 to 99999.",
+    source_logos: "Logos",
+    source_logos_playlist: "Playlist first",
+    source_logos_guide: "Guide first",
+    source_logos_hint: "The other one fills in when a logo is missing.",
   },
   de: {
     picker_title: "Sender auswählen",
@@ -105,12 +143,52 @@ export const streamPicker = defineArea({
     picker_quality_fhd: "FHD",
     picker_quality_hd: "HD",
     picker_quality_sd: "SD",
-    source_own_numbers: "Sendernummern der Quelle verwenden",
     source_own_numbers_hint:
       "Ihre Sender behalten ihre eigenen Nummern, etwa 2.1. Eine Nummer, die ein anderer Sender hat, bleibt bei diesem.",
     source_auto_add: "Neue Streams automatisch hinzufügen",
     source_auto_add_hint:
       "Neue Streams in Gruppen, die du hinzugefügt hast, werden beim nächsten Aktualisieren zu Sendern.",
+    source_part_channels: "Sender",
+    source_part_options: "Optionen",
+    source_from: "Playlist",
+    source_from_address: "Adresse",
+    source_from_file: "Datei",
+    source_playlist_file: "Playlist-Datei",
+    source_files_empty: (p) =>
+      `Dort liegt noch keine Datei. Lege eine in den Ordner „${p.folder}“ im Konfigurationsordner des Servers.`,
+    source_file_pick: "Datei auswählen",
+    source_file_missing: "Wähle eine Datei aus.",
+    source_refresh_every: "Aktualisieren",
+    source_refresh_minutes: (p, f) =>
+      f.plural(p.count, { one: "Jede Minute", other: "Alle # Minuten" }),
+    source_refresh_hours: (p, f) =>
+      f.plural(p.count, { one: "Jede Stunde", other: "Alle # Stunden" }),
+    source_refresh_daily: "Täglich",
+    source_refresh_never: "Nie",
+    source_refresh_rare_hint:
+      "Manche Anbieter, etwa Pluto TV, geben Adressen aus, die nach einem Tag nicht mehr gehen. Die brauchen eine kürzere Zeit.",
+    source_guide_none: "Keine",
+    source_guide_none_hint:
+      "Ihre Sender zeigen trotzdem das Programm einer anderen Quelle, die sie kennt.",
+    source_guide_empty_hint: "Leer lassen, um die Adresse aus der Playlist zu nehmen.",
+    source_numbers: "Sendernummern",
+    source_numbers_assign: "Neu vergeben",
+    source_numbers_own: "Von der Quelle",
+    source_start_number: "Beginnend bei",
+    source_start_hint:
+      "Leer lassen, damit jeder neue Sender die Nummer der Playlist oder die nächste freie bekommt.",
+    source_start_kept: "Nummern anderer Sender werden übersprungen.",
+    source_start_moves: (p, f) =>
+      f.plural(p.count, {
+        one: "Beim Speichern bekommt # Sender eine neue Nummer. Nummern anderer Sender werden übersprungen.",
+        other:
+          "Beim Speichern bekommen # Sender neue Nummern. Nummern anderer Sender werden übersprungen.",
+      }),
+    source_number_invalid: "Gib eine ganze Zahl von 1 bis 99999 ein.",
+    source_logos: "Logos",
+    source_logos_playlist: "Playlist zuerst",
+    source_logos_guide: "Programm zuerst",
+    source_logos_hint: "Fehlt ein Logo, springt das andere ein.",
   },
   samples: {
     picker_subtitle: { source: "Sky Zuhause", streams: 4812, groups: 28 },
@@ -126,11 +204,17 @@ export const streamPicker = defineArea({
     picker_joins: { name: "Das Erste" },
     picker_done: { created: 1186, joined: 54 },
     picker_new_streams: { count: 3 },
+    source_files_empty: { folder: "playlists" },
+    source_refresh_minutes: { count: 45 },
+    source_refresh_hours: { count: 6 },
+    source_start_moves: { count: 40 },
   },
   sameInGerman: [
     "picker_quality_uhd",
     "picker_quality_fhd",
     "picker_quality_hd",
     "picker_quality_sd",
+    "source_from",
+    "source_logos",
   ],
 });

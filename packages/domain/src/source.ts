@@ -7,7 +7,7 @@ export const HttpUrl = Schema.String.check(
   Schema.isPattern(/^https?:\/\/\S+$/, { title: "http(s) URL" }),
 );
 
-/** A guide file's name in the server's guides folder: a plain name, never a path. */
+/** A file's name in the server's `guides` or `playlists` folder: a plain name, never a path. */
 export const GuideFile = Schema.String.check(
   Schema.isPattern(/^[^./\\\0][^/\\\0]*$/, { title: "file name" }),
 );
@@ -18,7 +18,17 @@ export const GuideFile = Schema.String.check(
  * `SourceConfigView`.
  */
 export const SourceConfig = Schema.TaggedUnion({
-  M3u: { playlistUrl: HttpUrl, guideUrl: Schema.optionalKey(HttpUrl) },
+  /**
+   * The playlist by its address or as a file (the file wins; one of them is required). Its guide
+   * by address or file, else the address the playlist names; `noGuide` leaves it out.
+   */
+  M3u: {
+    playlistUrl: Schema.optionalKey(HttpUrl),
+    playlistFile: Schema.optionalKey(GuideFile),
+    guideUrl: Schema.optionalKey(HttpUrl),
+    guideFile: Schema.optionalKey(GuideFile),
+    noGuide: Schema.optionalKey(Schema.Boolean),
+  },
   Xtream: { serverUrl: HttpUrl, username: Schema.String, password: Schema.String },
   /** Its guide is the device's own, unless an XMLTV address or file is given (the file wins). */
   HdHomeRun: {
@@ -49,12 +59,25 @@ export type GuideCleanup = typeof GuideCleanup.Type;
 export const SourceHealth = Schema.Literals(["unknown", "ok", "unreachable", "limitReached"]);
 export type SourceHealth = typeof SourceHealth.Type;
 
+/** Which logo a source's channels get first; the other one fills in when it is missing. */
+export const LogoFrom = Schema.Literals(["playlist", "guide"]);
+export type LogoFrom = typeof LogoFrom.Type;
+
+/** A refresh interval: 5 minutes or more. */
+const Minutes = Schema.Int.check(Schema.isGreaterThanOrEqualTo(5));
+
+/** A number to count a source's channels from. */
+export const StartNumber = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 99_999 }));
+
 /** An upstream provider of streams and guide data. */
 export const Source = Schema.Struct({
   id: SourceId,
   name: Schema.NonEmptyString,
   config: SourceConfig,
-  refreshIntervalMinutes: Schema.Int.check(Schema.isGreaterThanOrEqualTo(5)),
+  /** How often its channels are read again; 0 is only when someone asks for it. */
+  refreshIntervalMinutes: Schema.Union([Schema.Literal(0), Minutes]),
+  /** How often its guide is read again; absent means with the channels. */
+  guideRefreshMinutes: Schema.optionalKey(Minutes),
   /** Concurrent upstream connections the provider allows; absent means unlimited. */
   maxStreams: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
   /**
@@ -80,6 +103,13 @@ export const Source = Schema.Struct({
    * a number another channel holds is left to that one. Absent means off.
    */
   useSourceNumbers: Schema.optionalKey(Schema.Boolean),
+  /**
+   * Its channels are numbered from here on, unless `useSourceNumbers`. Another one moves the
+   * channels it has. Absent means each new channel takes the playlist's number or the next free.
+   */
+  startNumber: Schema.optionalKey(StartNumber),
+  /** Absent means the playlist's logo first. */
+  logoFrom: Schema.optionalKey(LogoFrom),
   /** When an admin last went through its streams; streams first seen later are new. */
   reviewedAt: Schema.optionalKey(Instant),
 }).annotate({ identifier: "Source" });

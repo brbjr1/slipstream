@@ -5,7 +5,7 @@ import {
   SourceConfigPatch,
   type SourceView,
 } from "./secrets.ts";
-import { GuideFile, HttpUrl, Source } from "./source.ts";
+import { GuideFile, HttpUrl, type LogoFrom, Source, StartNumber } from "./source.ts";
 
 /*
  * The source form every client shows (web and phone): what it holds as typed, how it checks
@@ -15,8 +15,20 @@ import { GuideFile, HttpUrl, Source } from "./source.ts";
 /** The kinds of source the form offers. */
 export type SourceFormType = "M3u" | "HdHomeRun";
 
-/** Where an HDHomeRun's guide comes from: the device's own, an XMLTV address, or a file. */
-export type GuideFrom = "device" | "url" | "file";
+/** Where a playlist comes from: an address, or a file in the server's playlists folder. */
+export type PlaylistFrom = "url" | "file";
+
+/**
+ * Where a guide comes from: an XMLTV address, a file in the server's guides folder, the
+ * HDHomeRun itself, or (for a playlist) nowhere.
+ */
+export type GuideFrom = "device" | "url" | "file" | "none";
+
+/** The refresh intervals the form offers, in minutes; 0 is never by itself. */
+const REFRESH_MINUTES = [60, 180, 360, 720, 1440];
+
+/** A source's refresh interval unless another is chosen: every 6 hours. */
+const DEFAULT_REFRESH = 360;
 
 /** What the source form holds, as typed. */
 export interface SourceDraft {
@@ -25,17 +37,29 @@ export interface SourceDraft {
   readonly name: string;
   /** The playlist's address, or the HDHomeRun's. */
   readonly playlist: string;
+  /** Absent means an address. */
+  readonly playlistFrom?: PlaylistFrom;
+  /** A file's name in the server's playlists folder. */
+  readonly playlistFile?: string;
+  /** Minutes between reading the channels again; 0 is never by itself. */
+  readonly refresh?: number;
   readonly guide: string;
-  /** For an HDHomeRun; absent means the device's own. */
+  /** Read through `guideFromOf`: each kind of source has its own choices. */
   readonly guideFrom?: GuideFrom;
   /** A file's name in the server's guides folder. */
   readonly guideFile?: string;
+  /** Minutes between reading the guide again; absent means with the channels. */
+  readonly guideRefresh?: number;
   readonly limit: string;
   readonly kept: string;
   /** Add new streams of groups already added on refresh. Absent means off. */
   readonly autoAddNew?: boolean;
   /** Absent while nobody chose: on for an HDHomeRun, whose numbers are the broadcasters' own. */
   readonly useSourceNumbers?: boolean;
+  /** The first number for its channels, when they don't keep the source's. */
+  readonly startNumber?: string;
+  /** Absent means the playlist's logo first. */
+  readonly logoFrom?: LogoFrom;
 }
 
 /**
@@ -56,24 +80,39 @@ export const SourceUpdate = SourceInput.mapFields(Struct.map(Schema.optionalKey)
     Struct.assign({
       config: Schema.optionalKey(SourceConfigPatch),
       secretHeaders: Schema.optionalKey(SecretHeadersPatch),
+      /** `null` goes back to numbering new channels from the playlist or the next free one. */
+      startNumber: Schema.optionalKey(Schema.NullOr(StartNumber)),
     }),
   )
   .annotate({ identifier: "SourceUpdate" });
 export type SourceUpdate = typeof SourceUpdate.Type;
 
 /** What is wrong with one field of the form. */
-export type SourceProblem = "nameMissing" | "urlInvalid" | "fileInvalid";
+export type SourceProblem = "nameMissing" | "urlInvalid" | "fileInvalid" | "numberInvalid";
 
 /** The form's problems, per field. */
 export interface SourceProblems {
   readonly name?: SourceProblem;
   readonly playlist?: SourceProblem;
+  readonly playlistFile?: SourceProblem;
   readonly guide?: SourceProblem;
   readonly guideFile?: SourceProblem;
+  readonly startNumber?: SourceProblem;
 }
 
+/** The parts the form is split into. */
+export type SourceFormPart = "channels" | "guide" | "options";
+
+/** The first part with a problem, to show it when saving fails. */
+export const partWithProblem = (problems: SourceProblems): SourceFormPart | undefined => {
+  if (problems.name ?? problems.playlist ?? problems.playlistFile) return "channels";
+  if (problems.guide ?? problems.guideFile) return "guide";
+  return problems.startNumber === undefined ? undefined : "options";
+};
+
 const httpUrl = Schema.is(HttpUrl);
-const guideFileName = Schema.is(GuideFile);
+const fileName = Schema.is(GuideFile);
+const startNumber = Schema.is(StartNumber);
 
 /** True for an absolute http(s) address once trimmed: what the contract's `HttpUrl` accepts. */
 export const isHttpUrl = (value: string): boolean => httpUrl(value.trim());
@@ -114,6 +153,48 @@ export const usesSourceNumbers = (
   form: Pick<SourceDraft, "type" | "playlist" | "guide" | "useSourceNumbers">,
 ): boolean => form.useSourceNumbers ?? typeOf(form) === "HdHomeRun";
 
+/** Where the form's guide comes from: only what its kind of source offers. */
+export const guideFromOf = (
+  form: Pick<SourceDraft, "type" | "playlist" | "guide" | "guideFrom">,
+): GuideFrom => {
+  const device = typeOf(form) === "HdHomeRun";
+  const from = form.guideFrom ?? (device ? "device" : "url");
+  if (device) return from === "none" ? "device" : from;
+  return from === "device" ? "url" : from;
+};
+
+/** Whether the form's playlist is a file; an HDHomeRun always has an address. */
+export const usesPlaylistFile = (
+  form: Pick<SourceDraft, "type" | "playlist" | "guide" | "playlistFrom">,
+): boolean => form.playlistFrom === "file" && typeOf(form) === "M3u";
+
+/** The intervals to offer in ascending order, `current` among them when it is another one. */
+export const refreshChoices = (current: number): ReadonlyArray<number> =>
+  [...new Set([...REFRESH_MINUTES, ...(current > 0 ? [current] : [])])].toSorted((a, b) => a - b);
+
+/** The form's intervals: the guide's follows the channels' until it is chosen. */
+export const refreshOf = (
+  form: Pick<SourceDraft, "refresh" | "guideRefresh">,
+): { readonly channels: number; readonly guide: number } => {
+  const channels = form.refresh ?? DEFAULT_REFRESH;
+  return { channels, guide: form.guideRefresh ?? (channels === 0 ? DEFAULT_REFRESH : channels) };
+};
+
+/**
+ * How many of the source's channels get another number when the form is saved: `added` when it
+ * is numbered from another start than before (lower ones numbered by hand may stay), else 0.
+ */
+export const channelsToRenumber = (
+  source: SourceView | undefined,
+  form: SourceDraft,
+  added: number,
+): number => {
+  const typed = form.startNumber?.trim() ?? "";
+  if (source === undefined || typed === "" || usesSourceNumbers(form)) return 0;
+  const same = source.startNumber === Number(typed) && source.useSourceNumbers !== true;
+  return same || !startNumber(Number(typed)) ? 0 : added;
+};
+
 /** A device's address without its lineup's path. */
 const deviceUrlOf = (address: string): string =>
   address.trim().replace(/\/(?:lineup\.\w+)?$/iu, "");
@@ -122,17 +203,23 @@ const deviceUrlOf = (address: string): string =>
 const configOf = (form: SourceDraft) => {
   const playlist = form.playlist.trim();
   const guide = form.guide.trim();
+  const from = guideFromOf(form);
+  const guideFile = from === "file" ? { guideFile: form.guideFile?.trim() ?? "" } : {};
   return typeOf(form) === "HdHomeRun"
     ? ({
         _tag: "HdHomeRun",
         deviceUrl: deviceUrlOf(playlist),
-        ...(form.guideFrom === "url" ? { guideUrl: guide } : {}),
-        ...(form.guideFrom === "file" ? { guideFile: form.guideFile?.trim() ?? "" } : {}),
+        ...(from === "url" ? { guideUrl: guide } : {}),
+        ...guideFile,
       } as const)
     : ({
         _tag: "M3u",
-        playlistUrl: playlist,
-        ...(guide === "" ? {} : { guideUrl: guide }),
+        ...(usesPlaylistFile(form)
+          ? { playlistFile: form.playlistFile?.trim() ?? "" }
+          : { playlistUrl: playlist }),
+        ...(from === "url" && guide !== "" ? { guideUrl: guide } : {}),
+        ...guideFile,
+        ...(from === "none" ? { noGuide: true } : {}),
       } as const);
 };
 
@@ -166,38 +253,64 @@ export const keptAddresses = (source: SourceView | undefined, form: SourceDraft)
 /** The form as it opens: empty for a new source, else the source as stored. */
 export const sourceDraftOf = (source: SourceView | undefined): SourceDraft => {
   const { address, guide } = storedAddresses(source);
-  const guideFile = source?.config._tag === "HdHomeRun" ? (source.config.guideFile ?? "") : "";
+  const config = source?.config;
+  const playlistFile = config?._tag === "M3u" ? (config.playlistFile ?? "") : "";
+  const guideFile =
+    config?._tag === "HdHomeRun" || config?._tag === "M3u" ? (config.guideFile ?? "") : "";
+  const noGuide = config?._tag === "M3u" && config.noGuide === true;
   const form = { playlist: addressField(address).initial, guide: addressField(guide).initial };
   const device =
-    source?.config._tag === "HdHomeRun" || (guide === undefined && isDeviceAddress(form));
+    config?._tag === "HdHomeRun" ||
+    (guide === undefined && guideFile === "" && !noGuide && isDeviceAddress(form));
   return {
     type: device ? "HdHomeRun" : "M3u",
     name: source?.name ?? "",
     ...form,
-    guideFrom: guideFile !== "" ? "file" : guide === undefined ? "device" : "url",
+    playlistFrom: playlistFile === "" ? "url" : "file",
+    playlistFile,
+    refresh: source?.refreshIntervalMinutes ?? DEFAULT_REFRESH,
+    guideFrom: noGuide
+      ? "none"
+      : guideFile !== ""
+        ? "file"
+        : device && guide === undefined
+          ? "device"
+          : "url",
     guideFile,
+    ...(source?.guideRefreshMinutes === undefined
+      ? {}
+      : { guideRefresh: source.guideRefreshMinutes }),
     limit: source?.maxStreams === undefined ? "" : String(source.maxStreams),
     kept: source?.keptForRecordings === undefined ? "" : String(source.keptForRecordings),
     autoAddNew: source?.autoAddNew ?? false,
     ...(source === undefined ? {} : { useSourceNumbers: source.useSourceNumbers ?? false }),
+    startNumber: source?.startNumber === undefined ? "" : String(source.startNumber),
+    logoFrom: source?.logoFrom ?? "playlist",
   };
 };
 
-/** A new source from the form: M3U + XMLTV, or an HDHomeRun by its address (refreshing every 6 h, duplicates removed). */
+/** A new source from the form: M3U + XMLTV, or an HDHomeRun by its address (duplicates removed). */
 export const sourceInput = (draft: SourceDraft): SourceInput => {
   const maxStreams = draftCount(draft.limit, 1);
   const kept = draftCount(draft.kept, 0);
+  const start = draft.startNumber?.trim() ?? "";
   return {
     name: draft.name.trim(),
     config: configOf(draft),
-    refreshIntervalMinutes: 360,
+    refreshIntervalMinutes: refreshOf(draft).channels,
+    ...(draft.guideRefresh === undefined ? {} : { guideRefreshMinutes: draft.guideRefresh }),
     ...(maxStreams === undefined ? {} : { maxStreams }),
     ...(kept === undefined || kept === 0 ? {} : { keptForRecordings: kept }),
     headers: {},
     guideCleanup: { removeDuplicates: true, rewrites: [] },
     enabled: true,
     ...(draft.autoAddNew === true ? { autoAddNew: true } : {}),
-    ...(usesSourceNumbers(draft) ? { useSourceNumbers: true } : {}),
+    ...(usesSourceNumbers(draft)
+      ? { useSourceNumbers: true }
+      : start === ""
+        ? {}
+        : { startNumber: Number(start) }),
+    ...(draft.logoFrom === "guide" ? { logoFrom: draft.logoFrom } : {}),
   };
 };
 
@@ -207,20 +320,30 @@ export const sourceDraftProblems = (
   kept: KeptAddresses = {},
 ): SourceProblems => {
   const device = typeOf(draft) === "HdHomeRun";
+  const guideFrom = guideFromOf(draft);
+  const byFile = usesPlaylistFile(draft);
+  const start = draft.startNumber?.trim() ?? "";
   // A playlist may name its guide itself; an HDHomeRun's is only asked for when it was chosen.
-  const guideMayBeEmpty = !device || draft.guideFrom !== "url" || kept.guide !== undefined;
-  const guideUnused = device && draft.guideFrom !== "url";
+  const guideMayBeEmpty = !device || kept.guide !== undefined;
   return {
     ...(draft.name.trim() === "" ? { name: "nameMissing" } : {}),
-    ...((kept.playlist !== undefined && draft.playlist.trim() === "") || isHttpUrl(draft.playlist)
+    ...(byFile && !fileName(draft.playlistFile?.trim()) ? { playlistFile: "fileInvalid" } : {}),
+    ...(byFile ||
+    (kept.playlist !== undefined && draft.playlist.trim() === "") ||
+    isHttpUrl(draft.playlist)
       ? {}
       : { playlist: "urlInvalid" }),
-    ...(guideUnused || (guideMayBeEmpty && draft.guide.trim() === "") || isHttpUrl(draft.guide)
+    ...(guideFrom !== "url" ||
+    (guideMayBeEmpty && draft.guide.trim() === "") ||
+    isHttpUrl(draft.guide)
       ? {}
       : { guide: "urlInvalid" }),
-    ...(device && draft.guideFrom === "file" && !guideFileName(draft.guideFile?.trim())
+    ...(guideFrom === "file" && !fileName(draft.guideFile?.trim())
       ? { guideFile: "fileInvalid" }
       : {}),
+    ...(start === "" || usesSourceNumbers(draft) || startNumber(Number(start))
+      ? {}
+      : { startNumber: "numberInvalid" }),
   };
 };
 
@@ -232,6 +355,8 @@ export const sourceDraftProblems = (
 export const sourceEdit = (source: SourceView, form: SourceDraft): SourceUpdate => {
   const maxStreams = draftCount(form.limit, 1);
   const kept = draftCount(form.kept, 0);
+  const refresh = form.refresh ?? source.refreshIntervalMinutes;
+  const start = form.startNumber?.trim() ?? "";
   const base: SourceUpdate = {
     name: form.name.trim(),
     ...(maxStreams === undefined ? {} : { maxStreams }),
@@ -243,13 +368,23 @@ export const sourceEdit = (source: SourceView, form: SourceDraft): SourceUpdate 
     form.useSourceNumbers === (source.useSourceNumbers ?? false)
       ? {}
       : { useSourceNumbers: form.useSourceNumbers }),
+    ...(refresh === source.refreshIntervalMinutes ? {} : { refreshIntervalMinutes: refresh }),
+    ...(form.guideRefresh === undefined || form.guideRefresh === source.guideRefreshMinutes
+      ? {}
+      : { guideRefreshMinutes: form.guideRefresh }),
+    ...(usesSourceNumbers(form) || start === String(source.startNumber ?? "")
+      ? {}
+      : { startNumber: start === "" ? null : Number(start) }),
+    ...(form.logoFrom === undefined || form.logoFrom === (source.logoFrom ?? "playlist")
+      ? {}
+      : { logoFrom: form.logoFrom }),
   };
   if (source.config._tag !== "M3u" && source.config._tag !== "HdHomeRun") return base;
   const guideStored = addressField(source.config.guideUrl);
   const playlist = form.playlist.trim();
   const guide = form.guide.trim();
+  const from = guideFromOf(form);
   if (typeOf(form) === "HdHomeRun") {
-    const from = form.guideFrom ?? "device";
     return {
       ...base,
       config: {
@@ -261,15 +396,29 @@ export const sourceEdit = (source: SourceView, form: SourceDraft): SourceUpdate 
       },
     };
   }
+  const stored = source.config._tag === "M3u" ? source.config : undefined;
+  const byFile = usesPlaylistFile(form);
   let guideUrl: string | null | undefined;
-  if (guide !== "") guideUrl = guide;
+  if (from !== "url") guideUrl = source.config.guideUrl === undefined ? undefined : null;
+  else if (guide !== "") guideUrl = guide;
   else if (!guideStored.writeOnly && source.config.guideUrl !== undefined) guideUrl = null;
   return {
     ...base,
     config: {
       _tag: "M3u",
-      ...(playlist === "" ? {} : { playlistUrl: playlist }),
+      ...(byFile || playlist === "" ? {} : { playlistUrl: playlist }),
+      ...(byFile
+        ? { playlistFile: form.playlistFile?.trim() ?? "" }
+        : stored?.playlistFile === undefined
+          ? {}
+          : { playlistFile: null }),
       ...(guideUrl === undefined ? {} : { guideUrl }),
+      ...(from === "file"
+        ? { guideFile: form.guideFile?.trim() ?? "" }
+        : source.config.guideFile === undefined
+          ? {}
+          : { guideFile: null }),
+      ...((from === "none") === (stored?.noGuide ?? false) ? {} : { noGuide: from === "none" }),
     },
   };
 };

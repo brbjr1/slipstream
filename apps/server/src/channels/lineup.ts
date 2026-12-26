@@ -6,7 +6,13 @@
  */
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { Effect } from "effect";
-import { type Channel, ChannelId, groupVariants, importNumber } from "@slipstream/domain";
+import {
+  type Channel,
+  ChannelId,
+  groupVariants,
+  importNumber,
+  type LogoFrom,
+} from "@slipstream/domain";
 import type { Database, Transaction } from "../db/client.ts";
 import { chunks, opt } from "../db/codec.ts";
 import {
@@ -219,6 +225,113 @@ export const applySourceNumbers = (tx: Transaction, sourceId: string) =>
       const move = moves.get(row.id);
       if (move === undefined || keyOf(move) === keyOf(row)) continue;
       yield* tx.update(channels).set(move).where(eq(channels.id, row.id));
+    }
+  });
+
+/** The live channels whose first stream is `sourceId`'s, in number order. */
+const channelsOfSource = (tx: Transaction, sourceId: string) =>
+  tx
+    .select({
+      id: channels.id,
+      number: channels.number,
+      logoUrl: channels.logoUrl,
+      guideChannelId: channels.guideChannelId,
+      streamLogo: sourceStreams.logoUrl,
+      sourceId: sourceStreams.sourceId,
+    })
+    .from(channels)
+    .innerJoin(channelStreams, eq(channelStreams.channelId, channels.id))
+    .innerJoin(sourceStreams, eq(sourceStreams.id, channelStreams.sourceStreamId))
+    .where(liveChannel)
+    .orderBy(asc(channels.number), asc(channels.subNumber), asc(channelStreams.priority))
+    .pipe(
+      Effect.map((rows) => {
+        const first = new Map<string, (typeof rows)[number]>();
+        for (const row of rows) if (!first.has(row.id)) first.set(row.id, row);
+        return [...first.values()].filter((row) => row.sourceId === sourceId);
+      }),
+    );
+
+/**
+ * Moves channels of `sourceId` to the numbers `wanted` gives them, in their present order. One
+ * that is held (by a channel that does not move, or one placed before) goes to the next free
+ * number up; a channel without a wanted number stays where it is.
+ */
+const renumber = (
+  tx: Transaction,
+  sourceId: string,
+  wanted: (channel: { readonly id: string; readonly number: number | null }) => number | undefined,
+) =>
+  Effect.gen(function* () {
+    const moving = (yield* channelsOfSource(tx, sourceId)).flatMap((row) => {
+      const number = wanted(row);
+      return number === undefined ? [] : [{ id: row.id, number }];
+    });
+    const ids = new Set(moving.map((row) => row.id));
+    const others = yield* tx
+      .select({ id: channels.id, number: channels.number })
+      .from(channels)
+      .where(and(liveChannel, isNull(channels.subNumber)));
+    const held = new Set(others.filter((row) => !ids.has(row.id)).map((row) => row.number));
+    let last = 0;
+    for (const row of moving) {
+      let number = Math.max(row.number, last + 1);
+      while (held.has(number)) number += 1;
+      last = number;
+      yield* tx.update(channels).set({ number, subNumber: null }).where(eq(channels.id, row.id));
+    }
+  });
+
+/** Numbers all of a source's channels from `start` on, in their present order. */
+export const numberFrom = (tx: Transaction, sourceId: string, start: number) =>
+  renumber(tx, sourceId, () => start);
+
+/** Gives channels just added the lowest free numbers from `start` on. */
+export const numberAdded = (
+  tx: Transaction,
+  sourceId: string,
+  start: number,
+  added: ReadonlyArray<{ readonly id: string }>,
+) => {
+  const ids = new Set(added.map((row) => row.id));
+  return ids.size === 0
+    ? Effect.void
+    : renumber(tx, sourceId, (channel) => (ids.has(channel.id) ? start : undefined));
+};
+
+/**
+ * Moves the channels numbered from `before` on along with the start: 7012 becomes 8012, gaps
+ * included. Lower ones were numbered by hand and stay.
+ */
+export const moveNumbers = (tx: Transaction, sourceId: string, before: number, start: number) =>
+  renumber(tx, sourceId, ({ number }) =>
+    number !== null && number >= before ? number - before + start : undefined,
+  );
+
+/**
+ * Which logo a source's channels show: the guide's (a channel without a logo of its own shows
+ * that one) or the playlist's, and the other one when it is missing. A logo set by hand, which
+ * is none of its streams', stays.
+ */
+export const applySourceLogos = (tx: Transaction, sourceId: string, from: LogoFrom) =>
+  Effect.gen(function* () {
+    const icons = new Set(
+      (yield* tx
+        .select({ id: guideChannels.xmltvId, icon: guideChannels.iconUrl })
+        .from(guideChannels)).flatMap((row) => (row.icon === null ? [] : [row.id])),
+    );
+    const listed = new Set(
+      (yield* tx
+        .select({ logo: sourceStreams.logoUrl })
+        .from(sourceStreams)
+        .where(eq(sourceStreams.sourceId, sourceId))).map((row) => row.logo),
+    );
+    for (const row of yield* channelsOfSource(tx, sourceId)) {
+      if (row.logoUrl !== null && !listed.has(row.logoUrl)) continue;
+      const guide = row.guideChannelId !== null && icons.has(row.guideChannelId);
+      const logoUrl = from === "guide" && guide ? null : row.streamLogo;
+      if (logoUrl === row.logoUrl) continue;
+      yield* tx.update(channels).set({ logoUrl }).where(eq(channels.id, row.id));
     }
   });
 

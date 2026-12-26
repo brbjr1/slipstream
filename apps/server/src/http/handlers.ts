@@ -132,6 +132,7 @@ const SourcesHandlers = HttpApiBuilder.group(SlipstreamApi, "sources", (handlers
         Effect.flatMap(withUser, sources.list).pipe(
           Effect.catchTag("Forbidden", () => Effect.succeed([])),
         ),
+      files: () => Effect.flatMap(withUser, sources.files),
       get: ({ params }) => Effect.flatMap(withUser, (user) => sources.get(user, params.sourceId)),
       create: ({ payload }) => Effect.flatMap(withUser, (user) => sources.create(user, payload)),
       update: ({ params, payload }) =>

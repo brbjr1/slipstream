@@ -73,7 +73,7 @@ export const mayReceiveHeaders = (originUrl: string, url: string): boolean => {
 export const homeUrl = (config: SourceConfig): string => {
   switch (config._tag) {
     case "M3u":
-      return config.playlistUrl;
+      return config.playlistUrl ?? "";
     case "Xtream":
       return config.serverUrl;
     case "HdHomeRun":

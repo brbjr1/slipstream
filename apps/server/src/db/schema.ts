@@ -38,6 +38,7 @@ import {
   type RerunOutcome,
   type Retention,
   type Role,
+  type LogoFrom,
   type SourceHealth,
 } from "@slipstream/domain";
 import type { StoredPlaybackRequest, StoredStreamInfo } from "./codec.ts";
@@ -210,6 +211,14 @@ export const sources = table("sources", {
   autoAddNew: flag().notNull().default(false),
   /** Its channels keep the numbers the source gives them. */
   useSourceNumbers: flag().notNull().default(false),
+  /** How often the guide is read again; `null` means with the channels. */
+  guideRefreshMinutes: integer(),
+  /** When the guide was last read; `null` means with the channels. */
+  lastGuideRefreshAt: millis(),
+  /** Its channels are numbered from here on. */
+  startNumber: integer(),
+  /** Which logo its channels get first; `null` means the playlist's. */
+  logoFrom: text().$type<LogoFrom>(),
 });
 
 export const sourceStreams = table(

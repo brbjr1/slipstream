@@ -103,12 +103,20 @@ export const AddedStreams = Schema.Struct({
 }).annotate({ identifier: "AddedStreams" });
 export type AddedStreams = typeof AddedStreams.Type;
 
+/** The files on the server a source can use by name, from its `playlists` and `guides` folders. */
+export const SourceFiles = Schema.Struct({
+  playlists: Schema.Array(Schema.String),
+  guides: Schema.Array(Schema.String),
+}).annotate({ identifier: "SourceFiles" });
+export type SourceFiles = typeof SourceFiles.Type;
+
 const params = { sourceId: SourceId };
 
 /** Sources: upstream providers (admin). Secrets go in and never come back out. */
 export class SourcesGroup extends HttpApiGroup.make("sources")
   .add(
     HttpApiEndpoint.get("list", "/", { success: Schema.Array(SourceView) }),
+    HttpApiEndpoint.get("files", "/files", { success: SourceFiles, error: Forbidden }),
     HttpApiEndpoint.get("get", "/:sourceId", { params, success: SourceView, error: NotFound }),
     HttpApiEndpoint.post("create", "/", {
       payload: SourceInput,

@@ -3,6 +3,7 @@
  * own headers and user agent, timeouts and retries, then parses and cleans them.
  */
 import { createReadStream } from "node:fs";
+import { readFile, stat } from "node:fs/promises";
 import { basename } from "node:path";
 import { Context, Data, Duration, Effect, Layer, Schedule, Schema, Stream } from "effect";
 import {
@@ -37,9 +38,13 @@ const NonNegativeInt = Schema.Int.pipe(Schema.check(Schema.isGreaterThanOrEqualT
 /** Settings of one M3U + XMLTV source, as stored with the source. */
 export const M3uXmltvConfig = Schema.Struct({
   playlistUrl: Schema.String,
+  /** A playlist file on the server, as a full path, instead of `playlistUrl` (then empty). */
+  playlistFile: Schema.optionalKey(Schema.String),
+  /** Reads no guide at all. */
+  noGuide: Schema.optionalKey(Schema.Boolean),
   /** Guide URL; when absent the playlist's `url-tvg` / `x-tvg-url` is used. */
   guideUrl: Schema.optionalKey(Schema.String),
-  /** For an HDHomeRun: a guide file on the server, as a full path, instead of `guideUrl`. */
+  /** A guide file on the server, as a full path, instead of `guideUrl`. */
   guideFile: Schema.optionalKey(Schema.String),
   userAgent: Schema.optionalKey(Schema.String),
   /**
@@ -293,6 +298,45 @@ export const gunzipIfCompressed = <E>(
     onError,
   });
 
+/** What of a source to read; the rest is left out of the snapshot. */
+export interface SourceParts {
+  readonly playlist: boolean;
+  readonly guide: boolean;
+}
+
+/** One refresh's playlist and guide, or only the part that was due. */
+export type PartialSnapshot = Partial<SourceSnapshot>;
+
+const noGuide: FetchedGuide = {
+  url: "",
+  channels: [],
+  programmes: [],
+  issues: [],
+  cleanup: cleanGuide({ channels: [], programmes: [] }, {}).report,
+};
+
+/** A playlist file's text, within the source's playlist limit. */
+const readPlaylistFile = (path: string, limitBytes: number): Effect.Effect<string, SourceError> => {
+  const name = basename(path);
+  return Effect.tryPromise({
+    try: async () => {
+      if ((await stat(path)).size > limitBytes) return undefined;
+      return await readFile(path, "utf8");
+    },
+    catch: (error) =>
+      new SourceError({
+        reason: "invalid-playlist",
+        message: `could not read the playlist file ${name}: ${error instanceof Error ? error.message : String(error)}`,
+      }),
+  }).pipe(
+    Effect.flatMap((text) =>
+      text === undefined
+        ? Effect.fail(tooLarge(name, "playlist", limitBytes))
+        : Effect.succeed(text),
+    ),
+  );
+};
+
 /** The configured guide URL, else the first one the playlist names. */
 const resolveGuideUrl = (
   config: M3uXmltvConfig,
@@ -401,6 +445,14 @@ const readGuide = (
   });
 };
 
+const readGuideFile = (config: M3uXmltvConfig, path: string) =>
+  readGuide(
+    config,
+    basename(path),
+    streamGuideFile(config, path),
+    () => new SourceError({ reason: "invalid-guide", message: "reading the guide file timed out" }),
+  );
+
 const makeAdapter = Effect.gen(function* () {
   const client = yield* HttpClient.HttpClient;
 
@@ -490,16 +542,21 @@ const makeAdapter = Effect.gen(function* () {
   const fetchPlaylist = (config: M3uXmltvConfig): Effect.Effect<M3uPlaylist, SourceError> => {
     const url = config.playlistUrl;
     return Effect.gen(function* () {
-      const text = yield* fetchText(config, url);
+      const text =
+        config.playlistFile === undefined
+          ? yield* fetchText(config, url)
+          : yield* readPlaylistFile(config.playlistFile, settings(config).maxPlaylistBytes);
+      const from =
+        config.playlistFile === undefined ? stripUrl(url) : basename(config.playlistFile);
       const playlist = parseM3u(text);
       if (playlist.entries.length === 0) {
         const looksLikeHtml = /^\s*<(?:!doctype|html)/i.test(text);
         return yield* new SourceError({
           reason: "invalid-playlist",
           message: looksLikeHtml
-            ? `${stripUrl(url)} returned a web page, not a playlist`
-            : `${stripUrl(url)} contains no streams`,
-          url: stripUrl(url),
+            ? `${from} returned a web page, not a playlist`
+            : `${from} contains no streams`,
+          url: from,
         });
       }
       return playlist;
@@ -569,6 +626,14 @@ const makeAdapter = Effect.gen(function* () {
   const fetchGuide = (config: M3uXmltvConfig, playlist?: M3uPlaylist) =>
     resolveGuideUrl(config, playlist).pipe(Effect.flatMap((url) => fetchGuideFrom(config, url)));
 
+  /** An M3U source's guide: none, a file, its own address, or the one the playlist names. */
+  const guideOf = (config: M3uXmltvConfig, playlist: M3uPlaylist | undefined) =>
+    config.noGuide === true
+      ? Effect.succeed(noGuide)
+      : config.guideFile === undefined
+        ? fetchGuide(config, playlist)
+        : readGuideFile(config, config.guideFile);
+
   return {
     fetchPlaylist,
     /**
@@ -597,16 +662,7 @@ const makeAdapter = Effect.gen(function* () {
         const chosen =
           config.guideFile === undefined
             ? yield* fetchGuide(config)
-            : yield* readGuide(
-                config,
-                basename(config.guideFile),
-                streamGuideFile(config, config.guideFile),
-                () =>
-                  new SourceError({
-                    reason: "invalid-guide",
-                    message: "reading the guide file timed out",
-                  }),
-              );
+            : yield* readGuideFile(config, config.guideFile);
         const wanted = deviceGuide(lineup, chosen);
         // Only a fill-in here: without it the chosen guide still counts.
         const own = yield* fetchOwn.pipe(
@@ -623,9 +679,24 @@ const makeAdapter = Effect.gen(function* () {
     refresh: (config: M3uXmltvConfig): Effect.Effect<SourceSnapshot, SourceError> =>
       Effect.gen(function* () {
         const playlist = yield* fetchPlaylist(config);
-        const url = yield* resolveGuideUrl(config, playlist);
-        const guide = yield* fetchGuideFrom(config, url);
-        return { playlist, guide };
+        return { playlist, guide: yield* guideOf(config, playlist) };
+      }),
+    /** Only the parts asked for. The guide alone still needs the playlist when that names it. */
+    refreshParts: (
+      config: M3uXmltvConfig,
+      parts: SourceParts,
+    ): Effect.Effect<PartialSnapshot, SourceError> =>
+      Effect.gen(function* () {
+        const named =
+          config.noGuide !== true &&
+          config.guideFile === undefined &&
+          config.guideUrl === undefined;
+        const playlist =
+          parts.playlist || (parts.guide && named) ? yield* fetchPlaylist(config) : undefined;
+        return {
+          ...(parts.playlist && playlist !== undefined ? { playlist } : {}),
+          ...(parts.guide ? { guide: yield* guideOf(config, playlist) } : {}),
+        };
       }),
   };
 });

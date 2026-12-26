@@ -2,8 +2,10 @@
  * Source refresh against a running `@slipstream/fake-source`, then the guide, rules,
  * collections and recordings built on what it imported, all through the HTTP API.
  */
+import { mkdir, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
+import { join } from "node:path";
 import { eq } from "drizzle-orm";
 import { startFakeSource, type RunningFakeSource } from "@slipstream/fake-source";
 import { channelNumberLabel } from "@slipstream/domain";
@@ -328,6 +330,10 @@ const window = (hours: number) => {
 };
 
 /** One playlist entry of the "Own …" source, and its channels in lineup order. */
+const fileEntry = (name: string, chno: number) =>
+  `#EXTINF:-1 tvg-id="${name}.file" tvg-logo="http://logo/${name}.png" tvg-chno="${chno}",Own ${name}\nhttp://127.0.0.1:9/${name}.ts\n`;
+const fileGuide = (names: ReadonlyArray<string>) =>
+  `<tv>${names.map((name) => `<channel id="${name}.file"><display-name>${name}</display-name><icon src="http://icon/${name}.png"/></channel>`).join("")}</tv>`;
 const ownEntry = ([name, number]: [string, string]) =>
   `#EXTINF:-1 tvg-id="own-${name}" tvg-chno="${number}",Own ${name}\nhttp://box.test/${name}\n`;
 const own = async () => {
@@ -385,6 +391,157 @@ describe("channel numbers and logos", () => {
       }
       expect((await admin.request("DELETE", `/api/sources/${id}`)).status).toBe(204);
     } finally {
+      local.closeAllConnections();
+      await new Promise((resolve) => local.close(resolve));
+    }
+  });
+
+  it("reads a playlist and guide from files, numbers from a start, and picks logos", async () => {
+    const configDir = join(server.root, "config");
+    await mkdir(join(configDir, "playlists", "folder.m3u"), { recursive: true });
+    await mkdir(join(configDir, "guides"), { recursive: true });
+    const playlist = join(configDir, "playlists", "own.m3u");
+    await writeFile(playlist, `#EXTM3U\n${fileEntry("a", 9203)}${fileEntry("b", 9205)}`);
+    await writeFile(join(configDir, "playlists", "notes.txt"), "");
+    await writeFile(join(configDir, "guides", "own.xml"), fileGuide(["a", "c"]));
+    expect((await admin.request("GET", "/api/sources/files")).json).toEqual({
+      playlists: ["own.m3u"],
+      guides: ["own.xml"],
+    });
+
+    const created = await admin.request("POST", "/api/sources", {
+      ...sourceInput(),
+      name: "Files",
+      config: { _tag: "M3u", playlistFile: "own.m3u", guideFile: "own.xml" },
+      headers: {},
+      autoAddNew: true,
+    });
+    const { id } = created.json as { id: string };
+    const refresh = () => admin.request("POST", `/api/sources/${id}/refresh`);
+    const patch = async (update: object) => {
+      const result = await admin.request("PATCH", `/api/sources/${id}`, update);
+      expect(result.status).toBe(200);
+    };
+    expect((await refresh()).json).toMatchObject({ streams: 2, guideChannels: 2 });
+    expect(await ownLabels()).toEqual(["Own a 9203", "Own b 9205"]);
+
+    // Nothing outside the folder, and never neither an address nor a file.
+    const file = (playlistFile: string | null) =>
+      admin.request("PATCH", `/api/sources/${id}`, { config: { _tag: "M3u", playlistFile } });
+    expect((await file("../secret.key")).status).toBe(400);
+    expect((await file(null)).status).toBe(422);
+
+    // The first start numbers them all; another one moves them, past numbers others have.
+    await patch({ startNumber: 9301 });
+    expect(await ownLabels()).toEqual(["Own a 9301", "Own b 9302"]);
+    const all = (await admin.request("GET", "/api/channels")).json as Array<Channel>;
+    const other = all.find((channel) => !channel.name.startsWith("Own "))!;
+    const [, b] = await own();
+    await admin.request("PATCH", `/api/channels/${other.id}`, { number: 9403 });
+    await admin.request("PATCH", `/api/channels/${b?.id}`, { number: 9303 });
+    await patch({ startNumber: 9401 });
+    expect(await ownLabels()).toEqual(["Own a 9401", "Own b 9404"]);
+    await patch({ startNumber: 9401 });
+    expect(await ownLabels()).toEqual(["Own a 9401", "Own b 9404"]);
+    // One below the start was put there by hand: it stays, and a new one takes the first gap.
+    await admin.request("PATCH", `/api/channels/${b?.id}`, { number: 9400 });
+    await writeFile(
+      playlist,
+      `#EXTM3U\n${fileEntry("a", 9203)}${fileEntry("b", 9205)}${fileEntry("c", 9101)}${fileEntry("d", 9102)}`,
+    );
+    await refresh();
+    expect(await ownLabels()).toEqual(["Own b 9400", "Own a 9401", "Own c 9402", "Own d 9404"]);
+    await patch({ startNumber: 9501 });
+    expect(await ownLabels()).toEqual(["Own b 9400", "Own a 9501", "Own c 9502", "Own d 9504"]);
+    // To the source's own numbers and back: numbered from the start again. Clearing keeps them.
+    await patch({ useSourceNumbers: true });
+    expect(await ownLabels()).toEqual(["Own c 9101", "Own d 9102", "Own a 9203", "Own b 9205"]);
+    await patch({ useSourceNumbers: false });
+    expect(await ownLabels()).toEqual(["Own c 9501", "Own d 9502", "Own a 9503", "Own b 9504"]);
+    await patch({ startNumber: null });
+    expect((await ownLabels())[0]).toBe("Own c 9501");
+
+    // Logos: the guide's where it has one, else the playlist's; one set by hand stays.
+    const logos = async () =>
+      Object.fromEntries((await own()).map((channel) => [channel.name.slice(4), channel.logoUrl]));
+    const playlistLogos = {
+      a: "http://logo/a.png",
+      b: "http://logo/b.png",
+      c: "http://logo/c.png",
+      d: "http://logo/d.png",
+    };
+    expect(await logos()).toEqual(playlistLogos);
+    const d = (await own()).find((channel) => channel.name === "Own d");
+    await admin.request("PATCH", `/api/channels/${d?.id}`, { logoUrl: "http://hand/d.png" });
+    await patch({ logoFrom: "guide" });
+    const guided = { a: "http://icon/a.png", b: "http://logo/b.png", d: "http://hand/d.png" };
+    expect(await logos()).toEqual({ ...guided, c: "http://icon/c.png" });
+    // The guide no longer lists one by the next refresh: the playlist's logo is back.
+    await writeFile(join(configDir, "guides", "own.xml"), fileGuide(["a"]));
+    await refresh();
+    expect(await logos()).toEqual({ ...guided, c: "http://logo/c.png" });
+    await patch({ logoFrom: "playlist" });
+    expect(await logos()).toEqual({ ...playlistLogos, d: "http://hand/d.png" });
+
+    // Without a guide the source still works.
+    await patch({ config: { _tag: "M3u", guideFile: null, noGuide: true } });
+    expect((await refresh()).json).toMatchObject({ streams: 4, guideChannels: 0 });
+    for (const channel of await own()) {
+      await admin.request("DELETE", `/api/channels/${channel.id}`);
+    }
+    await admin.request("PATCH", `/api/channels/${other.id}`, { number: other.number });
+    expect((await admin.request("DELETE", `/api/sources/${id}`)).status).toBe(204);
+  });
+
+  it("reads the channels and the guide again each at its own time", async () => {
+    const asked: Array<string> = [];
+    const local = createServer((request, response) => {
+      asked.push(request.url ?? "");
+      response.end(
+        request.url === "/playlist.m3u" ? `#EXTM3U\n${ownEntry(["a", "9002"])}` : "<tv></tv>",
+      );
+    });
+    await new Promise<void>((resolve) => local.listen(0, "127.0.0.1", resolve));
+    const base = `http://127.0.0.1:${(local.address() as AddressInfo).port}`;
+    const created = await admin.request("POST", "/api/sources", {
+      ...sourceInput(),
+      name: "Clocks",
+      config: { _tag: "M3u", playlistUrl: `${base}/playlist.m3u`, guideUrl: `${base}/epg.xml` },
+      headers: {},
+      refreshIntervalMinutes: 0,
+      guideRefreshMinutes: 60,
+    });
+    const { id } = created.json as { id: string };
+    /** Pretends the last reads were so many minutes ago, then runs what the scheduler runs. */
+    const later = async (channels: number, guide: number) => {
+      asked.length = 0;
+      const now = Date.now();
+      await server.run(
+        server.db.write
+          .update(sources)
+          .set({
+            lastRefreshAt: now - channels * 60_000,
+            lastGuideRefreshAt: now - guide * 60_000,
+          })
+          .where(eq(sources.id, id)),
+      );
+      await server.refreshDue();
+      return [...asked];
+    };
+    try {
+      await server.refreshDue();
+      expect(asked).toEqual(["/playlist.m3u", "/epg.xml"]);
+      expect(await later(9999, 59)).toEqual([]);
+      expect(await later(9999, 61)).toEqual(["/epg.xml"]);
+      await admin.request("PATCH", `/api/sources/${id}`, { refreshIntervalMinutes: 60 });
+      expect(await later(61, 1)).toEqual(["/playlist.m3u"]);
+      expect(await later(61, 61)).toEqual(["/playlist.m3u", "/epg.xml"]);
+      expect(await ownLabels()).toHaveLength(1);
+    } finally {
+      for (const channel of await own()) {
+        await admin.request("DELETE", `/api/channels/${channel.id}`);
+      }
+      await admin.request("DELETE", `/api/sources/${id}`);
       local.closeAllConnections();
       await new Promise((resolve) => local.close(resolve));
     }

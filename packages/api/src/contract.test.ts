@@ -119,6 +119,7 @@ const store = new Map<string, Source>();
 const SourcesHandlers = HttpApiBuilder.group(SlipstreamApi, "sources", (handlers) =>
   handlers.handleAll({
     list: () => Effect.succeed([...store.values()].map(viewSource)),
+    files: () => Effect.succeed({ playlists: [], guides: [] }),
     get: ({ params }) => {
       const source = store.get(params.sourceId);
       return source === undefined
@@ -148,7 +149,7 @@ const SourcesHandlers = HttpApiBuilder.group(SlipstreamApi, "sources", (handlers
           new InvalidInput({ problems: [{ path: `config.${config.field}`, code: "required" }] }),
         );
       }
-      const { secretHeaders: _secretHeaders, ...rest } = payload;
+      const { secretHeaders: _secretHeaders, startNumber: _start, ...rest } = payload;
       const next: Source = { ...current, ...rest, config };
       store.set(next.id, next);
       return Effect.succeed(viewSource(next));

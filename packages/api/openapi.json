@@ -2071,6 +2071,55 @@
         }
       }
     },
+    "/api/sources/files": {
+      "get": {
+        "tags": [
+          "Sources"
+        ],
+        "operationId": "sources.files",
+        "parameters": [],
+        "security": [
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "SourceFiles",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceFiles"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenEncoded"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/sources/{sourceId}": {
       "get": {
         "tags": [
@@ -13212,6 +13261,21 @@
             "minLength": 1
           },
           "refreshIntervalMinutes": {
+            "anyOf": [
+              {
+                "type": "number",
+                "enum": [
+                  0
+                ]
+              },
+              {
+                "type": "integer",
+                "minimum": 5,
+                "maximum": 9007199254740991
+              }
+            ]
+          },
+          "guideRefreshMinutes": {
             "type": "integer",
             "minimum": 5,
             "maximum": 9007199254740991
@@ -13259,6 +13323,18 @@
           "useSourceNumbers": {
             "type": "boolean"
           },
+          "startNumber": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 99999
+          },
+          "logoFrom": {
+            "type": "string",
+            "enum": [
+              "playlist",
+              "guide"
+            ]
+          },
           "reviewedAt": {
             "type": "string"
           },
@@ -13299,13 +13375,23 @@
               "playlistUrl": {
                 "$ref": "#/components/schemas/RedactedUrl"
               },
+              "playlistFile": {
+                "type": "string",
+                "title": "file name"
+              },
               "guideUrl": {
                 "$ref": "#/components/schemas/RedactedUrl"
+              },
+              "guideFile": {
+                "type": "string",
+                "title": "file name"
+              },
+              "noGuide": {
+                "type": "boolean"
               }
             },
             "required": [
-              "_tag",
-              "playlistUrl"
+              "_tag"
             ],
             "additionalProperties": false
           },
@@ -13764,6 +13850,21 @@
             "$ref": "#/components/schemas/SourceConfig"
           },
           "refreshIntervalMinutes": {
+            "anyOf": [
+              {
+                "type": "number",
+                "enum": [
+                  0
+                ]
+              },
+              {
+                "type": "integer",
+                "minimum": 5,
+                "maximum": 9007199254740991
+              }
+            ]
+          },
+          "guideRefreshMinutes": {
             "type": "integer",
             "minimum": 5,
             "maximum": 9007199254740991
@@ -13804,6 +13905,18 @@
           },
           "useSourceNumbers": {
             "type": "boolean"
+          },
+          "startNumber": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 99999
+          },
+          "logoFrom": {
+            "type": "string",
+            "enum": [
+              "playlist",
+              "guide"
+            ]
           }
         },
         "required": [
@@ -13831,14 +13944,24 @@
                 "type": "string",
                 "title": "http(s) URL"
               },
+              "playlistFile": {
+                "type": "string",
+                "title": "file name"
+              },
               "guideUrl": {
                 "type": "string",
                 "title": "http(s) URL"
+              },
+              "guideFile": {
+                "type": "string",
+                "title": "file name"
+              },
+              "noGuide": {
+                "type": "boolean"
               }
             },
             "required": [
-              "_tag",
-              "playlistUrl"
+              "_tag"
             ],
             "additionalProperties": false
           },
@@ -13931,6 +14054,21 @@
             "$ref": "#/components/schemas/SourceConfigPatch"
           },
           "refreshIntervalMinutes": {
+            "anyOf": [
+              {
+                "type": "number",
+                "enum": [
+                  0
+                ]
+              },
+              {
+                "type": "integer",
+                "minimum": 5,
+                "maximum": 9007199254740991
+              }
+            ]
+          },
+          "guideRefreshMinutes": {
             "type": "integer",
             "minimum": 5,
             "maximum": 9007199254740991
@@ -13968,6 +14106,25 @@
           },
           "useSourceNumbers": {
             "type": "boolean"
+          },
+          "startNumber": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 99999
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "logoFrom": {
+            "type": "string",
+            "enum": [
+              "playlist",
+              "guide"
+            ]
           }
         },
         "additionalProperties": false
@@ -14000,6 +14157,17 @@
                 "type": "string",
                 "title": "http(s) URL"
               },
+              "playlistFile": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "title": "file name"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "guideUrl": {
                 "anyOf": [
                   {
@@ -14010,6 +14178,20 @@
                     "type": "null"
                   }
                 ]
+              },
+              "guideFile": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "title": "file name"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "noGuide": {
+                "type": "boolean"
               }
             },
             "required": [
@@ -14104,6 +14286,28 @@
             "additionalProperties": false
           }
         ]
+      },
+      "SourceFiles": {
+        "type": "object",
+        "properties": {
+          "playlists": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "guides": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "playlists",
+          "guides"
+        ],
+        "additionalProperties": false
       },
       "RateLimitedEncoded": {
         "type": "object",

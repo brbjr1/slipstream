@@ -91,7 +91,13 @@ const viewUrl = (url: string): RedactedUrl => {
 
 /** A source config as clients read it: no password, URLs with credentials masked. */
 export const SourceConfigView = Schema.TaggedUnion({
-  M3u: { playlistUrl: RedactedUrl, guideUrl: Schema.optionalKey(RedactedUrl) },
+  M3u: {
+    playlistUrl: Schema.optionalKey(RedactedUrl),
+    playlistFile: Schema.optionalKey(GuideFile),
+    guideUrl: Schema.optionalKey(RedactedUrl),
+    guideFile: Schema.optionalKey(GuideFile),
+    noGuide: Schema.optionalKey(Schema.Boolean),
+  },
   Xtream: { serverUrl: RedactedUrl, username: Schema.String, hasPassword: Schema.Boolean },
   HdHomeRun: {
     deviceUrl: RedactedUrl,
@@ -108,8 +114,11 @@ export const viewSourceConfig = (config: SourceConfig): SourceConfigView => {
     case "M3u":
       return {
         _tag: "M3u",
-        playlistUrl: viewUrl(config.playlistUrl),
+        ...(config.playlistUrl === undefined ? {} : { playlistUrl: viewUrl(config.playlistUrl) }),
+        ...(config.playlistFile === undefined ? {} : { playlistFile: config.playlistFile }),
         ...(config.guideUrl === undefined ? {} : { guideUrl: viewUrl(config.guideUrl) }),
+        ...(config.guideFile === undefined ? {} : { guideFile: config.guideFile }),
+        ...(config.noGuide === true ? { noGuide: true } : {}),
       };
     case "Xtream":
       return {
@@ -159,8 +168,12 @@ export const viewSource = (source: Source): SourceView => {
 export const SourceConfigPatch = Schema.TaggedUnion({
   M3u: {
     playlistUrl: Schema.optionalKey(HttpUrl),
+    /** A file replaces the address; `null` goes back to the address. */
+    playlistFile: Schema.optionalKey(Schema.NullOr(GuideFile)),
     /** `null` removes the guide URL. */
     guideUrl: Schema.optionalKey(Schema.NullOr(HttpUrl)),
+    guideFile: Schema.optionalKey(Schema.NullOr(GuideFile)),
+    noGuide: Schema.optionalKey(Schema.Boolean),
   },
   Xtream: {
     serverUrl: Schema.optionalKey(HttpUrl),
@@ -197,12 +210,20 @@ export const applySourceConfigPatch = (
   switch (patch._tag) {
     case "M3u": {
       const stored = current?._tag === "M3u" ? current : undefined;
+      const playlistFile =
+        patch.playlistFile === undefined ? stored?.playlistFile : patch.playlistFile;
       const playlistUrl = patch.playlistUrl ?? stored?.playlistUrl;
-      if (playlistUrl === undefined) return missing("playlistUrl");
+      const byFile = playlistFile !== undefined && playlistFile !== null;
+      if (!byFile && playlistUrl === undefined) return missing("playlistUrl");
       const guideUrl = patch.guideUrl === undefined ? storedGuideUrl(current) : patch.guideUrl;
-      return guideUrl === undefined || guideUrl === null
-        ? { _tag: "M3u", playlistUrl }
-        : { _tag: "M3u", playlistUrl, guideUrl };
+      const guideFile = patch.guideFile === undefined ? stored?.guideFile : patch.guideFile;
+      return {
+        _tag: "M3u",
+        ...(byFile ? { playlistFile } : playlistUrl === undefined ? {} : { playlistUrl }),
+        ...(guideUrl === undefined || guideUrl === null ? {} : { guideUrl }),
+        ...(guideFile === undefined || guideFile === null ? {} : { guideFile }),
+        ...((patch.noGuide ?? stored?.noGuide) === true ? { noGuide: true } : {}),
+      };
     }
     case "Xtream": {
       const stored = current?._tag === "Xtream" ? current : undefined;

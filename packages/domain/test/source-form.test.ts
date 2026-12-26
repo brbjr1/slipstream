@@ -1,8 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { SourceId } from "../src/ids.ts";
 import { applySourceConfigPatch, type SourceView, viewSourceConfig } from "../src/secrets.ts";
+import type { SourceConfig } from "../src/source.ts";
 import {
+  channelsToRenumber,
+  guideFromOf,
   keptAddresses,
+  partWithProblem,
+  refreshChoices,
+  refreshOf,
   sourceDraftOf,
   sourceDraftProblems,
   sourceEdit,
@@ -48,8 +54,13 @@ describe("source form", () => {
   it("opens a stored source with write-only addresses empty", () => {
     expect(sourceDraftOf(stored)).toEqual({
       type: "M3u",
+      playlistFrom: "url",
+      playlistFile: "",
+      refresh: 360,
       guideFrom: "url",
       guideFile: "",
+      startNumber: "",
+      logoFrom: "playlist",
       name: "TV",
       playlist: "",
       guide: "http://a/g.xml",
@@ -177,5 +188,112 @@ describe("source form", () => {
       keptForRecordings: 1,
       config: { _tag: "M3u", guideUrl: null },
     });
+  });
+
+  it("takes a playlist's address or file, and its guide's address, file or none", () => {
+    const byFile = { ...draft, playlist: "", playlistFrom: "file" } as const;
+    expect(sourceDraftProblems(byFile)).toEqual({ playlistFile: "fileInvalid" });
+    expect(sourceDraftProblems({ ...byFile, playlistFile: "../x" })).toHaveProperty("playlistFile");
+    const files = { ...byFile, playlistFile: "tv.m3u", guideFrom: "file", guideFile: "g.xml" };
+    expect(sourceInput({ ...files, guideFrom: "file" }).config).toEqual({
+      _tag: "M3u",
+      playlistFile: "tv.m3u",
+      guideFile: "g.xml",
+    });
+    expect(sourceInput({ ...draft, guide: "http://a/g", guideFrom: "none" }).config).toEqual({
+      _tag: "M3u",
+      playlistUrl: "http://a/p.m3u",
+      noGuide: true,
+    });
+    // Each kind of source falls back to its own choice.
+    expect(guideFromOf({ ...draft, guideFrom: "device" })).toBe("url");
+    expect(guideFromOf({ ...draft, type: "HdHomeRun", guideFrom: "none" })).toBe("device");
+  });
+
+  it("edits a stored source to files and back, keeping what the form doesn't show", () => {
+    const current = {
+      _tag: "M3u",
+      playlistUrl: "http://u:p@a/p.m3u",
+      guideUrl: "http://a/g.xml",
+    } as const;
+    const opened = sourceDraftOf(stored);
+    const saved = (view: SourceView, form: typeof opened, from: SourceConfig) =>
+      applySourceConfigPatch(from, sourceEdit(view, form).config ?? { _tag: "M3u" });
+    expect(saved(stored, opened, current)).toEqual(current);
+    const files = saved(
+      stored,
+      { ...opened, playlistFrom: "file", playlistFile: "tv.m3u", guideFrom: "none" },
+      current,
+    );
+    expect(files).toEqual({ _tag: "M3u", playlistFile: "tv.m3u", noGuide: true });
+    if (files._tag === "MissingSecret") throw new Error("missing");
+    const view = { ...stored, config: viewSourceConfig(files) };
+    const reopened = sourceDraftOf(view);
+    expect(reopened).toMatchObject({ playlistFrom: "file", guideFrom: "none" });
+    expect(saved(view, reopened, files)).toEqual(files);
+    expect(
+      saved(
+        view,
+        { ...reopened, playlistFrom: "url", playlist: "http://b/p", guideFrom: "url" },
+        files,
+      ),
+    ).toEqual({ _tag: "M3u", playlistUrl: "http://b/p" });
+  });
+
+  it("sends refresh times, numbers and logos only when they change", () => {
+    expect(sourceInput(draft)).toMatchObject({ refreshIntervalMinutes: 360 });
+    expect(
+      sourceInput({
+        ...draft,
+        refresh: 0,
+        guideRefresh: 60,
+        startNumber: "7000",
+        logoFrom: "guide",
+      }),
+    ).toMatchObject({
+      refreshIntervalMinutes: 0,
+      guideRefreshMinutes: 60,
+      startNumber: 7000,
+      logoFrom: "guide",
+    });
+    const opened = sourceDraftOf(stored);
+    const same = sourceEdit(stored, opened);
+    for (const field of [
+      "refreshIntervalMinutes",
+      "guideRefreshMinutes",
+      "startNumber",
+      "logoFrom",
+    ]) {
+      expect(same).not.toHaveProperty(field);
+    }
+    const numbered = { ...stored, startNumber: 7000 };
+    expect(sourceEdit(numbered, { ...opened, startNumber: "" })).toMatchObject({
+      startNumber: null,
+    });
+    expect(sourceEdit(numbered, { ...opened, startNumber: "8000" })).toMatchObject({
+      startNumber: 8000,
+    });
+    expect(sourceDraftProblems({ ...opened, playlist: "http://a", startNumber: "7.5" })).toEqual({
+      startNumber: "numberInvalid",
+    });
+    // The guide follows the channels until it has a time of its own; it is never left alone.
+    expect(refreshOf({ refresh: 720 })).toEqual({ channels: 720, guide: 720 });
+    expect(refreshOf({ refresh: 0 })).toEqual({ channels: 0, guide: 360 });
+    expect(refreshChoices(45)).toEqual([45, 60, 180, 360, 720, 1440]);
+    expect(refreshChoices(0)).toEqual([60, 180, 360, 720, 1440]);
+  });
+
+  it("says how many channels get new numbers, and where the first problem is", () => {
+    const opened = sourceDraftOf(stored);
+    const numbered = { ...stored, startNumber: 7000 };
+    expect(channelsToRenumber(undefined, { ...opened, startNumber: "8000" }, 40)).toBe(0);
+    expect(channelsToRenumber(stored, { ...opened, startNumber: "8000" }, 40)).toBe(40);
+    expect(channelsToRenumber(numbered, { ...opened, startNumber: "7000" }, 40)).toBe(0);
+    expect(channelsToRenumber(numbered, { ...opened, startNumber: "x" }, 40)).toBe(0);
+    expect(partWithProblem({ guideFile: "fileInvalid", startNumber: "numberInvalid" })).toBe(
+      "guide",
+    );
+    expect(partWithProblem({ startNumber: "numberInvalid" })).toBe("options");
+    expect(partWithProblem({})).toBeUndefined();
   });
 });

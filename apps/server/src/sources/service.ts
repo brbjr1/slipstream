@@ -3,6 +3,7 @@
  * guide with `@slipstream/sources` and stores streams, guide channels and the cleaned guide.
  * A background loop refreshes every enabled source when its interval is up.
  */
+import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { and, asc, eq, inArray, notInArray, sql } from "drizzle-orm";
 import { Clock, Context, Duration, Effect, Layer, Schedule, Semaphore } from "effect";
@@ -38,11 +39,12 @@ import {
   compileRewrites,
   M3uXmltvSource,
   type SourceError,
-  type SourceSnapshot,
+  type PartialSnapshot,
+  type SourceParts,
 } from "@slipstream/sources";
 import { requireAdmin } from "../auth/service.ts";
 import { ServerConfig } from "../config.ts";
-import { Db } from "../db/client.ts";
+import { Db, type Transaction } from "../db/client.ts";
 import { chunks, opt, toInstant } from "../db/codec.ts";
 import {
   channels,
@@ -55,11 +57,15 @@ import {
 import { EventBus } from "../events.ts";
 import {
   addStreamsAsChannels,
+  applySourceLogos,
   applySourceNumbers,
   attachByGuide,
   liveChannel,
   loadGuideIcons,
   matchableChannels,
+  moveNumbers,
+  numberAdded,
+  numberFrom,
   toChannel,
 } from "../channels/lineup.ts";
 import { newId } from "../ids.ts";
@@ -122,6 +128,13 @@ const validate = (input: typeof SourceInput.Type) =>
     if (input.config._tag !== "M3u" && input.config._tag !== "HdHomeRun") {
       problems.push({ path: "config._tag", code: "unsupportedSourceType" });
     }
+    if (
+      input.config._tag === "M3u" &&
+      input.config.playlistUrl === undefined &&
+      input.config.playlistFile === undefined
+    ) {
+      problems.push({ path: "config.playlistUrl", code: "required" });
+    }
     // Credentials in plain headers would show in every admin view; they belong in secretHeaders.
     for (const name of sensitivePlainHeaders(input.headers)) {
       problems.push({ path: `headers.${name}`, code: "secretHeader" });
@@ -144,13 +157,13 @@ const validate = (input: typeof SourceInput.Type) =>
     if (problems.length > 0) return yield* new InvalidInput({ problems });
   });
 
-const summarise = (snapshot: SourceSnapshot, checkedAt: number): typeof SourceCheck.Type => {
-  const guideIds = new Set(snapshot.guide.channels.map((channel) => channel.id));
-  const streams = streamCandidates(snapshot.playlist.entries);
+const summarise = (snapshot: PartialSnapshot, checkedAt: number): typeof SourceCheck.Type => {
+  const guideIds = new Set(snapshot.guide?.channels.map((channel) => channel.id));
+  const streams = streamCandidates(snapshot.playlist?.entries ?? []);
   return {
     streams: streams.length,
     guideChannels: guideIds.size,
-    programmes: snapshot.guide.programmes.length,
+    programmes: snapshot.guide?.programmes.length ?? 0,
     unmappedStreams: streams.filter(
       (stream) => stream.tvgId === undefined || !guideIds.has(stream.tvgId),
     ).length,
@@ -258,8 +271,67 @@ const streamEntry = (
 
 const ROWS_PER_INSERT = 200;
 
+const EVERYTHING: SourceParts = { playlist: true, guide: true };
+
+/** The files of one kind in a folder, by name; none when there is no such folder. */
+const filesIn = (folder: string, kind: RegExp) =>
+  Effect.tryPromise(() => readdir(folder, { withFileTypes: true })).pipe(
+    Effect.map((entries) =>
+      entries
+        .filter((entry) => entry.isFile() && kind.test(entry.name) && !entry.name.startsWith("."))
+        .map((entry) => entry.name)
+        .toSorted((a, b) => a.localeCompare(b)),
+    ),
+    Effect.orElseSucceed((): Array<string> => []),
+  );
+
 /** Playlists up to this many streams become channels on their first refresh. */
 const SMALL_PLAYLIST = 100;
+
+/** Replaces a source's guide. */
+const storeGuide = (
+  tx: Transaction,
+  sourceId: string,
+  guide: NonNullable<PartialSnapshot["guide"]>,
+) =>
+  Effect.gen(function* () {
+    yield* tx.delete(guideChannels).where(eq(guideChannels.sourceId, sourceId));
+    const guideRows = guide.channels.map((channel) => ({
+      sourceId,
+      xmltvId: channel.id,
+      displayName: channel.displayNames[0] ?? channel.id,
+      iconUrl: channel.icon ?? null,
+    }));
+    for (const batch of chunks(guideRows, ROWS_PER_INSERT)) {
+      yield* tx
+        .insert(guideChannels)
+        .values([...batch])
+        .onConflictDoNothing();
+    }
+
+    yield* tx.delete(programmes).where(eq(programmes.sourceId, sourceId));
+    const rows = guide.programmes.flatMap((programme) => programmeRow(sourceId, programme) ?? []);
+    for (const batch of chunks(rows, ROWS_PER_INSERT)) {
+      yield* tx
+        .insert(programmes)
+        .values([...batch])
+        .onConflictDoNothing();
+    }
+  });
+
+/** What of a source is due: its channels and its guide each have their own interval. */
+const dueParts = (row: SourceRow, now: number): SourceParts => {
+  if (row.lastRefreshAt === null) return EVERYTHING;
+  const isDue = (last: number, minutes: number) => minutes > 0 && now - last >= minutes * 60_000;
+  const playlist = isDue(row.lastRefreshAt, row.refreshIntervalMinutes);
+  return {
+    playlist,
+    guide:
+      row.guideRefreshMinutes === null
+        ? playlist
+        : isDue(row.lastGuideRefreshAt ?? row.lastRefreshAt, row.guideRefreshMinutes),
+  };
+};
 
 const makeSources = Effect.gen(function* () {
   const { write, read } = yield* Db;
@@ -281,10 +353,26 @@ const makeSources = Effect.gen(function* () {
       return row;
     });
 
-  const fetchSnapshot = (source: Source) =>
+  // The domain allows plain names only, so both stay inside their folder.
+  const guidePath = (file: string | undefined) =>
+    file === undefined ? {} : { guideFile: join(configDir, "guides", file) };
+  const playlistPath = (file: string | undefined) =>
+    file === undefined ? {} : { playlistFile: join(configDir, "playlists", file) };
+
+  const fetchSnapshot = (source: Source, parts: SourceParts) =>
     source.config._tag === "M3u"
       ? adapter
-          .refresh(adapterConfig(source.config, source))
+          .refreshParts(
+            adapterConfig(
+              {
+                ...source.config,
+                ...playlistPath(source.config.playlistFile),
+                ...guidePath(source.config.guideFile),
+              },
+              source,
+            ),
+            parts,
+          )
           .pipe(Effect.mapError((error) => toFailure(error)))
       : source.config._tag === "HdHomeRun"
         ? adapter
@@ -293,143 +381,164 @@ const makeSources = Effect.gen(function* () {
                 {
                   playlistUrl: source.config.deviceUrl,
                   ...opt("guideUrl", source.config.guideUrl),
-                  // The domain allows a plain name only, so it stays inside the folder.
-                  ...(source.config.guideFile === undefined
-                    ? {}
-                    : { guideFile: join(configDir, "guides", source.config.guideFile) }),
+                  ...guidePath(source.config.guideFile),
                 },
                 source,
               ),
             )
-            .pipe(Effect.mapError((error) => toFailure(error)))
+            .pipe(
+              // The device answers both at once: the part that is not due is left out.
+              Effect.map(({ playlist, guide }) => ({
+                ...(parts.playlist ? { playlist } : {}),
+                ...(parts.guide ? { guide } : {}),
+              })),
+              Effect.mapError((error) => toFailure(error)),
+            )
         : Effect.fail({
             error: new SourceFailed({ reason: "invalidPlaylist" }),
             health: "unreachable" as const,
           });
 
-  /**
-   * Stores one refresh: streams upserted, guide replaced. The first refresh of a small playlist
-   * adds its streams as channels; afterwards new streams with an existing channel's guide id
-   * join that channel, and with `autoAddNew` new streams of groups already added are added.
-   */
-  const store = (source: SourceRow, snapshot: SourceSnapshot, now: number) =>
-    write.transaction((tx) =>
-      Effect.gen(function* () {
-        const sourceId = source.id;
-        const stored = yield* tx
-          .select()
-          .from(sourceStreams)
-          .where(eq(sourceStreams.sourceId, sourceId));
-        const byUpstream = new Map(stored.map((row) => [row.upstreamId, row]));
-        const candidates = streamCandidates(snapshot.playlist.entries);
-        const created: Array<typeof sourceStreams.$inferInsert> = [];
-        for (const candidate of candidates) {
-          const values = {
-            name: candidate.name,
-            url: sealStreamUrl(box, candidate.url),
-            tvgId: candidate.tvgId ?? null,
-            logoUrl: candidate.logoUrl ?? null,
-            group: candidate.group ?? null,
-            channelNumber: candidate.channelNumber ?? null,
-            userAgent: candidate.userAgent ?? null,
-            referrer: candidate.referrer ?? null,
-            lastSeenAt: now,
-          };
-          const known = byUpstream.get(candidate.upstreamId);
-          if (known === undefined) {
-            created.push({
-              id: newId(),
-              sourceId,
-              upstreamId: candidate.upstreamId,
-              firstSeenAt: now,
-              ...values,
-            });
-          } else {
-            yield* tx.update(sourceStreams).set(values).where(eq(sourceStreams.id, known.id));
-          }
+  /** Upserts a playlist's streams; returns the new ones and whether they are the first. */
+  const storeStreams = (
+    tx: Transaction,
+    sourceId: string,
+    playlist: NonNullable<PartialSnapshot["playlist"]>,
+    now: number,
+  ) =>
+    Effect.gen(function* () {
+      const stored = yield* tx
+        .select()
+        .from(sourceStreams)
+        .where(eq(sourceStreams.sourceId, sourceId));
+      const byUpstream = new Map(stored.map((row) => [row.upstreamId, row]));
+      const candidates = streamCandidates(playlist.entries);
+      const created: Array<typeof sourceStreams.$inferInsert> = [];
+      for (const candidate of candidates) {
+        const values = {
+          name: candidate.name,
+          url: sealStreamUrl(box, candidate.url),
+          tvgId: candidate.tvgId ?? null,
+          logoUrl: candidate.logoUrl ?? null,
+          group: candidate.group ?? null,
+          channelNumber: candidate.channelNumber ?? null,
+          userAgent: candidate.userAgent ?? null,
+          referrer: candidate.referrer ?? null,
+          lastSeenAt: now,
+        };
+        const known = byUpstream.get(candidate.upstreamId);
+        if (known === undefined) {
+          created.push({
+            id: newId(),
+            sourceId,
+            upstreamId: candidate.upstreamId,
+            firstSeenAt: now,
+            ...values,
+          });
+        } else {
+          yield* tx.update(sourceStreams).set(values).where(eq(sourceStreams.id, known.id));
         }
-        for (const batch of chunks(created, ROWS_PER_INSERT)) {
-          yield* tx.insert(sourceStreams).values([...batch]);
-        }
-        // Streams the playlist dropped go, unless a channel still points at them.
-        const seen = candidates.map((candidate) => candidate.upstreamId);
-        const linked = tx.select({ id: channelStreams.sourceStreamId }).from(channelStreams);
-        yield* tx
-          .delete(sourceStreams)
-          .where(
-            and(
-              eq(sourceStreams.sourceId, sourceId),
-              seen.length === 0 ? sql`1 = 1` : notInArray(sourceStreams.upstreamId, seen),
-              notInArray(sourceStreams.id, linked),
-            ),
-          );
-
-        yield* tx.delete(guideChannels).where(eq(guideChannels.sourceId, sourceId));
-        const guideRows = snapshot.guide.channels.map((channel) => ({
-          sourceId,
-          xmltvId: channel.id,
-          displayName: channel.displayNames[0] ?? channel.id,
-          iconUrl: channel.icon ?? null,
-        }));
-        for (const batch of chunks(guideRows, ROWS_PER_INSERT)) {
-          yield* tx
-            .insert(guideChannels)
-            .values([...batch])
-            .onConflictDoNothing();
-        }
-
-        yield* tx.delete(programmes).where(eq(programmes.sourceId, sourceId));
-        const rows = snapshot.guide.programmes.flatMap(
-          (programme) => programmeRow(sourceId, programme) ?? [],
+      }
+      for (const batch of chunks(created, ROWS_PER_INSERT)) {
+        yield* tx.insert(sourceStreams).values([...batch]);
+      }
+      // Streams the playlist dropped go, unless a channel still points at them.
+      const seen = candidates.map((candidate) => candidate.upstreamId);
+      const linked = tx.select({ id: channelStreams.sourceStreamId }).from(channelStreams);
+      yield* tx
+        .delete(sourceStreams)
+        .where(
+          and(
+            eq(sourceStreams.sourceId, sourceId),
+            seen.length === 0 ? sql`1 = 1` : notInArray(sourceStreams.upstreamId, seen),
+            notInArray(sourceStreams.id, linked),
+          ),
         );
-        for (const batch of chunks(rows, ROWS_PER_INSERT)) {
-          yield* tx
-            .insert(programmes)
-            .values([...batch])
-            .onConflictDoNothing();
-        }
 
-        const newStreams = created.map((stream) => ({
+      return {
+        first: stored.length === 0,
+        created: created.map((stream) => ({
           id: stream.id ?? "",
           name: stream.name,
           tvgId: stream.tvgId ?? null,
           logoUrl: stream.logoUrl ?? null,
           channelNumber: stream.channelNumber ?? null,
           group: stream.group ?? null,
-        }));
-        let reviewedAt = source.reviewedAt;
-        if (stored.length === 0 && created.length > 0 && created.length <= SMALL_PLAYLIST) {
-          // Works with defaults: a small playlist's streams all become channels the first time.
-          yield* addStreamsAsChannels(tx, newStreams);
-          reviewedAt = now;
-        } else if (newStreams.length > 0) {
-          yield* attachByGuide(tx, newStreams);
-          if (source.autoAddNew) {
-            const addedGroups = new Set(
-              (yield* tx
-                .selectDistinct({ group: sourceStreams.group })
-                .from(sourceStreams)
-                .innerJoin(channelStreams, eq(channelStreams.sourceStreamId, sourceStreams.id))
-                .where(eq(sourceStreams.sourceId, sourceId))).map((row) => row.group),
-            );
-            yield* addStreamsAsChannels(
-              tx,
-              newStreams.filter((stream) => addedGroups.has(stream.group)),
-            );
+        })),
+      };
+    });
+
+  /** Turns a refresh's new streams into channels where that is wanted; true when all were. */
+  const addNewStreams = (
+    tx: Transaction,
+    source: SourceRow,
+    { first, created: newStreams }: Effect.Success<ReturnType<typeof storeStreams>>,
+  ) =>
+    Effect.gen(function* () {
+      const sourceId = source.id;
+      const add = (streams: typeof newStreams) =>
+        Effect.gen(function* () {
+          const added = yield* addStreamsAsChannels(tx, streams);
+          if (source.startNumber !== null && !source.useSourceNumbers) {
+            yield* numberAdded(tx, sourceId, source.startNumber, added.created);
           }
+        });
+      if (first && newStreams.length > 0 && newStreams.length <= SMALL_PLAYLIST) {
+        // Works with defaults: a small playlist's streams all become channels the first time.
+        yield* add(newStreams);
+        return true;
+      }
+      if (newStreams.length === 0) return false;
+      yield* attachByGuide(tx, newStreams);
+      if (source.autoAddNew) {
+        const addedGroups = new Set(
+          (yield* tx
+            .selectDistinct({ group: sourceStreams.group })
+            .from(sourceStreams)
+            .innerJoin(channelStreams, eq(channelStreams.sourceStreamId, sourceStreams.id))
+            .where(eq(sourceStreams.sourceId, sourceId))).map((row) => row.group),
+        );
+        yield* add(newStreams.filter((stream) => addedGroups.has(stream.group)));
+      }
+      return false;
+    });
+
+  /**
+   * Stores what one refresh read: streams upserted, guide replaced. The first refresh of a small playlist
+   * adds its streams as channels; afterwards new streams with an existing channel's guide id
+   * join that channel, and with `autoAddNew` new streams of groups already added are added.
+   */
+  const store = (source: SourceRow, snapshot: PartialSnapshot, now: number) =>
+    write.transaction((tx) =>
+      Effect.gen(function* () {
+        const sourceId = source.id;
+        const guide = snapshot.guide;
+        const playlist = snapshot.playlist;
+        const written =
+          playlist === undefined ? undefined : yield* storeStreams(tx, sourceId, playlist, now);
+        if (guide !== undefined) yield* storeGuide(tx, sourceId, guide);
+        const reviewed = written === undefined ? false : yield* addNewStreams(tx, source, written);
+        // Not only for channels just added: the source may list other numbers or logos by now.
+        if (source.useSourceNumbers && playlist !== undefined) {
+          yield* applySourceNumbers(tx, sourceId);
         }
-        if (source.useSourceNumbers) yield* applySourceNumbers(tx, sourceId);
+        if (source.logoFrom === "guide") yield* applySourceLogos(tx, sourceId, "guide");
         yield* tx
           .update(sources)
-          .set({ health: "ok", lastRefreshAt: now, reviewedAt })
+          .set({
+            health: "ok",
+            ...(playlist === undefined ? {} : { lastRefreshAt: now }),
+            ...(guide === undefined ? {} : { lastGuideRefreshAt: now }),
+            ...(reviewed ? { reviewedAt: now } : {}),
+          })
           .where(eq(sources.id, sourceId));
       }),
     );
 
-  const refreshRow = (row: SourceRow) =>
+  const refreshRow = (row: SourceRow, parts: SourceParts = EVERYTHING) =>
     Effect.gen(function* () {
       const source = yield* sourceFromRow(box, row);
-      const snapshot = yield* fetchSnapshot(source).pipe(
+      const snapshot = yield* fetchSnapshot(source, parts).pipe(
         Effect.tapError((failure) =>
           Effect.gen(function* () {
             yield* write
@@ -465,10 +574,11 @@ const makeSources = Effect.gen(function* () {
           source: row.name,
           streams: check.streams,
           programmes: check.programmes,
-          playlistIssues: snapshot.playlist.issues.length,
-          guideIssues: snapshot.guide.issues.length,
-          duplicatesRemoved: snapshot.guide.cleanup.duplicatesRemoved,
-          rewritten: snapshot.guide.cleanup.rewritten,
+          ...(parts.playlist && parts.guide ? {} : { only: parts.guide ? "guide" : "playlist" }),
+          playlistIssues: snapshot.playlist?.issues.length ?? 0,
+          guideIssues: snapshot.guide?.issues.length ?? 0,
+          duplicatesRemoved: snapshot.guide?.cleanup.duplicatesRemoved ?? 0,
+          rewritten: snapshot.guide?.cleanup.rewritten ?? 0,
         }),
       );
       return check;
@@ -496,6 +606,10 @@ const makeSources = Effect.gen(function* () {
       reviewedAt: null,
       autoAddNew: input.autoAddNew ?? false,
       useSourceNumbers: input.useSourceNumbers ?? false,
+      guideRefreshMinutes: input.guideRefreshMinutes ?? null,
+      lastGuideRefreshAt: null,
+      startNumber: input.startNumber ?? null,
+      logoFrom: input.logoFrom ?? null,
     };
     yield* write.insert(sources).values(row).pipe(Effect.orDie);
     return viewSource(yield* sourceFromRow(box, row));
@@ -522,7 +636,8 @@ const makeSources = Effect.gen(function* () {
       patch.secretHeaders === undefined
         ? current.secretHeaders
         : applySecretHeadersPatch(current.secretHeaders, patch.secretHeaders);
-    const { secretHeaders: _stored, ...base } = current;
+    const { secretHeaders: _stored, startNumber: before, ...base } = current;
+    const start = patch.startNumber === undefined ? before : (patch.startNumber ?? undefined);
     const next: Source = {
       ...base,
       name: patch.name ?? current.name,
@@ -536,6 +651,9 @@ const makeSources = Effect.gen(function* () {
       ...opt("maxStreams", patch.maxStreams),
       ...opt("keptForRecordings", patch.keptForRecordings),
       ...opt("userAgent", patch.userAgent),
+      ...opt("guideRefreshMinutes", patch.guideRefreshMinutes),
+      ...opt("logoFrom", patch.logoFrom),
+      ...opt("startNumber", start),
       ...(secretHeaders === undefined || Object.keys(secretHeaders).length === 0
         ? {}
         : { secretHeaders }),
@@ -558,9 +676,21 @@ const makeSources = Effect.gen(function* () {
               enabled: next.enabled,
               autoAddNew: next.autoAddNew ?? false,
               useSourceNumbers: next.useSourceNumbers ?? false,
+              guideRefreshMinutes: next.guideRefreshMinutes ?? null,
+              startNumber: start ?? null,
+              logoFrom: next.logoFrom ?? null,
             })
             .where(eq(sources.id, sourceId));
-          if (next.useSourceNumbers === true) yield* applySourceNumbers(tx, sourceId);
+          if (next.useSourceNumbers === true) {
+            yield* applySourceNumbers(tx, sourceId);
+          } else if (start !== undefined && (row.useSourceNumbers || before === undefined)) {
+            yield* numberFrom(tx, sourceId, start);
+          } else if (start !== undefined && before !== undefined && start !== before) {
+            yield* moveNumbers(tx, sourceId, before, start);
+          }
+          if (next.logoFrom !== undefined && next.logoFrom !== (current.logoFrom ?? "playlist")) {
+            yield* applySourceLogos(tx, sourceId, next.logoFrom);
+          }
         }),
       )
       .pipe(Effect.orDie);
@@ -575,12 +705,12 @@ const makeSources = Effect.gen(function* () {
       .from(sources)
       .where(eq(sources.enabled, true))
       .pipe(Effect.orDie);
-    const due = rows.filter(
-      (row) =>
-        row.lastRefreshAt === null ||
-        now - row.lastRefreshAt >= row.refreshIntervalMinutes * 60_000,
-    );
-    yield* Effect.forEach(due, (row) => Effect.ignore(refreshRow(row)), { discard: true });
+    const due = rows
+      .map((row) => ({ row, parts: dueParts(row, now) }))
+      .filter(({ parts }) => parts.playlist || parts.guide);
+    yield* Effect.forEach(due, ({ row, parts }) => Effect.ignore(refreshRow(row, parts)), {
+      discard: true,
+    });
   });
 
   /**
@@ -687,11 +817,10 @@ const makeSources = Effect.gen(function* () {
       Effect.gen(function* () {
         yield* requireAdmin(actor);
         yield* validate(input);
-        const snapshot = yield* fetchSnapshot({
-          ...input,
-          id: SourceId.make("test"),
-          health: "unknown",
-        }).pipe(Effect.mapError((failure) => failure.error));
+        const snapshot = yield* fetchSnapshot(
+          { ...input, id: SourceId.make("test"), health: "unknown" },
+          EVERYTHING,
+        ).pipe(Effect.mapError((failure) => failure.error));
         return summarise(snapshot, yield* Clock.currentTimeMillis);
       }),
     streams: (actor: User, sourceId: string, search: string | undefined) =>
@@ -717,6 +846,15 @@ const makeSources = Effect.gen(function* () {
         return rows.map(toStreamView);
       }),
     refreshDue,
+    /** The playlist and guide files a source can use by name. */
+    files: (actor: User) =>
+      Effect.gen(function* () {
+        yield* requireAdmin(actor);
+        return {
+          playlists: yield* filesIn(join(configDir, "playlists"), /\.m3u8?$/i),
+          guides: yield* filesIn(join(configDir, "guides"), /\.(?:xml|xmltv|gz)$/i),
+        };
+      }),
     catalogue: (actor: User, sourceId: string, query: CatalogueQuery) =>
       Effect.gen(function* () {
         const { source, rows } = yield* sourceStreamRows(actor, sourceId);
@@ -776,8 +914,11 @@ const makeSources = Effect.gen(function* () {
           .transaction((tx) =>
             Effect.gen(function* () {
               const added = yield* addStreamsAsChannels(tx, rows);
-              if (!source.useSourceNumbers) return added;
-              yield* applySourceNumbers(tx, sourceId);
+              if (source.useSourceNumbers) yield* applySourceNumbers(tx, sourceId);
+              else if (source.startNumber !== null) {
+                yield* numberAdded(tx, sourceId, source.startNumber, added.created);
+              }
+              if (source.logoFrom === "guide") yield* applySourceLogos(tx, sourceId, "guide");
               const created = new Set(added.created.map((row) => row.id));
               const numbered = yield* tx.select().from(channels).where(liveChannel);
               return { ...added, created: numbered.filter((row) => created.has(row.id)) };

@@ -4,7 +4,9 @@ export {
   SourceError,
   gunzipIfCompressed,
   type FetchedGuide,
+  type PartialSnapshot,
   type SourceErrorReason,
+  type SourceParts,
   type SourceSnapshot,
 } from "./adapter.ts";
 export {
