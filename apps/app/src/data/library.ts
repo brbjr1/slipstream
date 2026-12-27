@@ -4,16 +4,22 @@ import {
   type Channel,
   type Collection,
   epochMs,
+  type GroupPageModel,
+  groupPage,
   guideChannelOrder,
+  isNew,
   isPlayable,
   type LibraryGroup,
   libraryGroups,
+  type LibrarySort,
   localParts,
-  newestFirst,
   padRange,
   type PathLabels,
+  readLibrarySort,
   type RecordingId,
   renderSegment,
+  showsOldestFirst,
+  writeLibrarySort,
 } from "@slipstream/domain";
 import { formatters, m } from "@slipstream/i18n";
 import type { StartAt } from "../player/playback.ts";
@@ -103,38 +109,18 @@ export const libraryView = (
   };
 };
 
-/** How the library lines up: the latest recorded show first, by day, by channel or by name. */
-export type LibraryOrder = "newest" | "date" | "channel" | "az" | "za";
-
-/** How it was last set on this device. */
-export const libraryOrderStore = persistedStore<LibraryOrder>({
+/** How the library is grouped and sorted, as last set on this device. */
+export const librarySortStore = persistedStore<LibrarySort>({
   key: "slipstream.library-order",
-  initial: "newest",
-  parse: (raw) =>
-    raw === "date" || raw === "channel" || raw === "az" || raw === "za" ? raw : "newest",
-  serialise: (order) => order,
+  initial: readLibrarySort(undefined),
+  parse: readLibrarySort,
+  serialise: writeLibrarySort,
 });
 
-/** The orders to choose from, in the order they are offered. */
-export const libraryOrders = (): readonly {
-  readonly order: LibraryOrder;
-  readonly label: string;
-}[] => [
-  { order: "newest", label: m.recordings_order_newest() },
-  { order: "date", label: m.recordings_group_date() },
-  { order: "channel", label: m.recordings_group_channel() },
-  { order: "az", label: m.recordings_order_az() },
-  { order: "za", label: m.recordings_order_za() },
-];
-
-/** The places as `order` lines them up (by name for the orders that have no places). */
-export const orderedPlaces = (
-  groups: LibraryView["groups"],
-  order: LibraryOrder,
-): LibraryView["groups"] =>
-  order === "newest" ? newestFirst(groups) : order === "za" ? groups.toReversed() : groups;
-
-/** A titled run of recordings, newest first. */
+/**
+ * A titled run of recordings: a day, a month or a channel. Its key has a colon, which no show's
+ * key has, so one page opens either.
+ */
 export interface EntryShelf {
   readonly key: string;
   readonly title: string;
@@ -143,10 +129,12 @@ export interface EntryShelf {
 
 const shelvesBy = (
   entries: readonly RecordingEntry[],
+  oldestFirst: boolean,
   place: (entry: RecordingEntry) => { readonly key: string; readonly title: string },
 ): readonly EntryShelf[] => {
   const shelves = new Map<string, { key: string; title: string; entries: RecordingEntry[] }>();
-  for (const entry of entries.toSorted((a, b) => epochMs(b.start) - epochMs(a.start))) {
+  const sign = oldestFirst ? -1 : 1;
+  for (const entry of entries.toSorted((a, b) => sign * (epochMs(b.start) - epochMs(a.start)))) {
     const { key, title } = place(entry);
     const shelf = shelves.get(key);
     if (shelf === undefined) shelves.set(key, { key, title, entries: [entry] });
@@ -155,40 +143,97 @@ const shelvesBy = (
   return [...shelves.values()];
 };
 
-/** Newest first: a shelf for each of the last seven days, then one for each month. */
+/** What shelves are made from, besides the recordings. */
+export interface ShelfContext {
+  readonly now: number;
+  readonly timeZone: string;
+  readonly channels: readonly Channel[];
+  readonly labels: PathLabels;
+}
+
+/**
+ * A shelf for each of the last seven days and for each month before: newest first, or `flipped`
+ * the oldest first, inside a shelf too.
+ */
 export const dateShelves = (
   entries: readonly RecordingEntry[],
-  now: number,
-  timeZone: string,
-  labels: PathLabels,
+  { now, timeZone, labels }: Omit<ShelfContext, "channels">,
+  flipped: boolean,
 ): readonly EntryShelf[] => {
   const today = calendarDayNumber(now, timeZone);
-  return shelvesBy(entries, (entry) => {
+  return shelvesBy(entries, flipped, (entry) => {
     const day = calendarDayNumber(entry.start, timeZone);
     if (today - day < 7) {
-      return { key: `day-${day}`, title: formatters().day(new Date(epochMs(entry.start))) };
+      return { key: `day:${day}`, title: formatters().day(new Date(epochMs(entry.start))) };
     }
     const { year, month } = localParts(entry.start, timeZone);
-    return { key: `month-${year}-${month}`, title: labels.month(year, month) };
+    return { key: `month:${year}-${month}`, title: labels.month(year, month) };
   });
 };
 
-/** A shelf per channel in guide order; channels that are gone come last. */
+/**
+ * A shelf per channel in guide order, or `flipped` the other way round; channels that are gone
+ * come last either way. Each has its newest recording first.
+ */
 export const channelShelves = (
   entries: readonly RecordingEntry[],
-  channels: readonly Channel[],
-  labels: PathLabels,
+  { channels, labels }: Pick<ShelfContext, "channels" | "labels">,
+  flipped: boolean,
 ): readonly EntryShelf[] => {
-  const ordered = channels.toSorted(guideChannelOrder);
+  const guide = channels.toSorted(guideChannelOrder);
+  const ordered = flipped ? guide.toReversed() : guide;
   const names = new Map(ordered.map((channel) => [channel.id, channel.name]));
-  const rank = new Map(ordered.map((channel, index) => [`channel-${channel.id}`, index]));
+  const rank = new Map(ordered.map((channel, index) => [`channel:${channel.id}`, index]));
   const last = ordered.length;
-  return shelvesBy(entries, (entry) => {
+  return shelvesBy(entries, false, (entry) => {
     const name = names.get(entry.channelId);
     return name === undefined
-      ? { key: "channel-gone", title: labels.other }
-      : { key: `channel-${entry.channelId}`, title: name };
+      ? { key: "channel:", title: labels.other }
+      : { key: `channel:${entry.channelId}`, title: name };
   }).toSorted((a, b) => (rank.get(a.key) ?? last) - (rank.get(b.key) ?? last));
+};
+
+/**
+ * What the page of a place shows: a show or collection (the domain's `groupPage`), or everything
+ * of a day, a month or a channel as one list. A list by date goes the way the library is sorted.
+ */
+export const placePage = (
+  key: string,
+  library: {
+    readonly all: readonly RecordingEntry[];
+    readonly collections: readonly Collection[];
+  },
+  context: ShelfContext,
+  sort: LibrarySort,
+  season: string | undefined,
+): GroupPageModel<RecordingEntry> | undefined => {
+  if (!key.includes(":")) {
+    const page = groupPage(key, library.all, library.collections, context.labels, season);
+    return page !== undefined && showsOldestFirst(sort)
+      ? { ...page, flat: page.flat.toReversed() }
+      : page;
+  }
+  const playable = library.all.filter(isPlayable);
+  const shelves = key.startsWith("channel:")
+    ? channelShelves(playable, context, false)
+    : dateShelves(playable, context, sort.flipped.includes("date"));
+  const shelf = shelves.find((each) => each.key === key);
+  if (shelf === undefined) return undefined;
+  const { title, entries } = shelf;
+  return {
+    group: {
+      key,
+      name: title,
+      source: "title",
+      collection: undefined,
+      entries,
+      newCount: entries.filter(isNew).length,
+    },
+    seasons: [],
+    season: undefined,
+    sections: [],
+    flat: entries,
+  };
 };
 
 /** The quiet line under a card: time left (or the slot while recording) and the day. */

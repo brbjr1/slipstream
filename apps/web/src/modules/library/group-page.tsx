@@ -22,7 +22,9 @@ import { RecordingCard } from "./recording-card.tsx";
 import { DeleteShowButton } from "./delete-show.tsx";
 import { MarkAllButtons } from "./watched-marks.tsx";
 import { keepWords } from "./words.ts";
-import { channelMark, epochMs } from "@slipstream/domain";
+import { channelMark, epochMs, readLibrarySort, showsOldestFirst } from "@slipstream/domain";
+import { readKept } from "~/shell/kept-choice.ts";
+import { storageKeys } from "~/storage-keys.ts";
 
 /** Sessions of an event (SPEC §2.3): 2 columns, 3 from 768, 5 from 1100. */
 const sessionGrid = "grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-5";
@@ -135,6 +137,7 @@ export function GroupPage({ groupKey, season }: { groupKey: string; season: stri
     () => groupPage(groupKey, recordings, collections, pathLabels(), season),
     [groupKey, recordings, collections, season],
   );
+  const oldestFirst = showsOldestFirst(readLibrarySort(readKept(storageKeys.libraryView)));
   if (!data.loading && model === undefined) {
     return (
       <Wrap>
@@ -229,7 +232,13 @@ export function GroupPage({ groupKey, season }: { groupKey: string; season: stri
                 )
               ) : null}
               {group ? <MarkAllButtons entries={group.entries} /> : null}
-              {group ? <DeleteShowButton name={group.name} entries={group.entries} /> : null}
+              {group ? (
+                <DeleteShowButton
+                  name={group.name}
+                  entries={group.entries}
+                  onEmptied={() => void navigate({ to: "/recordings", replace: true })}
+                />
+              ) : null}
             </div>
           </div>
         </div>
@@ -257,7 +266,7 @@ export function GroupPage({ groupKey, season }: { groupKey: string; season: stri
           : null}
         {model && model.sections.length === 0 && model.flat.length > 0 ? (
           <div className={tileGrid}>
-            {model.flat.map((entry) => (
+            {(oldestFirst ? model.flat.toReversed() : model.flat).map((entry) => (
               <RecordingCard
                 key={entry.id}
                 entry={entry}

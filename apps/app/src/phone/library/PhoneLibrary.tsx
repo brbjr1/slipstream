@@ -1,5 +1,11 @@
 import type { RecordingEntry } from "@slipstream/api";
-import type { LibraryGroup } from "@slipstream/domain";
+import {
+  deletedWith,
+  isFlipped,
+  isPlayable,
+  type LibraryGroup,
+  orderedShows,
+} from "@slipstream/domain";
 import { m, pathLabels } from "@slipstream/i18n";
 import { FlashList } from "@shopify/flash-list";
 import { useRouter } from "expo-router";
@@ -11,11 +17,10 @@ import {
   cardMeta,
   channelShelves,
   dateShelves,
+  type EntryShelf,
   libraryCard,
   type LibraryFilter,
-  libraryOrders,
-  libraryOrderStore,
-  orderedPlaces,
+  librarySortStore,
 } from "../../data/library.ts";
 import { useStore } from "../../data/store.ts";
 import { householdZone } from "../../data/zone.ts";
@@ -27,6 +32,8 @@ import { StatusScreen } from "../../ui/StatusScreen.tsx";
 import { EmptyState } from "../EmptyState.tsx";
 import { Thumb } from "../Thumb.tsx";
 import { LibrarySkeleton } from "../PhoneSkeletons.tsx";
+import { DeleteShowSheet } from "../../recordings/DeleteShowSheet.tsx";
+import { LibrarySortBar } from "../../recordings/LibrarySortBar.tsx";
 import { useLibraryView } from "../../recordings/use-recordings.ts";
 import { useNow } from "../../ui/use-now.ts";
 import { groupHref, recordingHref } from "../../routes.ts";
@@ -39,7 +46,12 @@ type LibraryItem =
       readonly key: string;
       readonly group: LibraryGroup<RecordingEntry>;
     }
-  | { readonly kind: "heading"; readonly key: string; readonly title: string }
+  | {
+      readonly kind: "heading";
+      readonly key: string;
+      /** Everything of the day or channel, also what the filter hides: what Delete… is about. */
+      readonly shelf: EntryShelf;
+    }
   | { readonly kind: "row"; readonly key: string; readonly entry: RecordingEntry };
 
 /** A link row under the title: Scheduled, Needs attention, with its count. */
@@ -128,8 +140,8 @@ const GroupTile = ({
 /**
  * The phone library (the web's "Collections & shows" on a phone): the title with All and
  * Unwatched, Scheduled, Series recordings and Problems as links, what records now as a row of pictures, then
- * every place by name as a two-column grid of tiles, or every recording as rows under its day or
- * channel (remembered on this device). A place with one recording opens that recording's page;
+ * every place as a two-column grid of tiles, or every recording as rows under its day or channel
+ * with Delete… beside it, in the order Sort says (remembered on this device). A place with one recording opens that recording's page;
  * one with more opens the place.
  */
 export const PhoneLibrary = () => {
@@ -138,7 +150,9 @@ export const PhoneLibrary = () => {
   const router = useRouter();
   const { width } = useWindowDimensions();
   const [filter, setFilter] = useState<LibraryFilter>("all");
-  const order = useStore(libraryOrderStore);
+  const sort = useStore(librarySortStore);
+  const flipped = isFlipped(sort);
+  const [deleting, setDeleting] = useState<EntryShelf | undefined>(undefined);
   const now = useNow(60_000);
   const library = useLibraryView(filter, now);
   const labels = pathLabels();
@@ -181,20 +195,26 @@ export const PhoneLibrary = () => {
   const shown = library.groups
     .flatMap((group) => group.entries)
     .filter((entry) => entry.state !== "recording");
+  const shelvesOf = (entries: readonly RecordingEntry[]) =>
+    sort.by === "date"
+      ? dateShelves(entries, { now, timeZone: householdZone(), labels }, flipped)
+      : channelShelves(entries, { channels: library.channels, labels }, flipped);
+  const whole = new Map(
+    sort.by === "title"
+      ? []
+      : shelvesOf(library.all.filter(isPlayable)).map((shelf) => [shelf.key, shelf]),
+  );
   const items: readonly LibraryItem[] =
-    order === "date" || order === "channel"
-      ? (order === "date"
-          ? dateShelves(shown, now, householdZone(), labels)
-          : channelShelves(shown, library.channels, labels)
-        ).flatMap((shelf): readonly LibraryItem[] => [
-          { kind: "heading", key: shelf.key, title: shelf.title },
-          ...shelf.entries.map((entry): LibraryItem => ({ kind: "row", key: entry.id, entry })),
-        ])
-      : orderedPlaces(library.groups, order).map((group) => ({
+    sort.by === "title"
+      ? orderedShows(library.groups, sort).map((group) => ({
           kind: "tile",
           key: group.key,
           group,
-        }));
+        }))
+      : shelvesOf(shown).flatMap((shelf): readonly LibraryItem[] => [
+          { kind: "heading", key: shelf.key, shelf: whole.get(shelf.key) ?? shelf },
+          ...shelf.entries.map((entry): LibraryItem => ({ kind: "row", key: entry.id, entry })),
+        ]);
 
   const header = (
     <View style={{ gap: 1.1 * em, paddingBottom: 0.6 * em }}>
@@ -308,24 +328,9 @@ export const PhoneLibrary = () => {
           >
             {m.library_shows()}
           </Text>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            accessibilityRole="radiogroup"
-            accessibilityLabel={m.recordings_view_label()}
-            contentContainerStyle={{ gap: 0.5 * em, paddingHorizontal: side }}
-          >
-            {libraryOrders().map((item) => (
-              <FocusButton
-                key={item.order}
-                label={item.label}
-                variant={order === item.order ? "default" : "ghost"}
-                size={0.85}
-                selected={order === item.order}
-                onPress={() => libraryOrderStore.set(item.order)}
-              />
-            ))}
-          </ScrollView>
+          <View style={{ paddingHorizontal: side }}>
+            <LibrarySortBar />
+          </View>
         </View>
       )}
     </View>
@@ -348,20 +353,40 @@ export const PhoneLibrary = () => {
         }
         renderItem={({ item, index }) =>
           item.kind === "heading" ? (
-            <Text
-              accessibilityRole="header"
-              numberOfLines={2}
+            <View
               style={{
-                fontFamily: fonts.fUiSemiBold,
-                fontSize: 1.05 * em,
-                color: colors.fg,
-                paddingHorizontal: side,
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 0.8 * em,
+                paddingLeft: side,
+                paddingRight: 0.4 * em,
                 paddingTop: 0.9 * em,
                 paddingBottom: 0.3 * em,
               }}
             >
-              {item.title}
-            </Text>
+              <Text
+                accessibilityRole="header"
+                numberOfLines={2}
+                style={{
+                  flex: 1,
+                  fontFamily: fonts.fUiSemiBold,
+                  fontSize: 1.05 * em,
+                  color: colors.fg,
+                }}
+              >
+                {item.shelf.title}
+              </Text>
+              {deletedWith(item.shelf.entries, "all").length === 0 ? null : (
+                <FocusButton
+                  label={m.library_delete_ask()}
+                  spoken={m.library_delete_from({ name: item.shelf.title })}
+                  icon="delete"
+                  variant="ghost"
+                  size={0.8}
+                  onPress={() => setDeleting(item.shelf)}
+                />
+              )}
+            </View>
           ) : item.kind === "row" ? (
             <EntryRow
               entry={item.entry}
@@ -386,6 +411,13 @@ export const PhoneLibrary = () => {
           )
         }
       />
+      {deleting === undefined ? null : (
+        <DeleteShowSheet
+          name={deleting.title}
+          entries={deleting.entries}
+          onClose={() => setDeleting(undefined)}
+        />
+      )}
     </View>
   );
 };

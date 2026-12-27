@@ -1,6 +1,6 @@
 import type { RecordingEntry } from "@slipstream/api";
-import { deletedWith, type ShowDeletion } from "@slipstream/domain";
-import { formatters, m } from "@slipstream/i18n";
+import { deletedWith, groupKeyOf, type ShowDeletion } from "@slipstream/domain";
+import { formatters, m, pathLabels } from "@slipstream/i18n";
 import { useQueryClient } from "@tanstack/react-query";
 import { Effect } from "effect";
 import * as Haptics from "expo-haptics";
@@ -20,9 +20,9 @@ const labels = {
 } as const satisfies Record<ShowDeletion, unknown>;
 
 /**
- * Deletes a show's recordings from its page: only the watched ones, or all of them, each with
- * how many and how much room. Cancel has the remote first. `onEmptied` runs when nothing of the
- * show is left, so its page can go back.
+ * Deletes the recordings of a show, a channel or a day: only the watched ones, or all of them,
+ * each with how many, how much room and from how many shows. Cancel has the remote first.
+ * `onEmptied` runs when nothing of it is left, so its page can go back.
  */
 export const DeleteShowSheet = ({
   name,
@@ -33,7 +33,7 @@ export const DeleteShowSheet = ({
   readonly name: string;
   readonly entries: readonly RecordingEntry[];
   readonly onClose: () => void;
-  readonly onEmptied: () => void;
+  readonly onEmptied?: () => void;
 }) => {
   const { colors, em, fonts } = useTheme();
   const queryClient = useQueryClient();
@@ -53,7 +53,7 @@ export const DeleteShowSheet = ({
         void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
         toast({ text: m.library_deleted_count({ count: gone.length }) });
         onClose();
-        if (gone.length === entries.length) onEmptied();
+        if (gone.length === entries.length) onEmptied?.();
       })
       .catch(() => {
         toast({ text: m.library_action_failed() });
@@ -75,11 +75,13 @@ export const DeleteShowSheet = ({
         const gone = deletedWith(entries, what);
         if (gone.length === 0) return null;
         const size = formatters().size(gone.reduce((sum, entry) => sum + entry.sizeBytes, 0));
+        const text = labels[what]({ count: gone.length, size });
+        const shows = new Set(gone.map((entry) => groupKeyOf(entry, pathLabels()))).size;
         return (
           <OptionRow
             key={what}
             icon="delete"
-            title={labels[what]({ count: gone.length, size })}
+            title={shows > 1 ? m.library_delete_shows({ what: text, shows }) : text}
             onPress={() => remove(gone)}
           />
         );

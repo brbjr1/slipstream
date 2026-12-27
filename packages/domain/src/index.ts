@@ -23,6 +23,7 @@ export * from "./lineup.ts";
 export * from "./live-keep.ts";
 export * from "./ids.ts";
 export * from "./library-groups.ts";
+export * from "./library-sort.ts";
 export * from "./marks.ts";
 export * from "./matcher.ts";
 export * from "./media.ts";

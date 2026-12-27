@@ -1,12 +1,13 @@
 import type { RecordingEntry } from "@slipstream/api";
-import { deletedWith, epochMs, groupPage, renderSegment } from "@slipstream/domain";
+import { deletedWith, epochMs, renderSegment } from "@slipstream/domain";
 import { m, pathLabels, whenLabel } from "@slipstream/i18n";
 import { householdZone } from "../../data/zone.ts";
 import { useRouter } from "expo-router";
 import { useState } from "react";
 import { FlatList, Pressable, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { libraryCard } from "../../data/library.ts";
+import { libraryCard, librarySortStore, placePage } from "../../data/library.ts";
+import { useStore } from "../../data/store.ts";
 import { useTheme } from "../../theme/theme.ts";
 import { FocusButton } from "../../ui/FocusButton.tsx";
 import { useNow } from "../../ui/use-now.ts";
@@ -80,12 +81,19 @@ export const PhoneGroup = ({ groupKey }: { readonly groupKey: string }) => {
   const router = useRouter();
   const now = useNow(60_000);
   const library = useRecordings();
+  const sort = useStore(librarySortStore);
   const [season, setSeason] = useState<string | undefined>(undefined);
   const [deleting, setDeleting] = useState(false);
   const labels = pathLabels();
   const page = library.loading
     ? undefined
-    : groupPage(groupKey, library.all, library.collections, labels, season);
+    : placePage(
+        groupKey,
+        library,
+        { now, timeZone: householdZone(), channels: library.channels, labels },
+        sort,
+        season,
+      );
   const marking = useMarkWatched(page?.group.entries ?? [], true);
   if (library.loading) {
     return (

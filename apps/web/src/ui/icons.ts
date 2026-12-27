@@ -61,6 +61,7 @@ export {
   ArrowRight01Icon as ChevronRightIcon,
   ArrowLeft01Icon as ChevronLeftIcon,
   ArrowDown01Icon as ChevronDownIcon,
+  ArrowUp01Icon as ChevronUpIcon,
   ArrowLeft02Icon as BackIcon,
   ArrowRight02Icon as ForwardIcon,
   // Views

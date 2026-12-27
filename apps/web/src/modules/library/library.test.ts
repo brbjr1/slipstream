@@ -103,6 +103,12 @@ describe("groupRecordings", () => {
       "arte",
       "Eurosport 1",
     ]);
+    expect(groupRecordings(library, "channel", context, true).map((group) => group.title)).toEqual([
+      "Eurosport 1",
+      "arte",
+      "Das Erste",
+      "Sky Sport F1",
+    ]);
     const days = groupRecordings(library, "date", context).map((group) => group.title);
     expect(days).toEqual(days.toSorted().toReversed());
   });

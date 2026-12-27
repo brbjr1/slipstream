@@ -1,11 +1,12 @@
 import type { RecordingEntry } from "@slipstream/api";
-import { deletedWith, epochMs, groupPage, renderSegment } from "@slipstream/domain";
+import { deletedWith, epochMs, renderSegment } from "@slipstream/domain";
 import { m, pathLabels, whenLabel } from "@slipstream/i18n";
 import { householdZone } from "../../data/zone.ts";
 import { useRouter } from "expo-router";
 import { useState } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
-import { cardMeta, libraryCard } from "../../data/library.ts";
+import { cardMeta, libraryCard, librarySortStore, placePage } from "../../data/library.ts";
+import { useStore } from "../../data/store.ts";
 import { playerParams } from "../../player/playback.ts";
 import { DeleteShowSheet } from "../../recordings/DeleteShowSheet.tsx";
 import { useMarkWatched } from "../../recordings/use-mark-watched.ts";
@@ -71,7 +72,7 @@ interface PlaceItem {
 
 /**
  * A place of the library on TV (a collection or a show; the web's group page, Plex's show
- * page): its name and counts, Mark all as watched or unwatched, Delete…, the seasons as buttons when it
+ * page), or everything of a day, a month or a channel: its name and counts, Mark all as watched or unwatched, Delete…, the seasons as buttons when it
  * has them, then its events or
  * seasons as rows of cards (what is scheduled to land in one dimmed at the row's end), or one
  * grid. OK opens the recording's page; a long press plays it. The focused card's picture fills
@@ -84,11 +85,18 @@ export const TvPlacePage = ({ groupKey }: { readonly groupKey: string }) => {
   const now = useNow(60_000);
   const library = useRecordings();
   const [season, setSeason] = useState<string | undefined>(undefined);
+  const sort = useStore(librarySortStore);
   const spotlight = useSpotlight();
   const labels = pathLabels();
   const page = library.loading
     ? undefined
-    : groupPage(groupKey, library.all, library.collections, labels, season);
+    : placePage(
+        groupKey,
+        library,
+        { now, timeZone: householdZone(), channels: library.channels, labels },
+        sort,
+        season,
+      );
   const sections =
     page === undefined
       ? []
@@ -134,13 +142,15 @@ export const TvPlacePage = ({ groupKey }: { readonly groupKey: string }) => {
     );
   }
 
+  // A day or a channel holds many shows: its cards say which.
+  const mixed = groupKey.includes(":");
   const card = ({ entry, scheduled }: PlaceItem) => {
     const item = libraryCard(entry, library.names, labels);
     const start = epochMs(entry.start);
     return (
       <RecordingCard
         subject={entry}
-        title={renderSegment(entry.group.item, labels)}
+        title={mixed ? entry.title : renderSegment(entry.group.item, labels)}
         meta={
           scheduled
             ? m.library_scheduled_card({

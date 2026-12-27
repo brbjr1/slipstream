@@ -29,6 +29,8 @@ export type IconName =
   | "check"
   | "delete"
   | "chevronLeft"
+  | "chevronUp"
+  | "chevronDown"
   | "gear"
   | "user"
   | "server"
@@ -227,6 +229,10 @@ const glyph = (name: IconName, stroke: Stroke, filled: Filled) => {
       return <Path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" {...stroke} />;
     case "chevronLeft":
       return <Path d="M14.5 5.5 8 12l6.5 6.5" {...stroke} />;
+    case "chevronUp":
+      return <Path d="M5.5 15 12 8.5l6.5 6.5" {...stroke} />;
+    case "chevronDown":
+      return <Path d="M5.5 9 12 15.5 18.5 9" {...stroke} />;
     case "star":
       return (
         <Path

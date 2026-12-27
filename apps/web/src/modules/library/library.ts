@@ -74,12 +74,6 @@ export const recordingTimeline = (entry: Entry, now: number, position?: number):
   };
 };
 
-/**
- * How the library groups: collections and shows with the latest recording first or by name, by
- * channel, or by the day it aired.
- */
-export type LibraryView = "newest" | "collections" | "channel" | "date";
-
 /** Which recordings the library shows: all, the ones the reader has not finished, or theirs. */
 export type LibraryFilter = "all" | "unwatched" | "mine";
 
@@ -147,20 +141,28 @@ const dayKey = (millis: number, timeZone: string | undefined) =>
  * The library's headings for a view. In "Collections & shows" a recording sits under its
  * group path's folders and is named by its item; collections come first, then series, then
  * everything else, each by name. Channels sort by number; days newest first, because the
- * newest recordings are what people come back for.
+ * newest recordings are what people come back for. `flipped` turns the headings round, except
+ * that channels the household no longer has come last either way.
  */
 export const groupRecordings = (
   entries: readonly Entry[],
-  view: Exclude<LibraryView, "newest">,
+  view: "collections" | "channel" | "date",
   context: LibraryContext,
+  flipped = false,
 ): readonly RecordingGroup[] => {
   const groups = new Map<
     string,
-    { group: Omit<RecordingGroup, "items" | "sizeBytes">; items: Entry[]; order: string }
+    {
+      group: Omit<RecordingGroup, "items" | "sizeBytes">;
+      items: Entry[];
+      order: string;
+      gone: boolean;
+    }
   >();
   for (const entry of entries) {
     let group: Omit<RecordingGroup, "items" | "sizeBytes">;
     let order: string;
+    let gone = false;
     if (view === "collections") {
       const folders = renderPath(entry.group, context.labels).slice(0, -1);
       const collection = context.collections.find(
@@ -181,6 +183,7 @@ export const groupRecordings = (
         title: channel?.name ?? entry.channelId,
         collection: undefined,
       };
+      gone = channel === undefined;
       order =
         String(channel?.number ?? Number.MAX_SAFE_INTEGER).padStart(16, "0") +
         String(channel?.subNumber ?? 0).padStart(4, "0");
@@ -197,10 +200,13 @@ export const groupRecordings = (
     }
     const existing = groups.get(group.key);
     if (existing) existing.items.push(entry);
-    else groups.set(group.key, { group, items: [entry], order });
+    else groups.set(group.key, { group, items: [entry], order, gone });
   }
   return [...groups.values()]
-    .toSorted((a, b) => a.order.localeCompare(b.order))
+    .toSorted(
+      (a, b) =>
+        Number(a.gone) - Number(b.gone) || (flipped ? -1 : 1) * a.order.localeCompare(b.order),
+    )
     .map(({ group, items }) => ({
       ...group,
       items: items.toSorted((a, b) => epochMs(a.start) - epochMs(b.start)),

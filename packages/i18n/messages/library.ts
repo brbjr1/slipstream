@@ -180,8 +180,11 @@ export const library = defineArea({
     library_delete_question: (p: { size: string }) => `Delete this recording? Frees ${p.size}.`,
     library_keep: "Keep",
     library_deleted: (p: { title: string }) => `Deleted ${p.title}`,
-    // Deleting a whole show from its page
-    library_delete_show_title: (p: { name: string }) => `Delete recordings of “${p.name}”?`,
+    // Deleting everything of a show, a channel or a day
+    library_delete_show_title: (p: { name: string }) => `Delete recordings from “${p.name}”?`,
+    library_delete_from: (p: { name: string }) => `Delete recordings from ${p.name}…`,
+    library_delete_shows: (p: { what: string; shows: number }, f: F) =>
+      `${p.what}, from ${f.number(p.shows)} shows`,
     library_delete_show_watched: (p: { count: number; size: string }, f: F) =>
       `Watched only (${f.number(p.count)}) · ${p.size}`,
     library_delete_show_all: (p: { count: number; size: string }, f: F) =>
@@ -290,11 +293,21 @@ export const library = defineArea({
     recordings_tab_problems: "Problems",
     recordings_count: (p: { count: number }, f: F) =>
       f.plural(p.count, { zero: "No recordings", one: "# recording", other: "# recordings" }),
+    recordings_group_title: "By title",
     recordings_group_channel: "By channel",
     recordings_group_date: "By date",
-    recordings_order_newest: "Newest",
-    recordings_order_az: "A to Z",
-    recordings_order_za: "Z to A",
+    // What orders the shows when grouped by title
+    recordings_order_label: "Order by",
+    recordings_order_name: "Title",
+    recordings_order_recorded: "Last recorded",
+    // One button for every grouping; its arrow shows the direction, these say it aloud
+    recordings_sort: "Sort",
+    recordings_sort_az: "Sort: A to Z",
+    recordings_sort_za: "Sort: Z to A",
+    recordings_sort_newest: "Sort: newest first",
+    recordings_sort_oldest: "Sort: oldest first",
+    recordings_sort_lowest: "Sort: lowest channel number first",
+    recordings_sort_highest: "Sort: highest channel number first",
     recordings_filter_all: "All",
     recordings_filter_unwatched: "Unwatched",
     recordings_filter_mine: "Mine",
@@ -459,6 +472,8 @@ export const library = defineArea({
     library_deleted: (p) => `${p.title} gelöscht`,
     // Deleting a whole show from its page
     library_delete_show_title: (p) => `Aufnahmen von „${p.name}“ löschen?`,
+    library_delete_from: (p) => `Aufnahmen von ${p.name} löschen…`,
+    library_delete_shows: (p, f) => `${p.what}, aus ${f.number(p.shows)} Sendungen`,
     library_delete_show_watched: (p, f) => `Nur gesehene (${f.number(p.count)}) · ${p.size}`,
     library_delete_show_all: (p, f) => `Alle ${f.number(p.count)} · ${p.size}`,
     library_delete_show_stays:
@@ -557,11 +572,19 @@ export const library = defineArea({
     recordings_tab_problems: "Probleme",
     recordings_count: (p, f) =>
       f.plural(p.count, { zero: "Keine Aufnahmen", one: "# Aufnahme", other: "# Aufnahmen" }),
+    recordings_group_title: "Nach Titel",
     recordings_group_channel: "Nach Sender",
     recordings_group_date: "Nach Datum",
-    recordings_order_newest: "Neueste",
-    recordings_order_az: "A bis Z",
-    recordings_order_za: "Z bis A",
+    recordings_order_label: "Ordnen nach",
+    recordings_order_name: "Titel",
+    recordings_order_recorded: "Letzte Aufnahme",
+    recordings_sort: "Sortieren",
+    recordings_sort_az: "Sortieren: A bis Z",
+    recordings_sort_za: "Sortieren: Z bis A",
+    recordings_sort_newest: "Sortieren: neueste zuerst",
+    recordings_sort_oldest: "Sortieren: älteste zuerst",
+    recordings_sort_lowest: "Sortieren: niedrigste Sendernummer zuerst",
+    recordings_sort_highest: "Sortieren: höchste Sendernummer zuerst",
     recordings_filter_all: "Alle",
     recordings_filter_unwatched: "Nicht gesehen",
     recordings_filter_mine: "Meine",
@@ -641,6 +664,8 @@ export const library = defineArea({
     library_delete_question: { size: "7.0 GB" },
     library_deleted: { title: "Rennen" },
     library_delete_show_title: { name: "Tatort" },
+    library_delete_from: { name: "arte" },
+    library_delete_shows: { what: "All 12 · 84.0 GB", shows: 3 },
     library_delete_show_watched: { count: 3, size: "21.0 GB" },
     library_delete_show_all: { count: 12, size: "84.0 GB" },
     library_deleted_count: { count: 3 },

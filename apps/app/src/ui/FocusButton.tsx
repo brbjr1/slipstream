@@ -24,6 +24,10 @@ export interface FocusButtonProps {
   readonly tone?: "live" | undefined;
   /** A glyph before the label. */
   readonly icon?: IconName | undefined;
+  /** The glyph goes after the label instead (a direction). */
+  readonly iconLast?: boolean;
+  /** What a screen reader says instead of the label, when the glyph means something. */
+  readonly spoken?: string;
   /** Takes focus first when the screen opens (TV). */
   readonly preferredFocus?: boolean;
   /** Font size in em of the current device. */
@@ -48,6 +52,8 @@ export const FocusButton = ({
   variant = "default",
   tone,
   icon,
+  iconLast = false,
+  spoken,
   preferredFocus = false,
   size = 1,
   onFocus,
@@ -98,7 +104,7 @@ export const FocusButton = ({
       hasTVPreferredFocus={preferredFocus}
       disabled={disabled}
       accessibilityRole="button"
-      accessibilityLabel={label}
+      accessibilityLabel={spoken ?? label}
       accessibilityState={selected === undefined ? { disabled } : { disabled, selected }}
       // A compact button still takes a thumb-sized touch.
       hitSlop={0.25 * em}
@@ -116,7 +122,12 @@ export const FocusButton = ({
           animated,
         ]}
       >
-        <View style={[styles.row, { gap: 0.5 * fontSize }]}>
+        <View
+          style={[
+            styles.row,
+            { gap: 0.5 * fontSize, flexDirection: iconLast ? "row-reverse" : "row" },
+          ]}
+        >
           {icon === undefined ? null : <Icon name={icon} size={1.2 * fontSize} color={textColor} />}
           {iconOnly && icon !== undefined ? null : (
             // A long label (German) wraps inside the button rather than running out of it.
@@ -134,5 +145,5 @@ export const FocusButton = ({
 
 const styles = StyleSheet.create({
   button: { borderWidth: 1, alignSelf: "flex-start" },
-  row: { flexDirection: "row", alignItems: "center" },
+  row: { alignItems: "center" },
 });

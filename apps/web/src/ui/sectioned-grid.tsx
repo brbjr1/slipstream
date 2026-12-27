@@ -6,6 +6,8 @@ import { Section, SectionHead } from "~/ui/page.tsx";
 export interface GridSection<T> {
   readonly key: string;
   readonly title: ReactNode;
+  /** Buttons at the heading's end. */
+  readonly actions?: ReactNode;
   readonly items: readonly T[];
 }
 
@@ -35,7 +37,7 @@ export function SectionedGrid<T>(props: GridProps<T>) {
   const total = props.sections.reduce((count, section) => count + section.items.length, 0);
   if (total > windowAbove) return <WindowedSections {...props} />;
   return props.sections.map((section) => (
-    <Section key={section.key} title={section.title}>
+    <Section key={section.key} title={section.title} actions={section.actions}>
       <div className={props.grid}>
         {section.items.map((item) => (
           <Fragment key={props.itemKey(item)}>{props.renderItem(item)}</Fragment>
@@ -51,6 +53,7 @@ type Entry<T> =
       readonly kind: "head";
       readonly key: string;
       readonly title: ReactNode;
+      readonly actions: ReactNode;
       readonly first: boolean;
     }
   | {
@@ -107,7 +110,13 @@ function WindowedSections<T>({ sections, grid, itemKey, renderItem }: GridProps<
   const entries = useMemo(() => {
     const out: Entry<T>[] = [];
     sections.forEach((section, index) => {
-      out.push({ kind: "head", key: `h:${section.key}`, title: section.title, first: index === 0 });
+      out.push({
+        kind: "head",
+        key: `h:${section.key}`,
+        title: section.title,
+        actions: section.actions,
+        first: index === 0,
+      });
       for (let start = 0; start < section.items.length; start += shape.columns) {
         out.push({
           kind: "row",
@@ -178,7 +187,7 @@ function WindowedSections<T>({ sections, grid, itemKey, renderItem }: GridProps<
             {entry.kind === "head" ? (
               // flow-root keeps the head's bottom margin inside, so the measured box has it.
               <div className="flow-root" style={{ paddingTop: entry.first ? 0 : sectionGap }}>
-                <SectionHead title={entry.title} />
+                <SectionHead title={entry.title} actions={entry.actions} />
               </div>
             ) : (
               <div className={grid} style={{ paddingBottom: entry.last ? 0 : shape.rowGap }}>

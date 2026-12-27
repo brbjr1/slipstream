@@ -1,4 +1,11 @@
 import type { RecordingEntry } from "@slipstream/api";
+import {
+  isFlipped,
+  libraryGroupings,
+  orderedShows,
+  showOrders,
+  showsOldestFirst,
+} from "@slipstream/domain";
 import { m, pathLabels } from "@slipstream/i18n";
 import { useRouter } from "expo-router";
 import { memo, type ReactNode, useEffect, useState } from "react";
@@ -10,13 +17,12 @@ import {
   libraryCard,
   type LibraryCard,
   type LibraryFilter,
-  libraryOrders,
-  libraryOrderStore,
-  orderedPlaces,
+  librarySortStore,
 } from "../data/library.ts";
 import { useStore } from "../data/store.ts";
 import { householdZone } from "../data/zone.ts";
 import { playerParams } from "../player/playback.ts";
+import { LibrarySortBar } from "../recordings/LibrarySortBar.tsx";
 import { useLibraryView } from "../recordings/use-recordings.ts";
 import { useTheme } from "../theme/theme.ts";
 import { Chip } from "../ui/Chip.tsx";
@@ -34,7 +40,7 @@ import { type Spotlight, useSpotlight, useSpotlit } from "./spotlight.ts";
 import { CardRowBones, TvSkeleton, TvStatus, TvTitle } from "./TvStatus.tsx";
 import { groupHref, recordingHref } from "../routes.ts";
 
-/** The place a shelf stands for, when it holds more than one recording. */
+/** The place a shelf stands for, when it has a page of its own. */
 interface ShelfPlace {
   readonly key: string;
   readonly count: number;
@@ -69,12 +75,14 @@ const HEADER_KEYS = {
   scheduled: "go:scheduled",
   series: "go:series",
   problems: "go:problems",
-  newest: "order:newest",
-  date: "order:date",
-  channel: "order:channel",
-  az: "order:az",
-  za: "order:za",
 } as const;
+
+/** Focus keys of the grouping and sort buttons (LibrarySortBar). */
+const SORT_BAR_KEYS = [
+  ...libraryGroupings.map((by) => `by:${by}`),
+  ...showOrders.map((shows) => `shows:${shows}`),
+  "sort",
+];
 
 /** The picture behind the shelves: the focused card's. Only it redraws as focus moves. */
 const LibraryBackdrop = ({
@@ -115,7 +123,7 @@ const Shelf = memo(function Shelf({
   readonly entries: ReadonlyMap<string, RecordingEntry>;
   /** What asks for focus now (useReturnFocus). */
   readonly target: string | undefined;
-  /** The show or collection the shelf holds: a "See all" card at its end opens it. */
+  /** The show, day or channel the shelf holds: a "See all" card at its end opens it. */
   readonly place: ShelfPlace | undefined;
   readonly onOpen: (card: LibraryCard) => void;
   readonly onPlay: (card: LibraryCard) => void;
@@ -285,9 +293,10 @@ const LibrarySkeleton = () => {
 
 /**
  * TV recordings library: what is recording
- * now leads, then a shelf per place (the phone's and the web's grouping) by name, or per day or
- * channel, as the header's second row says (remembered on this TV), newest first. OK opens the recording's page
- * (a long press plays it); a shelf that is one show ends in a card that opens the show's page.
+ * now leads, then a shelf per place (the phone's and the web's grouping), day or channel, as the
+ * header's second row says, and in the order its Sort button says (both remembered on this TV).
+ * OK opens the recording's page (a long press plays it); a shelf ends in a card that opens
+ * everything in it, except a show's with one recording.
  * Back from a page or the player brings focus back to what opened it. "Unwatched" hides what
  * the viewer finished.
  */
@@ -295,7 +304,8 @@ export const TvRecordings = () => {
   const router = useRouter();
   const { colors, em, fonts } = useTheme();
   const [filter, setFilter] = useState<LibraryFilter>("all");
-  const order = useStore(libraryOrderStore);
+  const sort = useStore(librarySortStore);
+  const flipped = isFlipped(sort);
   const spotlight = useSpotlight();
   const now = useNow(60_000);
   const library = useLibraryView(filter, now);
@@ -305,16 +315,15 @@ export const TvRecordings = () => {
   const cardOf = (entry: RecordingEntry) => libraryCard(entry, library.names, labels);
   const shown = library.groups.flatMap((group) => group.entries);
   const places =
-    order === "date"
-      ? dateShelves(shown, now, householdZone(), labels)
-      : order === "channel"
-        ? channelShelves(shown, library.channels, labels)
-        : orderedPlaces(library.groups, order).map((group) => ({
+    sort.by === "date"
+      ? dateShelves(shown, { now, timeZone: householdZone(), labels }, flipped)
+      : sort.by === "channel"
+        ? channelShelves(shown, { channels: library.channels, labels }, flipped)
+        : orderedShows(library.groups, sort).map((group) => ({
             key: group.key,
             title: group.name,
-            entries: group.entries,
+            entries: showsOldestFirst(sort) ? group.entries.toReversed() : group.entries,
           }));
-  const byName = order !== "date" && order !== "channel";
   // What records now leads; a place's shelf holds the rest, ending in the place when it has more.
   const shelves: readonly LibraryShelf[] = [
     ...(library.running.length === 0
@@ -336,7 +345,7 @@ export const TvRecordings = () => {
           key: group.key,
           title: group.title,
           cards,
-          place: byName && count > 1 ? { key: group.key, count } : undefined,
+          place: sort.by === "title" && count === 1 ? undefined : { key: group.key, count },
         },
       ];
     }),
@@ -346,7 +355,7 @@ export const TvRecordings = () => {
     ...(shelf.place === undefined ? [] : [placeFocusKey(shelf.place.key)]),
   ]);
   const { target, opening } = useReturnFocus({
-    keys: [...Object.values(HEADER_KEYS), ...cardKeys],
+    keys: [...Object.values(HEADER_KEYS), ...SORT_BAR_KEYS, ...cardKeys],
     first: loading ? undefined : (shelves[0]?.cards[0]?.recordingId ?? HEADER_KEYS.all),
   });
 
@@ -446,27 +455,8 @@ export const TvRecordings = () => {
                   />
                 </View>
               </View>
-              <View
-                accessibilityRole="radiogroup"
-                accessibilityLabel={m.recordings_view_label()}
-                style={{
-                  flexDirection: "row",
-                  gap: 0.6 * em,
-                  paddingLeft: CARD_LIFT_ROOM * em,
-                  marginTop: -1.4 * em,
-                }}
-              >
-                {libraryOrders().map((item) => (
-                  <FocusButton
-                    key={item.order}
-                    label={item.label}
-                    variant={order === item.order ? "default" : "ghost"}
-                    size={0.85}
-                    preferredFocus={target === HEADER_KEYS[item.order]}
-                    onFocus={() => spotlight.set(undefined)}
-                    onPress={() => libraryOrderStore.set(item.order)}
-                  />
-                ))}
+              <View style={{ paddingLeft: CARD_LIFT_ROOM * em, marginTop: -1.4 * em }}>
+                <LibrarySortBar target={target} onFocus={() => spotlight.set(undefined)} />
               </View>
               {empty ? (
                 <View

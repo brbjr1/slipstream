@@ -1,19 +1,32 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
-import { channelMark, isPlayable, type RuleId } from "@slipstream/domain";
+import {
+  channelMark,
+  flipSort,
+  isFlipped,
+  isPlayable,
+  type LibraryGrouping,
+  libraryOrder,
+  type LibrarySort,
+  orderedShows,
+  readLibrarySort,
+  type RuleId,
+  showsOldestFirst,
+  writeLibrarySort,
+} from "@slipstream/domain";
 import {
   useCreateSeriesCollection,
   useDeclineOffer,
   useUndoSeriesCollection,
 } from "~/api/mutations.ts";
 import { dayPill, m, pathLabels } from "@slipstream/i18n";
-import { keep } from "~/shell/kept-choice.ts";
+import { keep, readKept } from "~/shell/kept-choice.ts";
 import { storageKeys } from "~/storage-keys.ts";
 import { announce } from "~/ui/announce-store.ts";
 import { Artwork } from "~/ui/artwork/artwork.tsx";
 import { Badge, Chip, SearchField, Segmented } from "~/ui/controls.tsx";
 import { Icon } from "~/ui/icon.tsx";
-import { AddIcon, GuideIcon, RulesIcon } from "~/ui/icons.ts";
+import { AddIcon, ChevronDownIcon, ChevronUpIcon, GuideIcon, RulesIcon } from "~/ui/icons.ts";
 import { Section, Wrap } from "~/ui/page.tsx";
 import { SectionedGrid } from "~/ui/sectioned-grid.tsx";
 import { Button } from "~/ui/primitives/button.tsx";
@@ -22,14 +35,14 @@ import { placeholderList, rememberedList } from "~/ui/skeleton-state.ts";
 import { EmptyState, ErrorState } from "~/ui/states.tsx";
 import { useNow } from "~/ui/use-now.ts";
 import { cn } from "~/ui/utils.ts";
+import { DeleteShowButton } from "./delete-show.tsx";
 import { tileGrid } from "./grids.ts";
-import { libraryGroups, type LibraryGroup, newestFirst } from "./groups.ts";
+import { libraryGroups, type LibraryGroup } from "./groups.ts";
 import {
   filterRecordings,
   groupRecordings,
   type LibraryContext,
   type LibraryFilter,
-  type LibraryView,
 } from "./library.ts";
 import { type SeriesOffer, seriesOffers } from "./offers.ts";
 import { type LibraryData, useLibraryData } from "./queries.ts";
@@ -152,22 +165,22 @@ const placeholderGroup = (index: number): LibraryGroup => ({
   newCount: 0,
 });
 
-/** Library › Newest and A to Z (SPEC §7.5): Recording now, Collections, Shows & films. */
+/** Library › By title (SPEC §7.5): Recording now, Collections, Shows & films. */
 function CollectionsView({
   data,
   shown,
-  newest,
+  sort,
 }: {
   data: LibraryData;
   shown: LibraryData["recordings"];
-  newest: boolean;
+  sort: LibrarySort;
 }) {
   // The offers answered on this page (declined or grouped), by rule, until the answers refetch.
   const [answered, setAnswered] = useState<ReadonlySet<RuleId>>(new Set());
-  const groups = useMemo(() => {
-    const byName = libraryGroups(shown, data.collections, pathLabels());
-    return newest ? newestFirst(byName) : byName;
-  }, [shown, data.collections, newest]);
+  const groups = useMemo(
+    () => orderedShows(libraryGroups(shown, data.collections, pathLabels()), sort),
+    [shown, data.collections, sort],
+  );
   // Drawn from the last answers while loading when this browser kept all of them (SPEC §6.2).
   const known = data.collectionsKnown;
   const collections = rememberedList(
@@ -241,16 +254,24 @@ function CollectionsView({
   );
 }
 
+/** What the Sort button says aloud, by order: as it is, and turned round. */
+const sortSpoken = {
+  name: [m.recordings_sort_az, m.recordings_sort_za],
+  recorded: [m.recordings_sort_newest, m.recordings_sort_oldest],
+  date: [m.recordings_sort_newest, m.recordings_sort_oldest],
+  channel: [m.recordings_sort_lowest, m.recordings_sort_highest],
+} as const;
+
 /**
- * Recordings › Library (SPEC §8.4): toolbar (search, group-by, All / Unwatched / Mine), then the
- * view. Filters live in the URL so Back restores them, and the browser keeps the last ones.
+ * Recordings › Library (SPEC §8.4): toolbar (search, group-by, Sort, All / Unwatched / Mine), then
+ * the view. Filters live in the URL so Back restores them, and the browser keeps the last ones.
  */
 export function LibraryPage({
   view,
   filter,
   query,
 }: {
-  view: LibraryView;
+  view: LibraryGrouping;
   filter: LibraryFilter;
   query: string;
 }) {
@@ -258,8 +279,15 @@ export function LibraryPage({
   const now = useNow(30_000);
   const loading = data.loading;
   const navigate = useNavigate();
-  const setSearch = (next: { group?: LibraryView; filter?: LibraryFilter; q?: string }) => {
-    if (next.group) keep(storageKeys.libraryView, next.group);
+  const [kept, setKept] = useState(() => readLibrarySort(readKept(storageKeys.libraryView)));
+  const sort = useMemo(() => ({ ...kept, by: view }), [kept, view]);
+  const flipped = isFlipped(sort);
+  const setSort = (next: LibrarySort) => {
+    keep(storageKeys.libraryView, writeLibrarySort(next));
+    setKept(next);
+  };
+  const setSearch = (next: { group?: LibraryGrouping; filter?: LibraryFilter; q?: string }) => {
+    if (next.group) setSort({ ...sort, by: next.group });
     if (next.filter) keep(storageKeys.libraryFilter, next.filter);
     void navigate({
       to: "/recordings",
@@ -297,8 +325,8 @@ export function LibraryPage({
   const showRunning = filter === "all" && query === "" && running.length > 0;
 
   // A search lists dates, not collections.
-  const places = view === "newest" || view === "collections";
-  const flat = !places ? view : query === "" ? "collections" : "date";
+  const flat = view !== "title" ? view : query === "" ? "collections" : "date";
+  const turned = view === "title" ? showsOldestFirst(sort) : flipped;
   const grouped = useMemo(
     () =>
       flat === "collections"
@@ -307,9 +335,18 @@ export function LibraryPage({
             shown.filter((entry) => entry.state !== "recording" || !showRunning),
             flat,
             context,
+            turned,
           ),
-    [flat, shown, showRunning, context],
+    [flat, shown, showRunning, context, turned],
   );
+  // What Delete… beside a heading is about: everything there, also what is watched or running,
+  // but only the reader's own under Mine. A search shows too little of a day to delete it.
+  const whole = useMemo(() => {
+    if (flat === "collections" || query !== "" || me === undefined) return undefined;
+    const mine = filter === "mine" ? "mine" : "all";
+    const all = filterRecordings(library, { filter: mine, query, user: me, context });
+    return new Map(groupRecordings(all, flat, context).map((group) => [group.key, group.items]));
+  }, [flat, library, me, filter, query, context]);
   let body;
   if (data.error) {
     body = (
@@ -396,7 +433,7 @@ export function LibraryPage({
           </Section>
         ) : null}
         {flat === "collections" ? (
-          <CollectionsView data={data} shown={shown} newest={view === "newest"} />
+          <CollectionsView data={data} shown={shown} sort={sort} />
         ) : (
           <SectionedGrid
             sections={grouped.map((group) => ({
@@ -409,7 +446,10 @@ export function LibraryPage({
                   </span>
                 </>
               ),
-              items: group.items.toReversed(),
+              actions: (
+                <DeleteShowButton quiet name={group.title} entries={whole?.get(group.key) ?? []} />
+              ),
+              items: turned && flat === "date" ? group.items : group.items.toReversed(),
             }))}
             grid={tileGrid}
             itemKey={(entry) => entry.id}
@@ -438,17 +478,37 @@ export function LibraryPage({
               value={query}
               onChange={(event) => setSearch({ q: event.currentTarget.value })}
             />
-            <Segmented<LibraryView>
+            <Segmented<LibraryGrouping>
               label={m.recordings_view_label()}
               value={view}
               onChange={(group) => setSearch({ group })}
               segments={[
-                { value: "newest", label: m.recordings_order_newest() },
-                { value: "collections", label: m.recordings_order_az() },
-                { value: "channel", label: m.recordings_group_channel() },
+                { value: "title", label: m.recordings_group_title() },
                 { value: "date", label: m.recordings_group_date() },
+                { value: "channel", label: m.recordings_group_channel() },
               ]}
             />
+            {view === "title" ? (
+              <Segmented<LibrarySort["shows"]>
+                label={m.recordings_order_label()}
+                value={sort.shows}
+                onChange={(shows) => setSort({ ...sort, shows })}
+                segments={[
+                  { value: "name", label: m.recordings_order_name() },
+                  { value: "recorded", label: m.recordings_order_recorded() },
+                ]}
+              />
+            ) : null}
+            <Button
+              variant="ghost"
+              aria-label={sortSpoken[libraryOrder(sort)][flipped ? 1 : 0]()}
+              onClick={() => setSort(flipSort(sort))}
+            >
+              <span className="inline-flex items-center gap-1.5">
+                {m.recordings_sort()}
+                <Icon icon={flipped ? ChevronUpIcon : ChevronDownIcon} size={16} />
+              </span>
+            </Button>
             <div
               role="group"
               aria-label={m.recordings_filter_label()}

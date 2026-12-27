@@ -15,7 +15,7 @@ export const storageKeys = {
   miniPlayer: `${prefix}mini-player`,
   /** Which channels the guide shows. */
   channelFilter: `${prefix}channel-filter`,
-  /** How the Recordings library is grouped. */
+  /** How the Recordings library is grouped and sorted (`writeLibrarySort`). */
   libraryView: `${prefix}library-view`,
   /** Which recordings the library shows: all, unwatched or mine. */
   libraryFilter: `${prefix}library-filter`,

@@ -34,9 +34,12 @@ export function PageHeader({
 /** A section's head: an `h2`, an optional "more" link (also the windowed grid's section heads). */
 export function SectionHead({
   title,
+  actions,
   more,
 }: {
   title: ReactNode;
+  /** Buttons at the heading's end. */
+  actions?: ReactNode;
   /** The section's "more" link: label and where it goes. */
   more?: { readonly label: string; readonly to: NonNullable<LinkProps["to"]> } | undefined;
 }) {
@@ -45,6 +48,7 @@ export function SectionHead({
       <h2 className="section-head-title type-h2">
         {typeof title === "string" ? <span className="section-head-text">{title}</span> : title}
       </h2>
+      {actions}
       {more ? (
         <Link to={more.to} className="section-more">
           {more.label}
@@ -58,18 +62,21 @@ export function SectionHead({
 /** A section with its head: an `h2`, an optional "more" link. Sections are 40 px apart. */
 export function Section({
   title,
+  actions,
   more,
   children,
   className,
   ...props
 }: Omit<ComponentProps<"section">, "title"> & {
   title?: ReactNode;
+  /** Buttons at the heading's end. */
+  actions?: ReactNode;
   /** The section's "more" link: label and where it goes. */
   more?: { readonly label: string; readonly to: NonNullable<LinkProps["to"]> };
 }) {
   return (
     <section className={cn("section", className)} {...props}>
-      {title === undefined ? null : <SectionHead title={title} more={more} />}
+      {title === undefined ? null : <SectionHead title={title} actions={actions} more={more} />}
       {children}
     </section>
   );

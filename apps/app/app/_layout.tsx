@@ -29,7 +29,7 @@ import { connectQueryToApp } from "../src/api/app-state.ts";
 import { usePendingDeviceLink } from "../src/approve/use-pending-link.ts";
 import { applyDeviceLocale, useFollowDeviceLanguage } from "../src/i18n/locale.ts";
 import { channelFilterStore } from "../src/data/channel-filter.ts";
-import { libraryOrderStore } from "../src/data/library.ts";
+import { librarySortStore } from "../src/data/library.ts";
 import { playerPrefs } from "../src/player/player-prefs.ts";
 import { recentSearches } from "../src/search/use-search.ts";
 import { lastUsedAccount } from "../src/session/accounts.ts";
@@ -50,7 +50,7 @@ LogBox.ignoreLogs([/Dependencies should only be used on the web/u]);
 // This device's player Fit/Fill and quality, its channel filter and its recent searches; empty until they are read.
 void playerPrefs.load(SecureStore);
 void channelFilterStore.load(SecureStore);
-void libraryOrderStore.load(SecureStore);
+void librarySortStore.load(SecureStore);
 void recentSearches.load(SecureStore);
 SplashScreen.preventAutoHideAsync().catch(() => undefined);
 

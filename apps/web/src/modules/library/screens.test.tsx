@@ -286,14 +286,14 @@ describe("recording detail of a repeat that replaced its original", () => {
 
 describe("library", () => {
   it("shows Recording now, then collections, then shows and films", async () => {
-    const view = await render(<LibraryPage view="collections" filter="all" query="" />);
+    const view = await render(<LibraryPage view="title" filter="all" query="" />);
     await view.waitFor(() => expect(view.text()).toContain("Recording now"));
     expect(view.host.querySelector("a[aria-label='Formel 1']")).not.toBeNull();
     expect(view.text()).toContain("Shows & films");
   });
 
   it("offers to group a scattering series recording, and never again after No thanks", async () => {
-    const view = await render(<LibraryPage view="collections" filter="all" query="" />);
+    const view = await render(<LibraryPage view="title" filter="all" query="" />);
     const offer = () => view.host.querySelector("[data-offer='live-f1-academy']");
     await view.waitFor(() => expect(offer()).not.toBeNull());
     expect(offer()?.textContent).toContain("is in 3 places. Group it?");
@@ -305,7 +305,7 @@ describe("library", () => {
   });
 
   it("groups a series recording's programmes in a collection that follows it", async () => {
-    const view = await render(<LibraryPage view="collections" filter="all" query="" />);
+    const view = await render(<LibraryPage view="title" filter="all" query="" />);
     await view.waitFor(() => expect(view.button("Group them")).toBeDefined());
     await view.click(view.button("Group them"));
     await view.waitFor(() =>
@@ -316,7 +316,7 @@ describe("library", () => {
   });
 
   it("explains an empty search and offers to clear it", async () => {
-    const view = await render(<LibraryPage view="collections" filter="all" query="zzzz" />);
+    const view = await render(<LibraryPage view="title" filter="all" query="zzzz" />);
     await view.waitFor(() => expect(view.text()).toContain("Nothing matches “zzzz”"));
     expect(view.button("Clear filters")).toBeDefined();
   });
@@ -326,6 +326,12 @@ describe("library", () => {
 const item = (name: string) =>
   [...document.querySelectorAll<HTMLElement>("[role^=menuitem]")].find(
     (element) => element.textContent?.trim() === name,
+  );
+
+/** The Delete dialog's "All n" button. */
+const deleteAll = () =>
+  [...document.querySelectorAll<HTMLElement>("[role=dialog] button")].find((button) =>
+    button.textContent?.startsWith("All "),
   );
 
 describe("a recording card's ⋯ menu", () => {
@@ -344,7 +350,7 @@ describe("a recording card's ⋯ menu", () => {
   };
 
   it("keeps it forever and opens the detail with the Delete question", async () => {
-    const view = await render(<LibraryPage view="collections" filter="all" query="" />);
+    const view = await render(<LibraryPage view="title" filter="all" query="" />);
     await openMenu(view);
     await view.waitFor(() => expect(item("Keep forever")).toBeDefined());
     expect(item("Details")).toBeDefined();
@@ -361,7 +367,7 @@ describe("a recording card's ⋯ menu", () => {
   });
 
   it("marks it watched, then unwatched again", async () => {
-    const view = await render(<LibraryPage view="collections" filter="all" query="" />);
+    const view = await render(<LibraryPage view="title" filter="all" query="" />);
     const stateOf = () =>
       view.server.data.playback.find(
         (state) => state.target._tag === "Recording" && state.target.recordingId === id,
@@ -381,12 +387,29 @@ describe("a recording card's ⋯ menu", () => {
   });
 
   it("remembers how the library is grouped and filtered", async () => {
-    const view = await render(<LibraryPage view="collections" filter="all" query="" />);
+    const view = await render(<LibraryPage view="title" filter="all" query="" />);
     await view.waitFor(() => expect(view.button("Unwatched")).toBeDefined());
     await view.click(view.button("Unwatched"));
     await view.click(view.button("By date") ?? view.button("Date"));
     expect(readKept(storageKeys.libraryFilter)).toBe("unwatched");
-    expect(readKept(storageKeys.libraryView)).toBe("date");
+    expect(readKept(storageKeys.libraryView)).toBe("date recorded");
+  });
+
+  it("turns each order round on its own and deletes everything of a day", async () => {
+    const view = await render(<LibraryPage view="date" filter="all" query="" />);
+    const sort = (says: string) =>
+      view.host.querySelector<HTMLElement>(`button[aria-label='Sort: ${says}']`);
+    await view.waitFor(() => expect(sort("newest first")).not.toBeNull());
+    await view.click(sort("newest first") ?? undefined);
+    expect(sort("oldest first")).not.toBeNull();
+    expect(readKept(storageKeys.libraryView)).toBe("date recorded date");
+    const remove = view.host.querySelector<HTMLElement>("button[aria-label^='Delete recordings']");
+    expect(remove).not.toBeNull();
+    const before = view.server.data.recordings.length;
+    await view.click(remove ?? undefined);
+    await view.waitFor(() => expect(deleteAll()).toBeDefined());
+    await view.click(deleteAll());
+    await view.waitFor(() => expect(view.server.data.recordings.length).toBeLessThan(before));
   });
 
   it("opens only the pressed card's menu as a sheet on phones", async () => {

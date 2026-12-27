@@ -1,7 +1,6 @@
-import { useNavigate } from "@tanstack/react-router";
 import { useRef, useState } from "react";
-import { deletedWith, type ShowDeletion } from "@slipstream/domain";
-import { m } from "@slipstream/i18n";
+import { deletedWith, groupKeyOf, type ShowDeletion } from "@slipstream/domain";
+import { m, pathLabels } from "@slipstream/i18n";
 import { useDeleteRecordings } from "~/api/mutations.ts";
 import { formatBytes } from "~/i18n/formats.ts";
 import { Dialog } from "~/ui/dialog.tsx";
@@ -17,11 +16,21 @@ const labels = {
 } as const satisfies Record<ShowDeletion, unknown>;
 
 /**
- * "Delete…" on a group page: only the watched recordings or all of them, each with how many and
- * how much room. Nothing without a finished recording to delete.
+ * "Delete…" for a show, a channel or a day: only the watched recordings or all of them, each with
+ * how many, how much room and from how many shows. Nothing without a finished recording to
+ * delete. `onEmptied` runs when all of it is gone; `quiet` is the small one beside a heading.
  */
-export function DeleteShowButton({ name, entries }: { name: string; entries: readonly Entry[] }) {
-  const navigate = useNavigate();
+export function DeleteShowButton({
+  name,
+  entries,
+  onEmptied,
+  quiet = false,
+}: {
+  name: string;
+  entries: readonly Entry[];
+  onEmptied?: () => void;
+  quiet?: boolean;
+}) {
   const remove = useDeleteRecordings();
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement | null>(null);
@@ -30,25 +39,23 @@ export function DeleteShowButton({ name, entries }: { name: string; entries: rea
     return gone.length === 0 ? [] : [{ what, gone }];
   });
   if (choices.length === 0) return null;
-  const confirm = (gone: readonly Entry[]) =>
-    remove.mutate(
-      gone.map((entry) => entry.id),
-      {
-        onSuccess: () => {
-          toast({ title: m.library_deleted_count({ count: gone.length }) });
-          setOpen(false);
-          if (gone.length === entries.length) void navigate({ to: "/recordings", replace: true });
-        },
-        onError: () => {
-          toast({ title: m.library_action_failed(), type: "error" });
-          setOpen(false);
-        },
-      },
-    );
+  const confirm = (gone: readonly Entry[]) => {
+    // The heading this sits beside may go with its recordings: the promise still answers then.
+    void remove
+      .mutateAsync(gone.map((entry) => entry.id))
+      .then(() => {
+        toast({ title: m.library_deleted_count({ count: gone.length }) });
+        if (gone.length === entries.length) onEmptied?.();
+      })
+      .catch(() => toast({ title: m.library_action_failed(), type: "error" }))
+      .finally(() => setOpen(false));
+  };
   return (
     <>
       <Button
         ref={button}
+        {...(quiet ? ({ size: "sm", variant: "ghost" } as const) : {})}
+        aria-label={quiet ? m.library_delete_from({ name }) : undefined}
         icon={<Icon icon={DeleteIcon} size={16} />}
         onClick={() => setOpen(true)}
       >
@@ -69,20 +76,22 @@ export function DeleteShowButton({ name, entries }: { name: string; entries: rea
       >
         <div className="grid gap-3 p-5.5">
           <p className="text-[14px] text-fg-2">{m.library_delete_show_stays()}</p>
-          {choices.map(({ what, gone }) => (
-            <Button
-              key={what}
-              variant="danger"
-              disabled={remove.isPending}
-              icon={<Icon icon={DeleteIcon} size={16} />}
-              onClick={() => confirm(gone)}
-            >
-              {labels[what]({
-                count: gone.length,
-                size: formatBytes(gone.reduce((sum, entry) => sum + entry.sizeBytes, 0)),
-              })}
-            </Button>
-          ))}
+          {choices.map(({ what, gone }) => {
+            const size = formatBytes(gone.reduce((sum, entry) => sum + entry.sizeBytes, 0));
+            const text = labels[what]({ count: gone.length, size });
+            const shows = new Set(gone.map((entry) => groupKeyOf(entry, pathLabels()))).size;
+            return (
+              <Button
+                key={what}
+                variant="danger"
+                disabled={remove.isPending}
+                icon={<Icon icon={DeleteIcon} size={16} />}
+                onClick={() => confirm(gone)}
+              >
+                {shows > 1 ? m.library_delete_shows({ what: text, shows }) : text}
+              </Button>
+            );
+          })}
         </div>
       </Dialog>
     </>

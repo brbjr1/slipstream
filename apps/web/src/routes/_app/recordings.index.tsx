@@ -1,10 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { libraryGroupings, readLibrarySort } from "@slipstream/domain";
 import { LibraryPage } from "~/modules/library/library-page.tsx";
 import { readKept } from "~/shell/kept-choice.ts";
 import { compact, optionalEnum, optionalString } from "~/shell/search.ts";
 import { storageKeys } from "~/storage-keys.ts";
 
-const views = ["newest", "collections", "channel", "date"] as const;
 const filters = ["all", "unwatched", "mine"] as const;
 
 /**
@@ -14,7 +14,7 @@ const filters = ["all", "unwatched", "mine"] as const;
 export const Route = createFileRoute("/_app/recordings/")({
   validateSearch: (search: Record<string, unknown>) =>
     compact({
-      group: optionalEnum(search["group"], views),
+      group: optionalEnum(search["group"], libraryGroupings),
       filter: optionalEnum(search["filter"], filters),
       q: optionalString(search["q"]),
     }),
@@ -25,7 +25,7 @@ function Page() {
   const search = Route.useSearch();
   return (
     <LibraryPage
-      view={search.group ?? optionalEnum(readKept(storageKeys.libraryView), views) ?? "newest"}
+      view={search.group ?? readLibrarySort(readKept(storageKeys.libraryView)).by}
       filter={search.filter ?? optionalEnum(readKept(storageKeys.libraryFilter), filters) ?? "all"}
       query={search.q ?? ""}
     />
