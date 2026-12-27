@@ -151,7 +151,7 @@ const makeRules = Effect.gen(function* () {
   const check = (input: typeof RuleInput.Type) =>
     Effect.gen(function* () {
       const problems = ruleProblems(input);
-      problems.push(...(yield* slowTitleProblems(read, input.matcher)));
+      if (problems.length === 0) problems.push(...(yield* slowTitleProblems(read, input.matcher)));
       if (input.collectionId !== undefined) {
         const [collection] = yield* read
           .select({ id: collections.id })
@@ -286,11 +286,11 @@ const makeRules = Effect.gen(function* () {
 
   const preview = (actor: User, input: typeof RuleInput.Type, until: Instant | undefined) =>
     Effect.gen(function* () {
-      // A bad draft (an unsafe regex above all) is refused before anything matches it. Previews
-      // then obey the same access as saving: no recording rights, no preview, and a restricted
-      // profile sees only matches on its own channels.
-      yield* check(input);
+      // Previews obey the same access as saving: no recording rights, no preview, and a restricted
+      // profile sees only matches on its own channels. A bad draft (an unsafe regex above all) is
+      // then refused before anything matches it.
       const viewer = yield* allowed(actor, input);
+      yield* check(input);
       const now = yield* Clock.currentTimeMillis;
       const end =
         until === undefined ? now + PLANNING_HORIZON_MILLIS : DateTime.toEpochMillis(until);
@@ -587,8 +587,8 @@ const makeRules = Effect.gen(function* () {
     get: visible,
     create: (actor: User, input: typeof RuleInput.Type) =>
       Effect.gen(function* () {
-        yield* check(input);
         yield* allowed(actor, input);
+        yield* check(input);
         const rule: Rule = {
           ...input,
           id: RuleId.make(newId()),
@@ -615,8 +615,8 @@ const makeRules = Effect.gen(function* () {
           ...rest,
           ...(target === undefined ? {} : { collectionId: target }),
         };
-        yield* check(next);
         yield* allowed(actor, next);
+        yield* check(next);
         yield* save(actor, next, current);
         yield* replan;
         return next;

@@ -5,6 +5,7 @@
  * stored one runs without a limit and a rule never silently stops matching.
  */
 import { createContext, Script } from "node:vm";
+import { inArray } from "drizzle-orm";
 import { Effect } from "effect";
 import type { InputProblem } from "@slipstream/api";
 import {
@@ -13,11 +14,17 @@ import {
   normaliseText,
   regexSubjectMaxLength,
 } from "@slipstream/domain";
+import { onLiveChannel } from "../channels/lineup.ts";
 import type { Database } from "../db/client.ts";
-import { programmes } from "../db/schema.ts";
+import { channels, programmes } from "../db/schema.ts";
 
 /** What all patterns of one matcher may take together; ordinary ones need a few milliseconds. */
 const LIMIT_MILLIS = 250;
+
+/** The longest texts a guide can send, for a pattern that today's titles don't slow down. */
+const LONG_TEXTS = ["a", "a ", "1"].map((part) =>
+  part.repeat(regexSubjectMaxLength).slice(0, regexSubjectMaxLength),
+);
 
 const script = new Script("for (const text of texts) regex.exec(text);");
 
@@ -39,7 +46,11 @@ export const runInTime = (
   });
 };
 
-/** The problem to report when the matcher's regexes are too slow for the guide as it is now. */
+/**
+ * The problem to report when the matcher's regexes are too slow for the guide as it is now. Only
+ * the matcher's own channels are read, which the caller has checked the actor may see: how long
+ * it takes must tell nothing about the others.
+ */
 export const slowTitleProblems = (db: Database, matcher: Matcher) =>
   Effect.gen(function* () {
     const patterns = matcher.title.flatMap((condition) => {
@@ -51,11 +62,13 @@ export const slowTitleProblems = (db: Database, matcher: Matcher) =>
     const rows = yield* db
       .select({ title: programmes.title, subtitle: programmes.subtitle })
       .from(programmes)
+      .innerJoin(channels, onLiveChannel(programmes.guideChannelId))
+      .where(matcher.channels.length === 0 ? undefined : inArray(channels.id, matcher.channels))
       .pipe(Effect.orDie);
     const texts = rows
       .flatMap(({ title, subtitle }) => (subtitle === null ? [title] : [title, subtitle]))
       .map((text) => normaliseText(text).slice(0, regexSubjectMaxLength));
-    return runInTime(patterns, texts)
+    return runInTime(patterns, [...LONG_TEXTS, ...texts])
       ? []
       : [{ path: "matcher.title", code: "unsafeRegex" } satisfies InputProblem];
   });

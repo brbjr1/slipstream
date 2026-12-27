@@ -102,10 +102,8 @@ export const collectionProblems = (input: typeof CollectionInput.Type): Array<In
 
 const checkWith = (db: Database) => (input: typeof CollectionInput.Type) =>
   Effect.gen(function* () {
-    const problems = [
-      ...collectionProblems(input),
-      ...(yield* slowTitleProblems(db, input.matcher)),
-    ];
+    const problems = collectionProblems(input);
+    if (problems.length === 0) problems.push(...(yield* slowTitleProblems(db, input.matcher)));
     if (problems.length > 0) return yield* new InvalidInput({ problems });
   });
 

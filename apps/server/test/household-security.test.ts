@@ -285,13 +285,24 @@ const titlePattern = (pattern: string) => ({
 
 describe("rule previews", () => {
   it("refuse a pattern that is too slow for the guide, in a collection too", async () => {
-    const rows = await server.run(server.db.read.select().from(programmes).limit(40));
-    const long = rows.map(({ rowid: _, ...row }) => ({
-      ...row,
-      id: `long-${row.id}`,
-      start: row.start + 1,
-      title: "a".repeat(300),
-    }));
+    const [channel] = await server.run(
+      server.db.read.select().from(channelRows).where(eq(channelRows.id, news.id)),
+    );
+    const rows = await server.run(
+      server.db.read
+        .select()
+        .from(programmes)
+        .where(eq(programmes.guideChannelId, channel?.guideChannelId ?? ""))
+        .limit(30),
+    );
+    const long = rows.flatMap(({ rowid: _, ...row }) =>
+      Array.from({ length: 10 }, (_item, copy) => ({
+        ...row,
+        id: `long-${copy}-${row.id}`,
+        start: row.start + 1 + copy,
+        title: `zz${"a".repeat(298)}`,
+      })),
+    );
     await server.run(server.db.write.insert(programmes).values(long));
     const preview = (pattern: string) =>
       admin.request("POST", "/api/rules/preview", {
@@ -303,6 +314,19 @@ describe("rule previews", () => {
     const collection = { ...draftCollection, matcher: titlePattern("^.*.*.*!") };
     const draft = await admin.request("POST", "/api/collections", collection);
     expect([draft.status, draft.json]).toMatchObject([422, refused]);
+    // Who may not record is refused before any pattern runs.
+    const { browser } = await guest("trier", { channelIds: [news.id], mayRecord: false });
+    const refusedFirst = await browser.request("POST", "/api/rules/preview", {
+      rule: { ...rule(), matcher: titlePattern("^.*.*.*!") },
+    });
+    expect(refusedFirst.status).toBe(403);
+    // How slow a pattern is on a channel the rule doesn't name stays unknown.
+    const hidden = "^zz.*.*.*!";
+    const onF1 = { ...titlePattern(hidden), channels: [f1.id] };
+    const own = { rule: { ...rule(), matcher: titlePattern(hidden) } };
+    const other = { rule: { ...rule(), matcher: onF1 } };
+    expect((await admin.request("POST", "/api/rules/preview", own)).status).toBe(422);
+    expect((await admin.request("POST", "/api/rules/preview", other)).status).toBe(200);
     expect((await preview("^(?<series>.+?): (?<episode>.+)$")).status).toBe(200);
     await server.run(server.db.write.delete(programmes).where(like(programmes.id, "long-%")));
   });
