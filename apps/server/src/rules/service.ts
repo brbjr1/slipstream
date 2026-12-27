@@ -83,6 +83,7 @@ import {
   resolveCollection,
 } from "../recordings/store.ts";
 import { toRule } from "./store.ts";
+import { slowTitleProblems } from "./slow-titles.ts";
 
 /**
  * Editor checks for a rule: its matcher (including regexes that could backtrack without end,
@@ -150,6 +151,7 @@ const makeRules = Effect.gen(function* () {
   const check = (input: typeof RuleInput.Type) =>
     Effect.gen(function* () {
       const problems = ruleProblems(input);
+      problems.push(...(yield* slowTitleProblems(read, input.matcher)));
       if (input.collectionId !== undefined) {
         const [collection] = yield* read
           .select({ id: collections.id })

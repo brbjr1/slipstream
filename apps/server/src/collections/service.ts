@@ -39,7 +39,7 @@ import {
 } from "@slipstream/domain";
 import { requireAdmin } from "../auth/service.ts";
 import { ServerConfig } from "../config.ts";
-import { Db } from "../db/client.ts";
+import { type Database, Db } from "../db/client.ts";
 import { collections, recordings, rules } from "../db/schema.ts";
 import { Guide } from "../guide/service.ts";
 import { loadViewer, seesCollection } from "../household/viewer.ts";
@@ -56,6 +56,7 @@ import {
   resolveCollection,
   toCollection,
 } from "../recordings/store.ts";
+import { slowTitleProblems } from "../rules/slow-titles.ts";
 
 /** A recording or upcoming programme that "also move similar ones" looks at. */
 interface SimilarSubject extends CollectionSubject {
@@ -99,13 +100,18 @@ export const collectionProblems = (input: typeof CollectionInput.Type): Array<In
   })),
 ];
 
-const check = (input: typeof CollectionInput.Type) => {
-  const problems = collectionProblems(input);
-  return problems.length === 0 ? Effect.void : Effect.fail(new InvalidInput({ problems }));
-};
+const checkWith = (db: Database) => (input: typeof CollectionInput.Type) =>
+  Effect.gen(function* () {
+    const problems = [
+      ...collectionProblems(input),
+      ...(yield* slowTitleProblems(db, input.matcher)),
+    ];
+    if (problems.length > 0) return yield* new InvalidInput({ problems });
+  });
 
 const makeCollections = Effect.gen(function* () {
   const { write, read } = yield* Db;
+  const check = checkWith(read);
   const config = yield* ServerConfig;
   const guide = yield* Guide;
   const bus = yield* EventBus;

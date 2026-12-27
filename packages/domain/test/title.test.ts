@@ -102,26 +102,6 @@ describe("regex safety", () => {
     }
   });
 
-  it("shares the budget between many slow patterns", () => {
-    const title = "a".repeat(300);
-    const start = performance.now();
-    for (let run = 0; run < 20_000; run += 1) {
-      const pattern = `^.*.*\\u0001${"y".repeat(run % 20)}`;
-      matchTitleCondition({ _tag: "Regex", pattern }, { title });
-    }
-    expect(performance.now() - start).toBeLessThan(5000);
-    expect(matchTitleCondition({ _tag: "Regex", pattern: "^F1" }, { title: "F1" })).toBeDefined();
-  });
-
-  it("lets a slow pattern rest instead of holding up the guide", () => {
-    const condition = { _tag: "Regex", pattern: "^.*.*.*\\u0001" } as const;
-    expect(regexHazard(condition.pattern)).toBeUndefined();
-    const title = "a".repeat(300);
-    const start = performance.now();
-    for (let run = 0; run < 2000; run += 1) matchTitleCondition(condition, { title });
-    expect(performance.now() - start).toBeLessThan(5000);
-  });
-
   it("compiles each pattern once and never an unsafe one", () => {
     expect(compileRegex("^(.+)+X$", false)).toBeUndefined();
     expect(compileRegex("^F1", false)).toBe(compileRegex("^F1", false));

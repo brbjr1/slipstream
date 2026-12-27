@@ -9,7 +9,7 @@
  */
 import { statSync } from "node:fs";
 import { join } from "node:path";
-import { eq } from "drizzle-orm";
+import { eq, like } from "drizzle-orm";
 import { DateTime, Effect, Layer, Logger } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { startFakeSource, type RunningFakeSource } from "@slipstream/fake-source";
@@ -19,6 +19,7 @@ import { databaseFile } from "../src/db/client.ts";
 import {
   captures,
   channels as channelRows,
+  programmes,
   recordingOwners,
   recordings,
   segments,
@@ -276,7 +277,36 @@ const rule = () => {
   };
 };
 
+/** The rule's matcher with a title regex instead. */
+const titlePattern = (pattern: string) => ({
+  ...rule().matcher,
+  title: [{ _tag: "Regex", pattern }],
+});
+
 describe("rule previews", () => {
+  it("refuse a pattern that is too slow for the guide, in a collection too", async () => {
+    const rows = await server.run(server.db.read.select().from(programmes).limit(40));
+    const long = rows.map(({ rowid: _, ...row }) => ({
+      ...row,
+      id: `long-${row.id}`,
+      start: row.start + 1,
+      title: "a".repeat(300),
+    }));
+    await server.run(server.db.write.insert(programmes).values(long));
+    const preview = (pattern: string) =>
+      admin.request("POST", "/api/rules/preview", {
+        rule: { ...rule(), matcher: titlePattern(pattern) },
+      });
+    const refused = { problems: [{ path: "matcher.title", code: "unsafeRegex" }] };
+    const slow = await preview("^.*.*.*!");
+    expect([slow.status, slow.json]).toMatchObject([422, refused]);
+    const collection = { ...draftCollection, matcher: titlePattern("^.*.*.*!") };
+    const draft = await admin.request("POST", "/api/collections", collection);
+    expect([draft.status, draft.json]).toMatchObject([422, refused]);
+    expect((await preview("^(?<series>.+?): (?<episode>.+)$")).status).toBe(200);
+    await server.run(server.db.write.delete(programmes).where(like(programmes.id, "long-%")));
+  });
+
   it("refuse more title conditions than one rule needs", async () => {
     const draft = rule();
     const [condition] = draft.matcher.title;

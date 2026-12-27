@@ -286,48 +286,6 @@ export const regexHazard = (pattern: string): RegexHazard | undefined => {
   return bits > MAX_CHOICE_BITS ? "tooManyQuantifiers" : undefined;
 };
 
-/** A match that takes longer than this counts as slow; an ordinary one takes microseconds. */
-const SLOW_MATCH_MILLIS = 0.05;
-/** How much slow matching all patterns together may do within a window. */
-const SLOW_BUDGET_MILLIS = 500;
-/** A pattern with less slow matching than this never rests: a busy machine explains it. */
-const SLOW_SHARE_MILLIS = 20;
-const SLOW_WINDOW_MILLIS = 60_000;
-const SLOW_PATTERNS_MAX = 500;
-
-let slowWindow = { since: 0, spent: 0 };
-/** What each slow pattern spent in the window, and until when it rests, by flags and source. */
-const slowPatterns = new Map<string, { spent: number; restsUntil: number }>();
-
-/**
- * Runs a pattern on one text, within a budget: a rule runs on every title of the guide, so
- * patterns that pass {@link regexHazard} and are still slow would hold everyone up. Once the
- * budget is spent, the slow ones rest for a window; the others go on.
- */
-const execWithinBudget = (regex: RegExp, text: string): RegExpExecArray | null => {
-  const key = `${regex.flags}:${regex.source}`;
-  const start = performance.now();
-  if ((slowPatterns.get(key)?.restsUntil ?? 0) > start) return null;
-  const match = regex.exec(text);
-  const end = performance.now();
-  if (end - start <= SLOW_MATCH_MILLIS) return match;
-  if (start - slowWindow.since > SLOW_WINDOW_MILLIS) {
-    slowWindow = { since: start, spent: 0 };
-    for (const [other, entry] of slowPatterns) {
-      if (entry.restsUntil <= start) slowPatterns.delete(other);
-    }
-  }
-  const entry = slowPatterns.get(key) ?? { spent: 0, restsUntil: 0 };
-  slowWindow.spent += end - start;
-  entry.spent += end - start;
-  if (slowWindow.spent > SLOW_BUDGET_MILLIS && entry.spent > SLOW_SHARE_MILLIS) {
-    entry.restsUntil = end + SLOW_WINDOW_MILLIS;
-    entry.spent = 0;
-  }
-  if (slowPatterns.size < SLOW_PATTERNS_MAX || slowPatterns.has(key)) slowPatterns.set(key, entry);
-  return match;
-};
-
 /** Compiled patterns (`null`: invalid or unsafe), keyed by flags and source. */
 const compiled = new Map<string, RegExp | null>();
 const COMPILED_MAX = 500;
@@ -379,7 +337,7 @@ export const matchTitleCondition = (
   if (condition._tag === "Regex") {
     const regex = compileRegex(condition.pattern, caseSensitive);
     if (regex === undefined) return undefined;
-    const match = execWithinBudget(regex, text.slice(0, regexSubjectMaxLength));
+    const match = regex.exec(text.slice(0, regexSubjectMaxLength));
     if (!match) return undefined;
     const groups: Record<string, string> = {};
     for (const [name, value] of Object.entries(match.groups ?? {})) {
