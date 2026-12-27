@@ -86,6 +86,7 @@ import {
   loadRecordings,
   loadRuleCollections,
   recordingFilePath,
+  firstCaptures,
   recordingSizes,
   retainedRange,
   type StoredRecording,
@@ -266,6 +267,7 @@ const makeRecordings = Effect.gen(function* () {
     context: Effect.Success<typeof groupingContext>,
     progress: Progress,
     sizeBytes: number,
+    firstCapturedMs: number | undefined,
   ): RecordingEntry => {
     const { recording } = stored;
     const grouping = groupingOf(recording, context);
@@ -306,6 +308,7 @@ const makeRecordings = Effect.gen(function* () {
       sizeBytes,
       watched: progress.watched,
       positionMillis: progress.positionMillis,
+      ...(firstCapturedMs === undefined ? {} : { firstCapturedAt: toInstant(firstCapturedMs) }),
       artwork: recordingArtwork(stored, context.artworkOrder),
       ...(file === undefined ? {} : { exportPath: file }),
       ...(stored.breaks === undefined ? {} : { breaks: stored.breaks }),
@@ -330,11 +333,13 @@ const makeRecordings = Effect.gen(function* () {
         return yield* new NotFound({ entity: "recording", id: recordingId });
       const progress = yield* progressOf(actor, [recordingId]);
       const sizes = yield* recordingSizes(read, eq(recordings.id, recordingId));
+      const firsts = yield* firstCaptures(read, eq(recordings.id, recordingId));
       return toEntry(
         stored,
         yield* groupingContext,
         progress.get(recordingId) ?? unwatched,
         sizes.get(recordingId) ?? 0,
+        firsts.get(recordingId),
       );
     });
 
@@ -370,12 +375,14 @@ const makeRecordings = Effect.gen(function* () {
       const context = yield* groupingContext;
       const progress = yield* progressOf(actor);
       const sizes = yield* recordingSizes(read, where);
+      const firsts = yield* firstCaptures(read, where);
       const entries = stored.map((item) =>
         toEntry(
           item,
           context,
           progress.get(item.recording.id) ?? unwatched,
           sizes.get(item.recording.id) ?? 0,
+          firsts.get(item.recording.id),
         ),
       );
       // Running recordings first, then the newest.

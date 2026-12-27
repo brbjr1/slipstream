@@ -18,6 +18,7 @@ import {
   programmeSpan,
   recordedSpan,
   recordingTimeline,
+  resumeClock,
   resumeMillis,
 } from "~/modules/library/library.ts";
 import type { ArtworkSubject } from "~/ui/artwork/generate.ts";
@@ -137,9 +138,8 @@ export const ownerName = (
 const recordingView = (entry: RecordingEntry, context: HeroContext): HeroView => {
   const { now } = context;
   const channel = channelOf(context.channels, entry.channelId);
-  const span = recordedSpan(entry);
   const position = resumeMillis(entry);
-  const resumeAt = position === undefined ? undefined : span.start + position;
+  const resumeAt = resumeClock(entry);
   const started = Math.max(0, now - epochMs(entry.start));
   const startedSeconds = Math.round(started / 1000 / 60) * 60;
   const info: readonly HeroAction[] =

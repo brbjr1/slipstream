@@ -710,9 +710,9 @@ function useProgress(input: {
     const store = (closing: boolean) => {
       const { position: at, recording } = latest.current;
       if (!at || !recording || windowStart === undefined) return;
-      // The position from the padded start and the watched flag, by the rule the TV shares.
+      // The position from the first picture and the watched flag, by the rule the TV shares.
       const progress = recordingProgress({
-        positionMs: at.position - windowStart,
+        positionMs: at.position - (at.timeline.captured?.start ?? windowStart),
         durationMs: at.lengthMs,
         state: recording.entry.state,
       });

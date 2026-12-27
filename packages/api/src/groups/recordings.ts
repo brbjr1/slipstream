@@ -64,8 +64,13 @@ export const RecordingEntry = Recording.mapFields(
     sizeBytes: Schema.Int,
     /** Whether the caller finished watching it. */
     watched: Schema.Boolean,
-    /** The caller's resume position from the recording's start. */
+    /** The caller's resume position from the recording's first picture. */
     positionMillis: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+    /**
+     * While it records: when its first picture was, which is where its playlist starts. Long
+     * after its start when Record was pressed late. Absent before that and once finished.
+     */
+    firstCapturedAt: Schema.optionalKey(Instant),
     /** The picture every surface shows for it, from `resolveArtwork` (SPEC 7.4). */
     artwork: Schema.optionalKey(Artwork),
     /**

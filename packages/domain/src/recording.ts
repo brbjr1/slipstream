@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 import { CollectionId, ProgrammeId, RecordingId, RuleId, UserId } from "./ids.ts";
 import { ProgrammeInfo } from "./programme.ts";
-import { Instant, overlaps, Padding, padRange, summariseGaps, TimeRange } from "./time.ts";
+import { epochMs, Instant, overlaps, Padding, padRange, summariseGaps, TimeRange } from "./time.ts";
 
 const NonNegativeInt = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 
@@ -99,6 +99,22 @@ export const Recording = Schema.Struct({
   rerunAttempts: Schema.optionalKey(NonNegativeInt),
 }).annotate({ identifier: "Recording" });
 export type Recording = typeof Recording.Type;
+
+/**
+ * The wall-clock time a recording's saved position counts from (epoch ms): its first picture.
+ * While it records that may be long after the padded start (Record pressed late); once finished
+ * its own clock starts at the padded start.
+ */
+export const positionOrigin = (
+  recording: Pick<Recording, "start" | "end" | "padding"> & {
+    readonly firstCapturedAt?: Instant | undefined;
+  },
+): number => {
+  const start = epochMs(padRange(recording, recording.padding).start);
+  return recording.firstCapturedAt === undefined
+    ? start
+    : Math.max(start, epochMs(recording.firstCapturedAt));
+};
 
 /** Whether a recording has left the library (replaced, or deleted while its chain runs). */
 export const isHidden = (recording: { readonly hiddenAt?: Instant | undefined }): boolean =>

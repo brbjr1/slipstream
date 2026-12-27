@@ -7,6 +7,7 @@ import {
   libraryGroups,
   padRange,
   type PathLabels,
+  positionOrigin,
 } from "@slipstream/domain";
 import type { TimelineMarks } from "../ui/CaptureTimeline.tsx";
 
@@ -45,7 +46,9 @@ export const captureMarks = (
     now,
   );
   const watched =
-    entry.watched || entry.positionMillis <= 0 ? undefined : share(from + entry.positionMillis);
+    entry.watched || entry.positionMillis <= 0
+      ? undefined
+      : share(positionOrigin(entry) + entry.positionMillis);
   return { marks: watched === undefined ? marks : { ...marks, played: watched }, watched };
 };
 

@@ -5,6 +5,7 @@ import {
   epochMs,
   type Programme,
   visibleChannels,
+  positionOrigin,
 } from "@slipstream/domain";
 import { formatClock, formatDay, formatDuration, formatTimeRange } from "~/i18n/formats.ts";
 import { dayPill, m, pathLabels } from "@slipstream/i18n";
@@ -77,7 +78,7 @@ export const recordingStart = (
     case undefined:
       if (resume === undefined) return { kind: "start" };
       return running
-        ? { kind: "clock", at: span.start + resume }
+        ? { kind: "clock", at: positionOrigin(entry) + resume }
         : { kind: "offset", seconds: resume / 1000 };
   }
 };

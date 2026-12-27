@@ -10,6 +10,7 @@ import {
   recordingGapSummary,
   renderPath,
   type UserId,
+  positionOrigin,
 } from "@slipstream/domain";
 import type { TimelineData, TimeSpan } from "@slipstream/domain";
 
@@ -58,6 +59,12 @@ export const capturedSpan = (entry: Entry, now: number): TimeSpan | undefined =>
 export const resumeMillis = (entry: Entry): number | undefined =>
   entry.watched || entry.positionMillis <= 0 ? undefined : entry.positionMillis;
 
+/** When what the reader left at was on air (epoch ms), if they started it. */
+export const resumeClock = (entry: Entry): number | undefined => {
+  const position = resumeMillis(entry);
+  return position === undefined ? undefined : positionOrigin(entry) + position;
+};
+
 /** A recording as a timeline: padding included, programme ticks, live while it records. */
 export const recordingTimeline = (entry: Entry, now: number, position?: number): TimelineData => {
   const span = recordedSpan(entry);
@@ -69,7 +76,7 @@ export const recordingTimeline = (entry: Entry, now: number, position?: number):
     ...(captured ? { captured } : {}),
     gaps: gapsOf(entry, now),
     marks: [programme.start, programme.end],
-    ...(position === undefined ? {} : { playhead: span.start + position }),
+    ...(position === undefined ? {} : { playhead: positionOrigin(entry) + position }),
     ...(entry.state === "recording" ? { live: Math.min(now, span.end) } : {}),
   };
 };

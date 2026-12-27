@@ -18,6 +18,7 @@ import {
   type RuleId,
   scheduleConflictFor,
   seriesRule,
+  positionOrigin,
 } from "@slipstream/domain";
 import { m, pathLabels } from "@slipstream/i18n";
 import { useHouseholdTimeZone, useQueries, useRuleOffer } from "~/api/hooks.ts";
@@ -662,7 +663,7 @@ function SheetBody({
                     ? { captured: { start: windowStart, end: now }, marks: [start, end] }
                     : {}),
                   ...(recorded && recorded.positionMillis > 0
-                    ? { playhead: windowStart + recorded.positionMillis }
+                    ? { playhead: positionOrigin(recorded) + recorded.positionMillis }
                     : {}),
                 }}
                 caption={m.guide_started_ago({

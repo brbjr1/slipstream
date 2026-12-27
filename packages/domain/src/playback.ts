@@ -90,7 +90,7 @@ export const progressSaveIntervalMs = 15_000;
 
 /**
  * The resume position and watched flag a player stores for a recording. `positionMs` is the
- * offset from the recording's padded start (where the server counts `positionMillis` from) and
+ * offset from the recording's first picture (what `positionMillis` counts from) and
  * `durationMs` the playable length; either may be unknown (`NaN`) while the player loads. A
  * recording of unknown state, or still active (`isActive`), is never watched; failed and
  * stopped-early ones have stopped recording, so their last minute marks them watched too.

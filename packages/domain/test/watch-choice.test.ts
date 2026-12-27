@@ -92,6 +92,17 @@ describe("watchChoiceFor", () => {
     ]);
   });
 
+  it("resumes at the right time when Record was pressed late", () => {
+    const late = {
+      ...of("recording", 10 * MINUTE),
+      firstCapturedAt: DateTime.makeUnsafe(T + 20 * MINUTE),
+    };
+    expect(watchChoiceFor(late, T + HOUR)?.options[0]).toEqual({
+      kind: "resume",
+      at: T + 30 * MINUTE,
+    });
+  });
+
   it("plays a finished one directly without a resume point worth asking about", () => {
     expect(watchChoiceFor(of("completed", 0), T + 3 * HOUR)?.direct).toBe(true);
     expect(watchChoiceFor(of("completed", 46 * MINUTE, true), T + 3 * HOUR)?.direct).toBe(true);

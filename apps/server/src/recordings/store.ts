@@ -133,6 +133,26 @@ export const recordingSizes = (db: Database | Transaction, where: SQL | undefine
     return new Map([...filed, ...captured].map((row) => [row.id, row.bytes]));
   }).pipe(Effect.orDie);
 
+/** When each running recording matching `where` got its first picture, epoch ms, by id. */
+export const firstCaptures = (db: Database | Transaction, where: SQL | undefined) =>
+  db
+    .select({ id: recordings.id, at: sql`min(${segments.startMs})`.mapWith(Number) })
+    .from(recordings)
+    .innerJoin(captures, eq(captures.channelId, recordings.channelId))
+    .innerJoin(
+      segments,
+      and(
+        eq(segments.captureId, captures.id),
+        overlapping(recordings.channelId, retainedStartSql, retainedEndSql),
+      ),
+    )
+    .where(and(where, eq(recordings.state, "recording")))
+    .groupBy(recordings.id)
+    .pipe(
+      Effect.map((rows) => new Map(rows.map((row) => [row.id, row.at]))),
+      Effect.orDie,
+    );
+
 type OwnerRow = typeof recordingOwners.$inferSelect;
 
 /** A recording row with its owners (in the order they came), labels and who left it. */

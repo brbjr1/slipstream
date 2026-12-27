@@ -1,6 +1,6 @@
 import type { RecordingId } from "./ids.ts";
-import { isPlayable, type Recording } from "./recording.ts";
-import { epochMs, padRange } from "./time.ts";
+import { isPlayable, positionOrigin, type Recording } from "./recording.ts";
+import { epochMs, type Instant, padRange } from "./time.ts";
 
 /*
  * The watch choice (SPEC §7.6), the same on every client. Options carry wall-clock times, so they
@@ -60,8 +60,9 @@ export const watchChoice = (input: ChoiceInput): Choice => {
 /** What the choice reads of a recording: its window, its state and this profile's position. */
 export type ChoiceRecording = Pick<Recording, "id" | "state" | "start" | "end" | "padding"> & {
   readonly watched: boolean;
-  /** This profile's resume position, ms from the padded start. */
+  /** This profile's resume position, ms from the first picture (`positionOrigin`). */
   readonly positionMillis: number;
+  readonly firstCapturedAt?: Instant | undefined;
 };
 
 /** A recording's choice with the window it spans. */
@@ -86,7 +87,7 @@ export const watchChoiceFor = (
     windowEnd: epochMs(window.end),
     live: recording.state === "recording",
     now,
-    resumeAt: position > 0 ? windowStart + position : undefined,
+    resumeAt: position > 0 ? positionOrigin(recording) + position : undefined,
   };
   return { recordingId: recording.id, ...input, ...watchChoice(input) };
 };

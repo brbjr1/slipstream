@@ -16,6 +16,7 @@ import {
   qualityRequest,
   skipBreak,
   undoSkip,
+  positionOrigin,
 } from "@slipstream/domain";
 import { formatLocale, formatters, m, streamLimitText } from "@slipstream/i18n";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -436,6 +437,9 @@ const PlayerBody = ({ onRetry }: { readonly onRetry: () => void }) => {
       : padded === undefined
         ? undefined
         : epochMs(padded.start);
+  // When what the playlist starts with was on air: later than the window's start while a
+  // recording that began late still runs.
+  const playlistStart = recording.data === undefined ? windowStart : positionOrigin(recording.data);
 
   // A seek's target until the player reports it got there (`seekSettled`): the playhead waits
   // there instead of jumping back to where playback was while the new spot loads.
@@ -739,7 +743,7 @@ const PlayerBody = ({ onRetry }: { readonly onRetry: () => void }) => {
       ? undefined
       : playingSubject({
           target,
-          atMs: playheadAt(target, progress, now, windowStart).atMs,
+          atMs: playheadAt(target, progress, now, playlistStart).atMs,
           programmes: channelGuide.data ?? [],
           recording: recording.data,
         });
@@ -764,7 +768,7 @@ const PlayerBody = ({ onRetry }: { readonly onRetry: () => void }) => {
   }
 
   // Record for the programme at the playhead (or the recording being played, while it runs).
-  const playhead = playheadAt(target, progress, now, windowStart);
+  const playhead = playheadAt(target, progress, now, playlistStart);
   const record = playerRecord({
     target,
     mayRecord,

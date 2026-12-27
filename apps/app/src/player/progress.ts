@@ -1,11 +1,11 @@
-import type { PlaybackProgress } from "@slipstream/api";
+import type { PlaybackProgress, RecordingEntry } from "@slipstream/api";
 import {
   type ChannelId,
   epochMs,
   isPlayable,
   padRange,
+  positionOrigin,
   progressSaveIntervalMs,
-  type Recording,
   recordingProgress,
   type RecordingId,
   type RecordingState,
@@ -14,9 +14,9 @@ import type { PlayheadAt } from "./record-now.ts";
 import type { PlayerProgress } from "./seek.ts";
 
 /**
- * What the player stores for a recording at `at`. A recording playlist starts at the padded
- * start, which is where the server counts `positionMillis` from, so the player's position is
- * the offset as it is; position and watched flag come from the domain (`recordingProgress`),
+ * What the player stores for a recording at `at`. A recording's playlist starts at its first
+ * picture, which is what `positionMillis` counts from, so the player's position is the offset
+ * as it is; position and watched flag come from the domain (`recordingProgress`),
  * as on the web.
  */
 export const progressAt = (
@@ -34,13 +34,13 @@ export const progressAt = (
 
 /**
  * What the player stores while a channel plays live: the place in this viewer's recording of
- * what is at the playhead, so it can be resumed later. Counted from the first captured second,
- * where that recording's playlist starts. In its last minute it is watched, running or not.
+ * what is at the playhead, so it can be resumed later. Counted from that recording's first
+ * picture; until the server has told it, from the oldest second the player holds. In its last minute it is watched, running or not.
  */
 export const liveProgressAt = (
   recordings: readonly Pick<
-    Recording,
-    "id" | "channelId" | "state" | "start" | "end" | "padding"
+    RecordingEntry,
+    "id" | "channelId" | "state" | "start" | "end" | "padding" | "firstCapturedAt"
   >[],
   channelId: ChannelId,
   { atMs, capturedFromMs }: PlayheadAt,
@@ -49,14 +49,18 @@ export const liveProgressAt = (
     .filter((recording) => recording.channelId === channelId && isPlayable(recording))
     .map((recording) => {
       const window = padRange(recording, recording.padding);
-      return { id: recording.id, start: epochMs(window.start), end: epochMs(window.end) };
+      return { recording, start: epochMs(window.start), end: epochMs(window.end) };
     })
     .filter((window) => window.start <= atMs && atMs < window.end)
     .toSorted((a, b) => a.start - b.start);
   if (found === undefined) return undefined;
-  const from = Math.max(found.start, capturedFromMs ?? found.start);
+  const { recording } = found;
+  const from =
+    recording.firstCapturedAt === undefined
+      ? Math.max(found.start, capturedFromMs ?? found.start)
+      : positionOrigin(recording);
   return {
-    target: { _tag: "Recording", recordingId: found.id },
+    target: { _tag: "Recording", recordingId: recording.id },
     ...recordingProgress({
       positionMs: atMs - from,
       durationMs: found.end - from,

@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { type ChoiceOption, epochMs, RecordingId } from "@slipstream/domain";
+import { type ChoiceOption, epochMs, positionOrigin, RecordingId } from "@slipstream/domain";
 import { problemOf } from "~/api/errors.ts";
 import { useHouseholdTimeZone, useQueries } from "~/api/hooks.ts";
 import { formatDuration } from "~/i18n/formats.ts";
@@ -61,7 +61,7 @@ export default function ChoiceOverlay({ open, overlay, onOpenChange }: OverlayCo
     windowEnd: span.end,
     live,
     now,
-    ...(position === undefined ? {} : { resumeAt: span.start + position }),
+    ...(position === undefined ? {} : { resumeAt: positionOrigin(entry) + position }),
   };
   // The recording window everywhere (17:55), as the timeline and "Watch from start" say.
   const started = Math.max(0, now - span.start);

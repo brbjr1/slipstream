@@ -1,8 +1,8 @@
-import { needsRepeat, type RecordingId } from "@slipstream/domain";
+import { needsRepeat, positionOrigin, type RecordingId } from "@slipstream/domain";
 import { m } from "@slipstream/i18n";
 import { formatClock, formatPosition } from "~/i18n/formats.ts";
 import type { DeleteRecordingInput } from "~/api/mutations.ts";
-import { recordedSpan, resumeMillis, type Entry } from "./library.ts";
+import { resumeMillis, type Entry } from "./library.ts";
 
 /**
  * The detail page's primary action (SPEC §7.6, §8.4, open issue on running recordings). Anything
@@ -29,7 +29,7 @@ export const primaryAction = (entry: Entry): PrimaryAction => {
     case "recording":
       return position === undefined
         ? { kind: "watch" }
-        : { kind: "resumeAt", at: recordedSpan(entry).start + position };
+        : { kind: "resumeAt", at: positionOrigin(entry) + position };
     case "completed":
     case "incomplete":
       return position === undefined ? { kind: "play" } : { kind: "resumeFrom", position };

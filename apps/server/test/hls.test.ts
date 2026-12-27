@@ -162,11 +162,17 @@ describe("recording playlists", () => {
       title: "Big race",
     });
     expect(created.status).toBe(200);
-    const recording = created.json as { id: string; state: string; sizeBytes: number };
+    const recording = created.json as {
+      id: string;
+      state: string;
+      sizeBytes: number;
+      firstCapturedAt: string;
+    };
     recordingId = recording.id;
     // Its range already began, so the scheduler started it right away.
     expect(recording.state).toBe("recording");
     expect(recording.sizeBytes).toBe(segmentBytes * segmentCount);
+    expect(Date.parse(recording.firstCapturedAt)).toBe(seededFrom);
     // The library sums every listed recording in one query, to the same bytes.
     const listed = (await admin.request("GET", "/api/recordings")).json as Array<{
       id: string;

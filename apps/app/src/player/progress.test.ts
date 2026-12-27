@@ -135,6 +135,11 @@ describe("liveProgressAt", () => {
     expect(place([airing("r1", 0, 60)], 30, 9)?.positionMillis).toBe(21 * MINUTE);
   });
 
+  it("counts from the recording's own first picture, however little the player still holds", () => {
+    const late = airing("r1", 0, 60, { firstCapturedAt: DateTime.makeUnsafe(clockAt(9)) });
+    expect(place([late], 50, 30)?.positionMillis).toBe(41 * MINUTE);
+  });
+
   it("keeps it for someone behind live when the recording has finished", () => {
     expect(place([airing("r1", 0, 60, { state: "completed" })], 30)?.positionMillis).toBe(
       31 * MINUTE,
