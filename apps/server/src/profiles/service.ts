@@ -447,6 +447,10 @@ const makeProfiles = Effect.gen(function* () {
     // Changing your own PIN needs the current one; admins reset other people's without it.
     if (self && row.pinHash !== null) {
       yield* checkSecret(row, change.currentPin ?? "", row.pinHash, clientAddress);
+    } else if (row.role === "admin") {
+      // A first PIN takes the place of the password in a switch to this profile, so an admin's
+      // shared device, which acts without admin rights, cannot set it.
+      yield* requireAdmin(actor);
     }
     if (change.pin === null && row.role === "admin") {
       // Without a PIN an admin profile asks for its password, which a profile may not have.

@@ -506,7 +506,7 @@ const makeAuth = Effect.gen(function* () {
     // Signing a TV in as another household profile is for admins.
     if (userId !== approver.id) yield* requireAdmin(approver);
     const [target] = yield* read
-      .select({ id: users.id, kind: users.kind })
+      .select({ id: users.id, kind: users.kind, role: users.role })
       .from(users)
       .where(eq(users.id, userId))
       .pipe(Effect.orDie);
@@ -514,6 +514,8 @@ const makeAuth = Effect.gen(function* () {
     // Shared household devices are for household profiles; guests cannot approve or be one.
     // (Admins are always household profiles, so a guest approver is the target here.)
     if (household && target.kind !== "household") return yield* new Forbidden();
+    // An admin's shared device acts without admin rights, so it cannot hand them to a new one.
+    if (target.role === "admin" && !household) yield* requireAdmin(approver);
     yield* write
       .update(deviceCodes)
       .set({ status: "approved", userId, household })

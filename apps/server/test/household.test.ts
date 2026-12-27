@@ -102,6 +102,19 @@ const listed = async (who: Browser) =>
     (entry) => entry.id,
   );
 
+/** Asks for a sign-in code as a new device; `token` collects it once approved. */
+const newDevice = async (name: string) => {
+  const device = new Browser(server.url);
+  const { deviceCode, userCode } = (
+    await device.request("POST", "/api/auth/device-code", { name, kind: "tv" })
+  ).json as { deviceCode: string; userCode: string };
+  const token = async () => {
+    const login = await device.request("POST", "/api/auth/device-code/token", { deviceCode });
+    return (login.json as { token: string }).token;
+  };
+  return { userCode, token };
+};
+
 let miaId: string;
 
 describe("household profiles", () => {
@@ -286,6 +299,33 @@ describe("household profiles", () => {
     expect((await mias("GET", "/api/auth/me")).json).toMatchObject({ id: miaId, role: "user" });
     const back = await mias("POST", `/api/profiles/${adminId}/switch`, { secret: password });
     expect(back.status).toBe(403);
+  });
+
+  it("gives nobody admin rights from a household TV on an admin's profile", async () => {
+    const shared = await newDevice("Kitchen Shield");
+    await admin.request("POST", "/api/auth/device-code/approve", {
+      userCode: shared.userCode,
+      approve: true,
+      household: true,
+    });
+    const tv = bearer(await shared.token());
+    expect((await tv("GET", "/api/auth/me")).json).toMatchObject({ id: adminId, role: "user" });
+
+    // A device of the admin's own would act as an admin; another shared one does not.
+    const other = await newDevice("Bedroom Shield");
+    const approval = { userCode: other.userCode, approve: true };
+    expect((await tv("POST", "/api/auth/device-code/approve", approval)).status).toBe(403);
+    expect(
+      (await tv("POST", "/api/auth/device-code/approve", { ...approval, household: true })).status,
+    ).toBe(200);
+    expect((await bearer(await other.token())("GET", "/api/auth/me")).json).toMatchObject({
+      id: adminId,
+      role: "user",
+    });
+
+    // A first PIN would replace the password that switching a browser to the admin asks for.
+    expect((await tv("PUT", `/api/profiles/${adminId}/pin`, { pin: "9999" })).status).toBe(403);
+    expect((await admin.request("GET", "/api/profiles/me")).json).toMatchObject({ hasPin: false });
   });
 });
 
