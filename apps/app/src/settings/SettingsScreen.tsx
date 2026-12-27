@@ -26,6 +26,7 @@ import type { IconName } from "../ui/Icon.tsx";
 import { useReturnFocus } from "../tv/library/use-tv-navigation.ts";
 import { Rail, RailContent } from "../tv/Rail.tsx";
 import { TvTitle } from "../tv/TvStatus.tsx";
+import { GuideFiltersSheet } from "./GuideFiltersSheet.tsx";
 import {
   householdDefaultLine,
   type HouseholdRow,
@@ -76,7 +77,14 @@ const fitName = (fit: FitMode): string =>
   fit === "fit" ? m.player_fit_short() : m.player_fill_short();
 
 /** What is picked in a sheet over the list. */
-type Picking = "language" | "quality" | "audioLanguage" | "fit";
+type Picking = "language" | "quality" | "audioLanguage" | "fit" | "guideGroups";
+
+/** The switches of this device: what each is called and which choice it flips. */
+const switches = {
+  guideFilterRow: { title: m.guide_filter_row, pref: "guideFilterRow" },
+  miniGuideFilterRow: { title: m.guide_filter_row_mini, pref: "miniGuideFilterRow" },
+  miniGuide: { title: m.guide_mini_switch, pref: "miniGuideOn" },
+} as const;
 
 /** A group's heading, and for the household the line saying whom it applies to. */
 const GroupHeading = ({ title, note }: { readonly title: string; readonly note?: string }) => {
@@ -103,9 +111,9 @@ const GroupHeading = ({ title, note }: { readonly title: string; readonly note?:
 /**
  * Settings as a grouped list, the same groups as the web: who is signed in on which server at
  * the top; This device (its language, its video quality, audio language and Fit or Fill, the same choices the
- * player's Options make, linking a TV on phones, choosing another server, checking for an
+ * player's Options make, the guides' switches, linking a TV on phones, choosing another server, checking for an
  * update with the app's version); Your profile (the
- * profile page, switching or adding a profile, signing out); and for an admin the Household's
+ * profile page, its guide groups, switching or adding a profile, signing out); and for an admin the Household's
  * sections, which apply to everyone (on TV each opens on the phone). The rail on TV; on phones
  * the tab bar comes from the tabs layout.
  */
@@ -134,6 +142,7 @@ export const SettingsScreen = () => {
   });
   // What "Household default" stands for here; everyone may read the household's defaults.
   const household = useQuery(queries.playbackSettings());
+  const mine = useQuery(queries.myProfile());
   const initials = name
     .split(/\s+/u)
     .map((part) => part.charAt(0))
@@ -212,6 +221,21 @@ export const SettingsScreen = () => {
             onPress={() => pick("fit")}
           />
         );
+      case "guideFilterRow":
+      case "miniGuideFilterRow":
+      case "miniGuide": {
+        const { title, pref } = switches[row];
+        return (
+          <OptionRow
+            key={row}
+            icon="guide"
+            title={title()}
+            hint={prefs[pref] ? m.guide_switch_on() : m.guide_switch_off()}
+            preferredFocus={target === row}
+            onPress={() => savePrefs({ [pref]: !prefs[pref] })}
+          />
+        );
+      }
       case "link":
         return (
           <OptionRow
@@ -260,6 +284,21 @@ export const SettingsScreen = () => {
             hint={isTV ? m.handoff_on_phone() : undefined}
             preferredFocus={target === row}
             onPress={() => open(row, profilePage)}
+          />
+        );
+      case "guideGroups":
+        return (
+          <OptionRow
+            key={row}
+            icon="guide"
+            title={m.guide_groups_title()}
+            hint={
+              mine.data?.guideFilters === undefined
+                ? m.guide_groups_every()
+                : m.guide_groups_count({ count: mine.data.guideFilters.groups.length })
+            }
+            preferredFocus={target === row}
+            onPress={() => pick("guideGroups")}
           />
         );
       case "switch":
@@ -455,6 +494,9 @@ export const SettingsScreen = () => {
           onPick={(fit) => savePrefs({ fit })}
           onClose={() => setPicking(undefined)}
         />
+      ) : null}
+      {picking === "guideGroups" && mine.data !== undefined ? (
+        <GuideFiltersSheet profile={mine.data} onClose={() => setPicking(undefined)} />
       ) : null}
       {handoff === undefined ? null : (
         <PhoneHandoff

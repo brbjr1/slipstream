@@ -103,7 +103,7 @@ import { PictureGestures } from "./PictureGestures.tsx";
 import { pausedFromNative } from "./outside-pause.ts";
 import { pauseOnPipExit, pipArmed, resumeAfterPipExit } from "./pip.ts";
 import { ControlsRow, TimelineFocus, TopBar } from "./PlayerControls.tsx";
-import { savePrefs, usePlayerPrefs } from "./player-prefs.ts";
+import { playerPrefs, savePrefs, usePlayerPrefs } from "./player-prefs.ts";
 import { makeProgressSaver, progressAt, type ProgressSaver } from "./progress.ts";
 import {
   behindLive,
@@ -467,6 +467,11 @@ const PlayerBody = ({ onRetry }: { readonly onRetry: () => void }) => {
           savePrefs({ stats: false });
           return;
         case "OpenChannels":
+          // Switched off on this device: a swipe shows the controls instead.
+          if (!playerPrefs.get().miniGuideOn) {
+            setControls(shownControls(Date.now()));
+            return;
+          }
           setControls(hideControls);
           setChannelsOpen(true);
           return;
@@ -502,7 +507,10 @@ const PlayerBody = ({ onRetry }: { readonly onRetry: () => void }) => {
               : undefined;
         if (act !== undefined) return act();
       }
-      const result = reduceKey(controlsRef.current, key, phase, Date.now());
+      // Without the mini guide, Down shows the controls, as Up does.
+      const downAsUp =
+        key === "down" && controlsRef.current.mode === "hidden" && !playerPrefs.get().miniGuideOn;
+      const result = reduceKey(controlsRef.current, downAsUp ? "up" : key, phase, Date.now());
       controlsRef.current = result.state;
       setControls(result.state);
       apply(result.command);
@@ -1114,7 +1122,9 @@ const PlayerBody = ({ onRetry }: { readonly onRetry: () => void }) => {
                 const position = tracks.indexOf(currentTrack);
                 setTrackIndex(tracks[(position + 1) % tracks.length]?.index);
               }}
-              onMiniGuide={isTV ? undefined : () => apply({ _tag: "OpenChannels" })}
+              onMiniGuide={
+                isTV || !prefs.miniGuideOn ? undefined : () => apply({ _tag: "OpenChannels" })
+              }
               onOptions={() => setOptionsOpen(true)}
               onFocus={() => onFocusPart("controls")}
             />

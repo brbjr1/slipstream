@@ -230,6 +230,7 @@ const makeAuth = Effect.gen(function* () {
             pinHash: null,
             access: null,
             lastSeenAt: null,
+            guideFilters: null,
             lastSeenFrom: null,
           };
           yield* tx.insert(users).values(row);

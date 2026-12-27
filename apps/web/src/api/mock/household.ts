@@ -2,6 +2,7 @@ import { DateTime } from "effect";
 import type { RecordingSettings } from "@slipstream/api";
 import {
   type AccessPolicy,
+  type GuideFilters,
   type AvatarTone,
   ChannelId,
   CollectionId,
@@ -27,6 +28,7 @@ export interface HouseholdState {
   readonly tones: Map<UserId, AvatarTone>;
   readonly pins: Map<UserId, string>;
   readonly access: Map<UserId, AccessPolicy>;
+  readonly guideFilters: Map<UserId, GuideFilters>;
   /** Accounts that are guests (everyone else is a household profile). */
   readonly guests: Set<UserId>;
   readonly lastSeen: Map<UserId, { readonly at: number; readonly from: "home" | "away" }>;
@@ -100,6 +102,7 @@ export const makeHousehold = (now: number, admin: UserId): HouseholdState => {
   };
   return {
     tones,
+    guideFilters: new Map(),
     pins: new Map([[UserId.make("kim"), mockPin]]),
     access,
     guests: new Set([tom.id]),
@@ -109,6 +112,7 @@ export const makeHousehold = (now: number, admin: UserId): HouseholdState => {
     tmdb: false,
     live: initialLiveKeep,
     recording: {
+      lookForBreaks: true,
       extraTime: {
         padding: { beforeMinutes: 2, afterMinutes: 10 },
         overrides: [
@@ -127,16 +131,20 @@ export const makeHousehold = (now: number, admin: UserId): HouseholdState => {
 };
 
 /** A fixture account as a profile, with its tone, PIN and access. */
-export const profileOf = (state: HouseholdState, user: User): Profile => ({
-  id: user.id,
-  displayName: user.displayName,
-  role: user.role,
-  kind: state.guests.has(user.id) ? "guest" : "household",
-  avatarTone: state.tones.get(user.id) ?? "amber",
-  hasPin: state.pins.has(user.id),
-  access: user.role === "admin" ? fullAccess : (state.access.get(user.id) ?? fullAccess),
-  createdAt: user.createdAt,
-});
+export const profileOf = (state: HouseholdState, user: User): Profile => {
+  const guideFilters = state.guideFilters.get(user.id);
+  return {
+    id: user.id,
+    displayName: user.displayName,
+    role: user.role,
+    kind: state.guests.has(user.id) ? "guest" : "household",
+    avatarTone: state.tones.get(user.id) ?? "amber",
+    hasPin: state.pins.has(user.id),
+    access: user.role === "admin" ? fullAccess : (state.access.get(user.id) ?? fullAccess),
+    createdAt: user.createdAt,
+    ...(guideFilters === undefined ? {} : { guideFilters }),
+  };
+};
 
 /**
  * What `user` may see and do, the way the server's viewer works it out: admins and household

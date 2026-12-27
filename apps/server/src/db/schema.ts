@@ -30,6 +30,7 @@ import {
   type EpisodeClass,
   type EpisodeInfo,
   type GuideCleanup,
+  type GuideFilters,
   type HiddenReason,
   type Matcher,
   type PartialDate,
@@ -91,6 +92,8 @@ export const users = table(
     pinHash: text(),
     /** What the profile may see and do; `null` is full access. */
     access: json<AccessPolicy>(),
+    /** Which channel groups its guides offer; `null` is all of them. */
+    guideFilters: json<GuideFilters>(),
     lastSeenAt: millis(),
     /** Whether the last request came from the household's network or from outside. */
     lastSeenFrom: text().$type<"home" | "away">(),

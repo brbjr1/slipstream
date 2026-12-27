@@ -1,4 +1,5 @@
 import { Schema } from "effect";
+import { GuideFilters } from "./channel-group.ts";
 import { ChannelId, CollectionId, InviteId, UserId } from "./ids.ts";
 import { DAY, Instant } from "./time.ts";
 import { Role } from "./user.ts";
@@ -199,6 +200,8 @@ export const Profile = Schema.Struct({
   /** Switching to this profile asks for its PIN (the lock icon in the menu). */
   hasPin: Schema.Boolean,
   access: AccessPolicy,
+  /** Which groups this profile's guides offer; absent while it sees them all. */
+  guideFilters: Schema.optionalKey(GuideFilters),
   createdAt: Instant,
 }).annotate({ identifier: "Profile" });
 export type Profile = typeof Profile.Type;

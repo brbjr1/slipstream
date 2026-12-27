@@ -14,6 +14,7 @@ import { chooseLocale, useLocale } from "~/i18n/locale.ts";
 import { savePrefs, usePlayerPrefs } from "~/modules/watch/player-prefs.ts";
 import { networkKind } from "~/modules/watch/use-playback-session.ts";
 import { Segmented } from "~/ui/controls.tsx";
+import { Switch } from "~/ui/primitives/switch.tsx";
 import { Select } from "~/ui/primitives/select.tsx";
 import { LoadingScope, Sk } from "~/ui/skeleton.tsx";
 import { setThemePreference, useThemePreference } from "~/ui/theme.ts";
@@ -116,6 +117,16 @@ export function DeviceSection() {
                   label: audioLanguageLabel(audioLanguage),
                 }))}
                 onChange={(audioLanguage) => savePrefs({ audioLanguage })}
+              />
+            }
+          />
+          <ListRow
+            title={m.guide_filter_row()}
+            end={
+              <Switch
+                aria-label={m.guide_filter_row()}
+                checked={prefs.guideFilterRow}
+                onCheckedChange={(guideFilterRow) => savePrefs({ guideFilterRow })}
               />
             }
           />

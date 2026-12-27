@@ -105,6 +105,22 @@ const listed = async (who: Browser) =>
 let miaId: string;
 
 describe("household profiles", () => {
+  it("keeps the guide filters a person picks, and forgets them again", async () => {
+    const guideFilters = { groups: ["Sports", "News"], all: "groups" };
+    const save = (value: unknown) =>
+      admin.request("PATCH", `/api/profiles/${adminId}`, { guideFilters: value });
+    const mine = async () => (await admin.request("GET", "/api/profiles/me")).json;
+    expect(await mine()).not.toHaveProperty("guideFilters");
+    expect((await save(guideFilters)).status).toBe(200);
+    expect(await mine()).toMatchObject({ guideFilters });
+    // Another change leaves them alone.
+    await admin.request("PATCH", `/api/profiles/${adminId}`, { displayName: "Admin" });
+    expect(await mine()).toMatchObject({ guideFilters });
+    expect((await save({ groups: "Sports", all: "every" })).status).toBeGreaterThanOrEqual(400);
+    await save(null);
+    expect(await mine()).not.toHaveProperty("guideFilters");
+  });
+
   it("lets admins add profiles and checks what they send", async () => {
     const created = await admin.request("POST", "/api/profiles", {
       displayName: "Mia",

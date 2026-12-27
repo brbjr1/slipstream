@@ -5,7 +5,7 @@ describe("parsePrefs", () => {
   it("reads stored choices", () => {
     expect(
       parsePrefs(
-        '{"fit":"fill","quality":"4000","audioLanguage":"original","stats":true,"miniGuide":"grid","breaks":"auto"}',
+        '{"fit":"fill","quality":"4000","audioLanguage":"original","stats":true,"miniGuide":"grid","miniGuideOn":false,"guideFilterRow":false,"breaks":"auto"}',
       ),
     ).toEqual({
       fit: "fill",
@@ -13,6 +13,9 @@ describe("parsePrefs", () => {
       audioLanguage: "original",
       stats: true,
       miniGuide: "grid",
+      miniGuideOn: false,
+      guideFilterRow: false,
+      miniGuideFilterRow: true,
       breaks: "auto",
     });
   });
@@ -31,6 +34,9 @@ describe("parsePrefs", () => {
       audioLanguage: "app",
       stats: false,
       miniGuide: "tiles",
+      miniGuideOn: true,
+      guideFilterRow: true,
+      miniGuideFilterRow: true,
       breaks: "ask",
     });
   });

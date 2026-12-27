@@ -31,7 +31,7 @@ import {
   View,
   type TVRemoteEvent,
 } from "react-native";
-import { setChannelFilter } from "../../data/channel-filter.ts";
+import { showEveryChannel } from "../../data/channel-filter.ts";
 import { useToggleFavourite } from "../../data/favourite.ts";
 import { type AppProgramme, cellLabel, focusAt, openingFocus } from "../../data/guide-data.ts";
 import { useApiQueries, useGuideData } from "../../data/hooks.ts";
@@ -182,7 +182,7 @@ export const TvGuide = () => {
     (number: number) => {
       // A channel the filter leaves out: every channel shows again, then the cursor goes there.
       if (numbers.includes(number) && !guide.channels.some((row) => row.number === number)) {
-        setChannelFilter("all");
+        showEveryChannel();
         setJumpAfter(number);
         return;
       }
@@ -192,7 +192,7 @@ export const TvGuide = () => {
     },
     [guide, config, numbers, setCursor],
   );
-  if (jumpAfter !== undefined && data.filter === "all") {
+  if (jumpAfter !== undefined && guide.channels.some((row) => row.number === jumpAfter)) {
     setJumpAfter(undefined);
     setCursor((current) =>
       current === undefined
@@ -436,7 +436,7 @@ export const TvGuide = () => {
               { flexWrap: "wrap", justifyContent: "flex-end", gap: 1.1 * em, marginTop: em },
             ]}
           >
-            {KEYS.map(([id, cap, label]) => (
+            {KEYS.filter(([id]) => hasFilter || id !== "back").map(([id, cap, label]) => (
               <View key={id} style={[styles.row, { gap: 0.35 * em }]}>
                 <View
                   style={{

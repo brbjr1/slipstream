@@ -91,6 +91,7 @@ describe("player preferences", () => {
         }),
       ),
     ).toEqual({
+      guideFilterRow: true,
       fit: "fit",
       volume: 100,
       muted: true,

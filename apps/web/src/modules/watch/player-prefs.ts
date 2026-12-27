@@ -31,6 +31,8 @@ export interface PlayerPrefs {
   readonly stats: boolean;
   /** What happens at a recording's commercial breaks. */
   readonly breaks: BreakSkipMode;
+  /** Whether the guide has its row of channel filters. */
+  readonly guideFilterRow: boolean;
 }
 
 /** A fresh device: fill, full volume, sound on, automatic quality. */
@@ -42,6 +44,7 @@ export const defaultPrefs: PlayerPrefs = {
   audioLanguage: defaultAudioLanguagePreference,
   stats: false,
   breaks: defaultBreakSkip,
+  guideFilterRow: true,
 };
 
 /** The storage keys, one per preference. */
@@ -53,6 +56,7 @@ export const prefKeys = {
   audioLanguage: "ss-player.audioLanguage",
   stats: "ss-player.stats",
   breaks: "ss-player.breaks",
+  guideFilterRow: "ss-guide.filter-row",
 } as const;
 
 /** The part of `Storage` the preferences use, so tests can pass a plain map. */
@@ -85,6 +89,7 @@ export const readPrefs = (storage: PrefStorage | undefined): PlayerPrefs => {
     audioLanguage: parseAudioLanguagePreference(audioLanguage),
     stats: stats === "true",
     breaks: parseBreakSkip(read(storage, prefKeys.breaks)),
+    guideFilterRow: read(storage, prefKeys.guideFilterRow) !== "false",
   };
 };
 
@@ -125,6 +130,9 @@ export const savePrefs = (patch: Partial<PlayerPrefs>): void => {
   if (patch.quality !== undefined) write(prefKeys.quality, patch.quality);
   if (patch.stats !== undefined) write(prefKeys.stats, String(patch.stats));
   if (patch.breaks !== undefined) write(prefKeys.breaks, patch.breaks);
+  if (patch.guideFilterRow !== undefined) {
+    write(prefKeys.guideFilterRow, String(patch.guideFilterRow));
+  }
   if (patch.audioLanguage !== undefined) write(prefKeys.audioLanguage, patch.audioLanguage);
   const next = { ...snapshot(), ...patch };
   cached = { key: JSON.stringify(next), prefs: next };

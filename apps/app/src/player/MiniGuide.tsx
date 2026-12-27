@@ -87,7 +87,7 @@ const TvMiniGrid = ({
   const { width } = useWindowDimensions();
   const now = useNow(30_000);
   const [focus, setFocus] = useState(openingFocus);
-  const data = useGuideData(now, focus, playing);
+  const data = useGuideData(now, focus, playing, "miniGuide");
   const toggleFavourite = useToggleFavourite();
   const { guide, info } = data;
   const [layout, config] = useMemo(
@@ -214,7 +214,7 @@ const TvMiniGrid = ({
 const PhoneMiniGrid = ({ playing, onChannel, onProgramme }: GridProps) => {
   const now = useNow(30_000);
   const [focus, setFocus] = useState(openingFocus);
-  const guide = usePhoneGuide(now, focus, playing);
+  const guide = usePhoneGuide(now, focus, playing, "miniGuide");
   const toggleFavourite = useToggleFavourite();
   if (guide.error !== null) return <GridNote>{m.guide_error_title()}</GridNote>;
   if (guide.loading) return <PhoneGuideSkeleton />;
@@ -272,7 +272,7 @@ export const MiniGuide = ({
   const channels = useQuery(queries.channels());
   const recordings = useQuery(queries.recordings());
   const { miniGuide } = usePlayerPrefs();
-  const { filters, filter } = useChannelFilter(channels.data);
+  const { filters, filter } = useChannelFilter(channels.data, "miniGuide");
   const [details, setDetails] = useState<GuideEntry | undefined>(undefined);
   const closeDetails = useCallback(() => setDetails(undefined), []);
   // TV: whether the grid or the switch above it has the focus.

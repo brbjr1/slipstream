@@ -6,6 +6,7 @@ import {
   visibleChannels,
 } from "@slipstream/domain";
 import { useMemo } from "react";
+import type { GuidePlace } from "../../data/channel-filter.ts";
 import type { GuideFocus } from "../../data/guide-data.ts";
 import { useGuideWindow, useHouseholdDays } from "../../data/hooks.ts";
 
@@ -15,9 +16,14 @@ import { useGuideWindow, useHouseholdDays } from "../../data/hooks.ts";
  * channel `startOn`, as rows and marks. The grid is as wide as the server's guide data reaches
  * (`GET /guide/extent`), so it never grows while the days load.
  */
-export const usePhoneGuide = (now: number, focus: GuideFocus, startOn?: string) => {
+export const usePhoneGuide = (
+  now: number,
+  focus: GuideFocus,
+  startOn?: string,
+  place?: GuidePlace,
+) => {
   const { days, today } = useHouseholdDays(now, guideDays);
-  const window = useGuideWindow(days, today, focus, startOn);
+  const window = useGuideWindow(days, today, focus, startOn, place);
   const { dataEnd } = window;
   const derived = useMemo(
     () => ({

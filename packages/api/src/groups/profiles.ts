@@ -3,6 +3,7 @@ import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema, OpenApi } from "effect/ht
 import {
   AccessPolicy,
   AvatarTone,
+  GuideFilters,
   Pin,
   PinChange,
   Profile,
@@ -49,8 +50,8 @@ export const ProfileInput = Schema.Struct({
 export type ProfileInput = typeof ProfileInput.Type;
 
 /**
- * A partial update; absent fields stay as they are. Everyone may change their own name and
- * avatar, and their own password when `currentPassword` is right (a wrong one answers
+ * A partial update; absent fields stay as they are. Everyone may change their own name,
+ * avatar and guide filters, and their own password when `currentPassword` is right (a wrong one answers
  * `InvalidInput` with problem `{ path: "currentPassword", code: "incorrect" }`). Only admins
  * change roles, access and other people's passwords; a reset ends that person's browser
  * sessions. A new password of your own ends your other sessions and revokes your other devices;
@@ -64,6 +65,8 @@ export const ProfileUpdate = Schema.Struct({
   avatarTone: Schema.optionalKey(AvatarTone),
   role: Schema.optionalKey(Role),
   access: Schema.optionalKey(AccessPolicy),
+  /** `null` offers every group again. */
+  guideFilters: Schema.optionalKey(Schema.NullOr(GuideFilters)),
   username: Schema.optionalKey(Name),
   password: Schema.optionalKey(Password),
   /** Required when someone changes their own password; ignored for admins changing others'. */

@@ -13,6 +13,7 @@ import { useOverlay } from "~/ui/overlay/use-overlay.tsx";
 import { Button } from "~/ui/primitives/button.tsx";
 import { LoadingScope, Sk } from "~/ui/skeleton.tsx";
 import { ListPanel, ListRow, SettingsSection } from "./parts.tsx";
+import { GuideFiltersSection } from "./guide-filters-section.tsx";
 import { ProfileDialog } from "./profile-dialog.tsx";
 import { useQueries } from "~/api/hooks.ts";
 
@@ -72,6 +73,7 @@ export function ProfileSection({
           />
         </ListPanel>
       </SettingsSection>
+      <GuideFiltersSection channels={channels} />
       <ProfileDialog
         profiles={profile === undefined ? [] : [profile]}
         me={me}

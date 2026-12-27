@@ -84,6 +84,7 @@ export const toProfile = (row: UserRow): Profile => {
     avatarTone: row.avatarTone,
     hasPin: row.pinHash !== null,
     access: effectiveAccess(role, row.access),
+    ...(row.guideFilters === null ? {} : { guideFilters: row.guideFilters }),
     createdAt: toInstant(row.createdAt),
   };
 };
@@ -239,6 +240,7 @@ const makeProfiles = Effect.gen(function* () {
       avatarTone: input.avatarTone,
       pinHash: input.pin === undefined ? null : yield* hashPassword(input.pin),
       access: input.access ?? null,
+      guideFilters: null,
       lastSeenAt: null,
       lastSeenFrom: null,
     };
@@ -307,6 +309,7 @@ const makeProfiles = Effect.gen(function* () {
       ...(patch.avatarTone === undefined ? {} : { avatarTone: patch.avatarTone }),
       ...(patch.role === undefined ? {} : { role: patch.role }),
       ...(patch.access === undefined ? {} : { access: patch.access }),
+      ...(patch.guideFilters === undefined ? {} : { guideFilters: patch.guideFilters }),
       ...(patch.password === undefined
         ? {}
         : { passwordHash: yield* hashPassword(patch.password) }),

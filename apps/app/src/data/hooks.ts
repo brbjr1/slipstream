@@ -2,7 +2,7 @@ import { type QueryObserverResult, useQueries, useQuery } from "@tanstack/react-
 import { useMemo, useState } from "react";
 import { apiQueries } from "../api/queries.ts";
 import { useApiRuntime } from "../session/session-context.ts";
-import { useChannelFilter } from "./channel-filter.ts";
+import { type GuidePlace, useChannelFilter } from "./channel-filter.ts";
 import { buildGuide, channelBlocks, type GuideFocus, guideReady } from "./guide-data.ts";
 import { channelNames, homeModel } from "./home.ts";
 import { todoItems } from "./recording-text.ts";
@@ -160,11 +160,12 @@ export const useGuideWindow = (
   today: string,
   focus: GuideFocus,
   startOn?: string,
+  place: GuidePlace = "guide",
 ) => {
   const queries = useApiQueries();
   const asked = requestWindow(days);
   const channels = useQuery(queries.channels());
-  const { filters, filter, shown } = useChannelFilter(channels.data);
+  const { filters, filter, shown, pending } = useChannelFilter(channels.data, place);
   const extent = useQuery(queries.guideExtent());
   const blocks = useMemo(() => channelBlocks(shown), [shown]);
   const day = focus.day ?? today;
@@ -184,7 +185,11 @@ export const useGuideWindow = (
   const conflicts = useQuery(queries.conflicts(asked.from, asked.to));
   const ready = guideReady({
     marksPending:
-      channels.isPending || recordings.isPending || conflicts.isPending || extent.isPending,
+      channels.isPending ||
+      pending ||
+      recordings.isPending ||
+      conflicts.isPending ||
+      extent.isPending,
     loaded: loaded.loaded,
     focus: day,
     failed: loaded.error !== null,
@@ -228,9 +233,14 @@ export const tvGuideDays = (now: number, zone: string): readonly GuideDay[] => [
  * The TV guide for the cursor: {@link useGuideWindow} over yesterday and the coming days,
  * built into the cursor's guide model (today until the cursor moves).
  */
-export const useGuideData = (now: number, focus: GuideFocus, startOn?: string) => {
+export const useGuideData = (
+  now: number,
+  focus: GuideFocus,
+  startOn?: string,
+  place?: GuidePlace,
+) => {
   const { days, today } = useHouseholdDays(now, tvGuideDays);
-  const window = useGuideWindow(days, today, focus, startOn);
+  const window = useGuideWindow(days, today, focus, startOn, place);
   const { dataEnd } = window;
   // The whole guide's time axis, whatever part is loaded; none until there is something to show.
   const failed = window.error !== null && window.programmes.length === 0;
@@ -274,7 +284,7 @@ export const useWarmGuide = (
   const { days, today } = useHouseholdDays(now, pick);
   const later = { ...quiet, enabled: ready };
   const asked = requestWindow(days);
-  const { shown } = useChannelFilter(useQuery(queries.channels()).data);
+  const { shown } = useChannelFilter(useQuery(queries.channels()).data, "guide");
   const first = useMemo(() => channelBlocks(shown).slice(0, 1), [shown]);
   const opening = daysAround(days, today, 0);
   useQuery({ ...queries.recordings(), ...quiet });

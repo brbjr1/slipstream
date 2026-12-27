@@ -259,6 +259,7 @@ const makeGuests = Effect.gen(function* () {
       pinHash: null,
       access: row.access,
       lastSeenAt: null,
+      guideFilters: null,
       lastSeenFrom: null,
     };
     // One transaction: the invite is used exactly once, even when two people race for it.

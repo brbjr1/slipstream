@@ -33,6 +33,7 @@ import { useScrollEdges } from "~/ui/use-scroll-edges.ts";
 import { cn } from "~/ui/utils.ts";
 import { ChannelList } from "./channel-list.tsx";
 import { DaySwitcher, FilterMenu } from "./guide-menus.tsx";
+import { usePlayerPrefs } from "~/modules/watch/player-prefs.ts";
 import { keep, readKept } from "~/shell/kept-choice.ts";
 import { storageKeys } from "~/storage-keys.ts";
 import {
@@ -122,7 +123,12 @@ export function GuidePage({
 
   const client = useQueryClient();
   const timeZone = useHouseholdTimeZone();
-  const admin = useQuery(useQueries().me()).data?.role === "admin";
+  const queries = useQueries();
+  const admin = useQuery(queries.me()).data?.role === "admin";
+  // The profile's checked groups, and whether this browser has the filter row at all.
+  const profile = useQuery(queries.myProfile());
+  const guideFilters = profile.data?.guideFilters;
+  const { guideFilterRow } = usePlayerPrefs();
   // Days are household days. Until the zone is known (a first visit) the page is its skeleton on
   // stand-in days: nothing day-bound is fetched, named or written to the URL.
   const pending = timeZone === undefined;
@@ -151,11 +157,12 @@ export function GuidePage({
     () => loadedDays(days, programmes.byDay, repeats.byDay),
     [days, programmes.byDay, repeats.byDay],
   );
+  const channelsPending = channels.isPending || profile.isPending;
   // The page is its skeleton until the first day is in; later days load behind their own
   // placeholders (the timeline's quiet blocks, the list's skeleton rows).
   const loading =
     pending ||
-    channels.isPending ||
+    channelsPending ||
     extent.isPending ||
     recordings.isPending ||
     conflicts.isPending ||
@@ -167,12 +174,17 @@ export function GuidePage({
   // The derived rows are kept between renders (a sheet opening, the day in view changing while
   // scrolling) and change when a day's answer arrives. The grid places the cells it draws.
   const merged = guide.programmes;
-  const channelsPending = channels.isPending;
   const visible = useMemo(() => visibleChannels(channels.data ?? []), [channels.data]);
-  const filters = useMemo(() => channelFilters(visible), [visible]);
+  const filters = useMemo(
+    () => (guideFilterRow ? channelFilters(visible, guideFilters) : (["all"] as const)),
+    [visible, guideFilters, guideFilterRow],
+  );
   // The URL's filter, else the one this browser used last.
   const filter = pickChannelFilter(filters, search.cat ?? readKept(storageKeys.channelFilter));
-  const listed = useMemo(() => filterChannels(visible, filter), [visible, filter]);
+  const listed = useMemo(
+    () => filterChannels(visible, filter, guideFilters),
+    [visible, filter, guideFilters],
+  );
   const listedCount = channelsPending || listed.length === 0 ? undefined : listed.length;
   // The channel count of the previous visit, so the skeleton draws exactly that many rows.
   const expectedRows = useRememberedCount("guide-rows", listedCount, defaultRows, maxGuideRows);
@@ -370,7 +382,7 @@ export function GuidePage({
               </>
             ) : null}
             {short ? <DaySwitcher days={days} day={shownDay} onDay={goToDay} compact /> : null}
-            {!tablet || short ? (
+            {(!tablet || short) && (guideFilterRow || (short && view === "channels")) ? (
               <FilterMenu
                 filter={filter}
                 filters={filters}
@@ -421,7 +433,7 @@ export function GuidePage({
           <div className="flex flex-none items-center">
             <DaySwitcher days={days} day={shownDay} onDay={goToDay} />
           </div>
-          {tablet ? (
+          {tablet && guideFilterRow ? (
             // Its place is the same before the channels, which decide the buttons, are loaded.
             <div
               ref={filterScroller}

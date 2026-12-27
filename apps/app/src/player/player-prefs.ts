@@ -30,6 +30,12 @@ export interface PlayerPrefs {
   readonly stats: boolean;
   /** How the mini guide over live TV shows the channels. */
   readonly miniGuide: MiniGuideView;
+  /** Whether Down (a swipe up on a phone) opens the mini guide at all. */
+  readonly miniGuideOn: boolean;
+  /** Whether the guide has its row of channel filters. */
+  readonly guideFilterRow: boolean;
+  /** The same row in the mini guide. */
+  readonly miniGuideFilterRow: boolean;
   /** What happens at a recording's commercial breaks. */
   readonly breaks: BreakSkipMode;
 }
@@ -44,6 +50,9 @@ export const defaultPrefs: PlayerPrefs = {
   audioLanguage: defaultAudioLanguagePreference,
   stats: false,
   miniGuide: "tiles",
+  miniGuideOn: true,
+  guideFilterRow: true,
+  miniGuideFilterRow: true,
   breaks: defaultBreakSkip,
 };
 
@@ -67,6 +76,9 @@ export const parsePrefs = (raw: string | null): PlayerPrefs => {
     audioLanguage: parseAudioLanguagePreference(audioLanguage),
     stats: stats === true,
     miniGuide: "miniGuide" in record && record.miniGuide === "grid" ? "grid" : "tiles",
+    miniGuideOn: !("miniGuideOn" in record && record.miniGuideOn === false),
+    guideFilterRow: !("guideFilterRow" in record && record.guideFilterRow === false),
+    miniGuideFilterRow: !("miniGuideFilterRow" in record && record.miniGuideFilterRow === false),
     breaks: parseBreakSkip("breaks" in record ? record.breaks : undefined),
   };
 };

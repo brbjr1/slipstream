@@ -121,6 +121,10 @@ export const profilesGroup = (ctx: MockContext) => {
           data.users = data.users.map((user) => (user.id === found.id ? updated : user));
           if (payload.avatarTone !== undefined) state.tones.set(found.id, payload.avatarTone);
           if (payload.access !== undefined) state.access.set(found.id, payload.access);
+          if (payload.guideFilters === null) state.guideFilters.delete(found.id);
+          else if (payload.guideFilters !== undefined) {
+            state.guideFilters.set(found.id, payload.guideFilters);
+          }
           if (payload.password !== undefined) passwords.set(found.id, payload.password);
           return profileOf(state, updated);
         }),

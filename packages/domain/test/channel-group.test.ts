@@ -44,4 +44,18 @@ describe("channel filters", () => {
     expect(pickChannelFilter(filters, "group:Travel")).toBe("all");
     expect(pickChannelFilter(filters, undefined)).toBe("all");
   });
+
+  it("offers only the checked groups, and limits All to them when asked", () => {
+    const visible = lineup.slice(0, 5);
+    const only = { groups: ["News", "Gone"], all: "every" } as const;
+    expect(channelFilters(visible, only)).toEqual(["all", "favourites", "group:News"]);
+    expect(filterChannels(visible, "all", only)).toHaveLength(5);
+    const limited = { ...only, all: "groups" } as const;
+    expect(filterChannels(visible, "all", limited).map((entry) => entry.name)).toEqual([
+      "ESPN",
+      "CNN",
+    ]);
+    // Nothing checked that exists: every channel, not an empty guide.
+    expect(filterChannels(visible, "all", { ...limited, groups: ["Gone"] })).toHaveLength(5);
+  });
 });

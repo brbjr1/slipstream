@@ -13,12 +13,15 @@ export type DeviceRow =
   | "quality"
   | "audioLanguage"
   | "fit"
+  | "guideFilterRow"
+  | "miniGuideFilterRow"
+  | "miniGuide"
   | "link"
   | "server"
   | "update";
 
 /** A row of Your profile. */
-export type ProfileRow = "profile" | "switch" | "add" | "signOut";
+export type ProfileRow = "profile" | "guideGroups" | "switch" | "add" | "signOut";
 
 /** A household section; each opens its page (on TV, on the phone). */
 export type HouseholdRow = "sources" | "recording" | "users" | "playback" | "storage";
@@ -46,11 +49,20 @@ export const settingsRows = (input: {
     "quality",
     "audioLanguage",
     "fit",
+    "guideFilterRow",
+    "miniGuideFilterRow",
+    "miniGuide",
     ...(input.tv ? [] : ["link" as const]),
     "server",
     "update",
   ],
-  profile: ["profile", ...(input.shared ? ["switch" as const] : []), "add", "signOut"],
+  profile: [
+    "profile",
+    "guideGroups",
+    ...(input.shared ? ["switch" as const] : []),
+    "add",
+    "signOut",
+  ],
   household: input.admin ? ["sources", "recording", "users", "playback", "storage"] : [],
 });
 

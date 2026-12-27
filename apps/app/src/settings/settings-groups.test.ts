@@ -12,11 +12,14 @@ describe("settingsRows", () => {
       "quality",
       "audioLanguage",
       "fit",
+      "guideFilterRow",
+      "miniGuideFilterRow",
+      "miniGuide",
       "link",
       "server",
       "update",
     ]);
-    expect(rows.profile).toEqual(["profile", "switch", "add", "signOut"]);
+    expect(rows.profile).toEqual(["profile", "guideGroups", "switch", "add", "signOut"]);
     expect(rows.household).toEqual(["sources", "recording", "users", "playback", "storage"]);
     expect(rowKeys(rows)[0]).toBe("language");
   });
@@ -28,12 +31,15 @@ describe("settingsRows", () => {
       "quality",
       "audioLanguage",
       "fit",
+      "guideFilterRow",
+      "miniGuideFilterRow",
+      "miniGuide",
       "server",
       "update",
     ]);
-    expect(rows.profile).toEqual(["profile", "add", "signOut"]);
+    expect(rows.profile).toEqual(["profile", "guideGroups", "add", "signOut"]);
     expect(rows.household).toEqual([]);
-    expect(rowKeys(rows)).toHaveLength(9);
+    expect(rowKeys(rows)).toHaveLength(13);
   });
 });
 
