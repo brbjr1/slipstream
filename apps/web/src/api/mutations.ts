@@ -26,6 +26,7 @@ import type {
   SourceUpdate,
   WatchedMark,
 } from "@slipstream/domain";
+import { Effect } from "effect";
 import { useApi } from "./hooks.ts";
 import { invalidateFor } from "./invalidation.ts";
 import { keys } from "./queries.ts";
@@ -230,6 +231,23 @@ export const useDeleteRecording = (onRemoved?: () => void) => {
       onRemoved?.();
       return invalidateFor(client, "recordingRemoved");
     },
+  });
+};
+
+/** Deletes several finished recordings (a show's); the lists are read again even when one fails. */
+export const useDeleteRecordings = () => {
+  const api = useApi();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (ids: readonly RecordingId[]) =>
+      api.call((c) =>
+        Effect.forEach(
+          ids,
+          (recordingId) => c.recordings.remove({ params: { recordingId }, query: {} }),
+          { concurrency: 4, discard: true },
+        ),
+      ),
+    onSettled: () => invalidateFor(client, "recordingRemoved"),
   });
 };
 

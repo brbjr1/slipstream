@@ -1,5 +1,5 @@
 import type { RecordingEntry } from "@slipstream/api";
-import { epochMs, groupPage, renderSegment } from "@slipstream/domain";
+import { deletedWith, epochMs, groupPage, renderSegment } from "@slipstream/domain";
 import { m, pathLabels, whenLabel } from "@slipstream/i18n";
 import { householdZone } from "../../data/zone.ts";
 import { useRouter } from "expo-router";
@@ -14,6 +14,7 @@ import { BackHeader } from "../BackHeader.tsx";
 import { PageStatus } from "../ui/PageStatus.tsx";
 import { ListSkeleton } from "../PhoneSkeletons.tsx";
 import { EntryRow } from "./EntryRow.tsx";
+import { DeleteShowSheet } from "../../recordings/DeleteShowSheet.tsx";
 import { useMarkWatched } from "../../recordings/use-mark-watched.ts";
 import { useRecordings } from "../../recordings/use-recordings.ts";
 import { recordingHref } from "../../routes.ts";
@@ -70,7 +71,7 @@ const SeasonChip = ({
 
 /**
  * A place of the library on a phone (the web's group page): its name and counts, Mark all as
- * watched or unwatched, the seasons as chips when it has them, then its events or seasons as sections (what is scheduled to land
+ * watched or unwatched, Delete…, the seasons as chips when it has them, then its events or seasons as sections (what is scheduled to land
  * in one listed dimmed under it), or one list. A row opens the recording's page.
  */
 export const PhoneGroup = ({ groupKey }: { readonly groupKey: string }) => {
@@ -80,6 +81,7 @@ export const PhoneGroup = ({ groupKey }: { readonly groupKey: string }) => {
   const now = useNow(60_000);
   const library = useRecordings();
   const [season, setSeason] = useState<string | undefined>(undefined);
+  const [deleting, setDeleting] = useState(false);
   const labels = pathLabels();
   const page = library.loading
     ? undefined
@@ -97,6 +99,7 @@ export const PhoneGroup = ({ groupKey }: { readonly groupKey: string }) => {
     return <PageStatus title={m.library_error_title()} onRetry={library.retry} />;
   }
   if (page === undefined) return <PageStatus title={m.library_group_missing()} />;
+  const deletable = deletedWith(page.group.entries, "all").length > 0;
   // Its episodes as one virtualised list: section headings and rows in reading order.
   const items: readonly GroupItem[] =
     page.sections.length === 0
@@ -166,7 +169,7 @@ export const PhoneGroup = ({ groupKey }: { readonly groupKey: string }) => {
                 fresh: page.group.newCount,
               })}
         </Text>
-        {marking.rows.length === 0 ? null : (
+        {marking.rows.length === 0 && !deletable ? null : (
           <View
             style={{ flexDirection: "row", flexWrap: "wrap", gap: 0.6 * em, paddingTop: 0.4 * em }}
           >
@@ -180,6 +183,14 @@ export const PhoneGroup = ({ groupKey }: { readonly groupKey: string }) => {
                 onPress={() => marking.mark(markRow)}
               />
             ))}
+            {deletable ? (
+              <FocusButton
+                label={m.library_delete_ask()}
+                icon="delete"
+                size={0.9}
+                onPress={() => setDeleting(true)}
+              />
+            ) : null}
           </View>
         )}
       </View>
@@ -220,6 +231,14 @@ export const PhoneGroup = ({ groupKey }: { readonly groupKey: string }) => {
           item.kind === "heading" ? heading(item.title) : row(item.entry, item.scheduled)
         }
       />
+      {deleting ? (
+        <DeleteShowSheet
+          name={page.group.name}
+          entries={page.group.entries}
+          onClose={() => setDeleting(false)}
+          onEmptied={() => router.back()}
+        />
+      ) : null}
     </View>
   );
 };

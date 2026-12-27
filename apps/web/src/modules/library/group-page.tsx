@@ -19,6 +19,7 @@ import { itemName, recordedSpan, type Entry } from "./library.ts";
 import { tileGrid } from "./grids.ts";
 import { type LibraryData, useLibraryData } from "./queries.ts";
 import { RecordingCard } from "./recording-card.tsx";
+import { DeleteShowButton } from "./delete-show.tsx";
 import { MarkAllButtons } from "./watched-marks.tsx";
 import { keepWords } from "./words.ts";
 import { channelMark, epochMs } from "@slipstream/domain";
@@ -228,6 +229,7 @@ export function GroupPage({ groupKey, season }: { groupKey: string; season: stri
                 )
               ) : null}
               {group ? <MarkAllButtons entries={group.entries} /> : null}
+              {group ? <DeleteShowButton name={group.name} entries={group.entries} /> : null}
             </div>
           </div>
         </div>

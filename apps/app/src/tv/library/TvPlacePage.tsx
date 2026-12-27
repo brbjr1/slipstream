@@ -1,5 +1,5 @@
 import type { RecordingEntry } from "@slipstream/api";
-import { epochMs, groupPage, renderSegment } from "@slipstream/domain";
+import { deletedWith, epochMs, groupPage, renderSegment } from "@slipstream/domain";
 import { m, pathLabels, whenLabel } from "@slipstream/i18n";
 import { householdZone } from "../../data/zone.ts";
 import { useRouter } from "expo-router";
@@ -7,6 +7,7 @@ import { useState } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { cardMeta, libraryCard } from "../../data/library.ts";
 import { playerParams } from "../../player/playback.ts";
+import { DeleteShowSheet } from "../../recordings/DeleteShowSheet.tsx";
 import { useMarkWatched } from "../../recordings/use-mark-watched.ts";
 import { useRecordings } from "../../recordings/use-recordings.ts";
 import { useTheme } from "../../theme/theme.ts";
@@ -31,6 +32,8 @@ const seasonKey = (name: string) => `season:${name}`;
  * marking swaps one for the other, so focus stays on it.
  */
 const markKey = (index: number) => `mark:${index}`;
+/** The focus key of Delete…, beside them. */
+const DELETE_KEY = "delete";
 
 /** The page while the library loads: the heading, the line under it and a row of cards. */
 const PlaceSkeleton = () => {
@@ -68,7 +71,7 @@ interface PlaceItem {
 
 /**
  * A place of the library on TV (a collection or a show; the web's group page, Plex's show
- * page): its name and counts, Mark all as watched or unwatched, the seasons as buttons when it
+ * page): its name and counts, Mark all as watched or unwatched, Delete…, the seasons as buttons when it
  * has them, then its events or
  * seasons as rows of cards (what is scheduled to land in one dimmed at the row's end), or one
  * grid. OK opens the recording's page; a long press plays it. The focused card's picture fills
@@ -77,7 +80,7 @@ interface PlaceItem {
 export const TvPlacePage = ({ groupKey }: { readonly groupKey: string }) => {
   const { colors, em, fonts } = useTheme();
   const router = useRouter();
-  useTvBack();
+  const back = useTvBack();
   const now = useNow(60_000);
   const library = useRecordings();
   const [season, setSeason] = useState<string | undefined>(undefined);
@@ -108,9 +111,13 @@ export const TvPlacePage = ({ groupKey }: { readonly groupKey: string }) => {
   const cardKeys = sections.flatMap((section) => section.items.map((item) => item.entry.id));
   const marking = useMarkWatched(page?.group.entries ?? [], true);
   // Focus starts on the first card; a picked season keeps it on the season's button.
+  const [deleting, setDeleting] = useState(false);
+  const deletable = deletedWith(page?.group.entries ?? [], "all").length > 0;
   const { target, opening, focus } = useReturnFocus({
+    covered: deleting,
     keys: [
       ...marking.rows.map((_, index) => markKey(index)),
+      ...(deletable ? [DELETE_KEY] : []),
       ...(page?.seasons ?? []).map(seasonKey),
       ...cardKeys,
     ],
@@ -207,7 +214,7 @@ export const TvPlacePage = ({ groupKey }: { readonly groupKey: string }) => {
                   })}
             </Text>
           </View>
-          {marking.rows.length === 0 ? null : (
+          {marking.rows.length === 0 && !deletable ? null : (
             <View style={{ flexDirection: "row", gap: 0.6 * em, paddingLeft: CARD_LIFT_ROOM * em }}>
               {marking.rows.map((row, index) => (
                 <FocusButton
@@ -224,6 +231,19 @@ export const TvPlacePage = ({ groupKey }: { readonly groupKey: string }) => {
                   }}
                 />
               ))}
+              {deletable ? (
+                <FocusButton
+                  label={m.library_delete_ask()}
+                  icon="delete"
+                  variant="ghost"
+                  preferredFocus={target === DELETE_KEY}
+                  onFocus={() => spotlight.set(undefined)}
+                  onPress={() => {
+                    opening(DELETE_KEY);
+                    setDeleting(true);
+                  }}
+                />
+              ) : null}
             </View>
           )}
           {page.seasons.length === 0 ? null : (
@@ -285,6 +305,14 @@ export const TvPlacePage = ({ groupKey }: { readonly groupKey: string }) => {
           )}
         </ScrollView>
       </RailContent>
+      {deleting ? (
+        <DeleteShowSheet
+          name={page.group.name}
+          entries={page.group.entries}
+          onClose={() => setDeleting(false)}
+          onEmptied={back}
+        />
+      ) : null}
     </View>
   );
 };
