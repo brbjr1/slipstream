@@ -140,3 +140,9 @@ export const motionFor = (reduced: boolean): Motion => {
     cardFocusScale: tokenMotion.cardFocusScale[variant],
   };
 };
+
+/** A `#rrggbb` colour at `opacity` (0 to 1), for a gradient's stops. */
+export const fade = (color: string, opacity: number): string =>
+  `${color}${Math.round(opacity * 255)
+    .toString(16)
+    .padStart(2, "0")}`;

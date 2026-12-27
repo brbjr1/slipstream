@@ -514,7 +514,17 @@ export const TvGuide = () => {
           onPick={leaveFilter}
         />
       </TVFocusGuideView>
-      {railOpen ? <Rail current="guide" takeFocus onCurrent={closeRail} /> : null}
+      {railOpen ? (
+        <Rail
+          current="guide"
+          takeFocus
+          onCurrent={closeRail}
+          // Whatever takes focus out of it closes it, so the remote is never left with neither.
+          onOpen={(open) => {
+            if (!open) closeRail();
+          }}
+        />
+      ) : null}
       {digits === undefined ? null : (
         <View
           style={{

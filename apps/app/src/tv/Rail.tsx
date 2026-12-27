@@ -8,7 +8,7 @@ import Animated, {
   useDerivedValue,
   withTiming,
 } from "react-native-reanimated";
-import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
+import { fade } from "../theme/palette.ts";
 import { useTheme } from "../theme/theme.ts";
 import { BrandMark } from "../ui/BrandMark.tsx";
 import { Icon, type IconName } from "../ui/Icon.tsx";
@@ -167,21 +167,18 @@ export const Rail = ({
   return (
     <>
       {expanded ? (
-        <Svg
+        <View
           pointerEvents="none"
-          style={{ position: "absolute", top: 0, bottom: 0, left: 0, zIndex: 4 }}
-          width={3 * full}
-          height="100%"
-        >
-          <Defs>
-            <LinearGradient id="railShade" x1="0" y1="0" x2="1" y2="0">
-              <Stop offset="0" stopColor={colors.bg} stopOpacity="1" />
-              <Stop offset="0.42" stopColor={colors.bg} stopOpacity="0.97" />
-              <Stop offset="1" stopColor={colors.bg} stopOpacity="0" />
-            </LinearGradient>
-          </Defs>
-          <Rect x="0" y="0" width="100%" height="100%" fill="url(#railShade)" />
-        </Svg>
+          style={{
+            position: "absolute",
+            top: 0,
+            bottom: 0,
+            left: 0,
+            zIndex: 4,
+            width: 3 * full,
+            backgroundImage: `linear-gradient(to right, ${colors.bg}, ${fade(colors.bg, 0.97)} 42%, ${fade(colors.bg, 0)})`,
+          }}
+        />
       ) : null}
       <Animated.View
         style={[
@@ -201,7 +198,13 @@ export const Rail = ({
         <View style={{ paddingLeft: 0.55 * em, marginBottom: 2.2 * em }}>
           <BrandMark size={2.2 * em} />
         </View>
-        <TVFocusGuideView autoFocus style={{ gap: 0.6 * em, paddingRight: 1.2 * em }}>
+        {/* Up and Down stay in the open menu: it lies over the page, whose buttons can be nearer. */}
+        <TVFocusGuideView
+          autoFocus
+          trapFocusUp
+          trapFocusDown
+          style={{ gap: 0.6 * em, paddingRight: 1.2 * em }}
+        >
           {items.map((item) => (
             <RailButton
               key={item.id}

@@ -33,7 +33,8 @@ export const CardRow = <T,>({
       )}
       getItemLayout={(_, index) => ({ length: stride, offset: pad + stride * index, index })}
       ListFooterComponent={footer}
-      initialNumToRender={8}
+      // What fits the screen; the list adds the rest once these show.
+      initialNumToRender={5}
       windowSize={5}
       // Detached cards cannot take focus; the window already keeps the row light.
       removeClippedSubviews={false}

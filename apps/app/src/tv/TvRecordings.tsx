@@ -1,7 +1,7 @@
 import type { RecordingEntry } from "@slipstream/api";
 import { m, pathLabels } from "@slipstream/i18n";
 import { useRouter } from "expo-router";
-import { memo, type ReactNode, useState } from "react";
+import { memo, type ReactNode, useEffect, useState } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import {
   cardMeta,
@@ -54,6 +54,9 @@ const SHELF_GAP = 2.4;
 
 /** How many more have their first card, so a held Down always finds one to land on. */
 const FIRST_CARD_REACH = 14;
+
+/** The page opens with the shelves on screen, then draws one more each way this often, in ms. */
+const GROW_MS = 200;
 
 /** The return-focus key of a shelf's place card, apart from recording ids. */
 const placeFocusKey = (key: string) => `place:${key}`;
@@ -192,6 +195,13 @@ const Shelves = ({
   // Every shelf is as tall as the first one drawn; about 17 em until that is known.
   const [height, setHeight] = useState(17 * em);
   const [top, setTop] = useState(0);
+  // How far out shelves are drawn so far: a slow TV shows the page first and fills it in after.
+  const [grown, setGrown] = useState(1);
+  useEffect(() => {
+    if (grown >= FIRST_CARD_REACH) return undefined;
+    const timer = setTimeout(() => setGrown(grown + 1), GROW_MS);
+    return () => clearTimeout(timer);
+  }, [grown]);
   const at = Math.min(reached, shelves.length - 1);
   const follow = (offset: number) => {
     const shown = Math.max(0, Math.round((offset - top) / (height + SHELF_GAP * em)));
@@ -217,7 +227,7 @@ const Shelves = ({
           (shelf.cards.some((card) => card.recordingId === target) ||
             (shelf.place !== undefined && placeFocusKey(shelf.place.key) === target));
         const away = Math.abs(index - at);
-        if (!wanted && away > FIRST_CARD_REACH) {
+        if (!wanted && away > grown) {
           return <View key={shelf.key} style={{ height }} />;
         }
         return (
@@ -231,7 +241,7 @@ const Shelves = ({
             <Shelf
               {...rest}
               index={index}
-              whole={wanted || away <= SHELF_REACH}
+              whole={wanted || away <= Math.min(grown, SHELF_REACH)}
               title={shelf.title}
               cards={shelf.cards}
               place={shelf.place}
