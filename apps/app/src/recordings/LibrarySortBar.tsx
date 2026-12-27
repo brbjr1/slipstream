@@ -47,6 +47,8 @@ export const LibrarySortBar = ({
   const sort = useStore(librarySortStore);
   const flipped = isFlipped(sort);
   const focus = onFocus === undefined ? {} : { onFocus };
+  // At 0.8 the three groupings and Sort fit a phone's width.
+  const size = isTV ? 0.85 : 0.8;
   const gap = (isTV ? 0.6 : 0.3) * em;
   const shows =
     sort.by === "title" ? (
@@ -63,7 +65,7 @@ export const LibrarySortBar = ({
             key={order}
             label={orders[order]()}
             variant={sort.shows === order ? "default" : "ghost"}
-            size={0.85}
+            size={size}
             selected={sort.shows === order}
             preferredFocus={target === `shows:${order}`}
             {...focus}
@@ -89,7 +91,7 @@ export const LibrarySortBar = ({
               key={by}
               label={groupings[by]()}
               variant={sort.by === by ? "default" : "ghost"}
-              size={0.85}
+              size={size}
               selected={sort.by === by}
               preferredFocus={target === `by:${by}`}
               {...focus}
@@ -104,7 +106,7 @@ export const LibrarySortBar = ({
           icon={flipped ? "chevronUp" : "chevronDown"}
           iconLast
           variant="ghost"
-          size={0.85}
+          size={size}
           preferredFocus={target === "sort"}
           {...focus}
           onPress={() => librarySortStore.set(flipSort(sort))}
