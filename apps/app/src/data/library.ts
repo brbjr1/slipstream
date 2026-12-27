@@ -130,14 +130,15 @@ export interface EntryShelf {
 const shelvesBy = (
   entries: readonly RecordingEntry[],
   oldestFirst: boolean,
-  place: (entry: RecordingEntry) => { readonly key: string; readonly title: string },
+  /** The title is only asked for once a shelf: writing a date is slow on a TV. */
+  place: (entry: RecordingEntry) => { readonly key: string; readonly title: () => string },
 ): readonly EntryShelf[] => {
   const shelves = new Map<string, { key: string; title: string; entries: RecordingEntry[] }>();
   const sign = oldestFirst ? -1 : 1;
   for (const entry of entries.toSorted((a, b) => sign * (epochMs(b.start) - epochMs(a.start)))) {
     const { key, title } = place(entry);
     const shelf = shelves.get(key);
-    if (shelf === undefined) shelves.set(key, { key, title, entries: [entry] });
+    if (shelf === undefined) shelves.set(key, { key, title: title(), entries: [entry] });
     else shelf.entries.push(entry);
   }
   return [...shelves.values()];
@@ -164,10 +165,10 @@ export const dateShelves = (
   return shelvesBy(entries, flipped, (entry) => {
     const day = calendarDayNumber(entry.start, timeZone);
     if (today - day < 7) {
-      return { key: `day:${day}`, title: formatters().day(new Date(epochMs(entry.start))) };
+      return { key: `day:${day}`, title: () => formatters().day(new Date(epochMs(entry.start))) };
     }
     const { year, month } = localParts(entry.start, timeZone);
-    return { key: `month:${year}-${month}`, title: labels.month(year, month) };
+    return { key: `month:${year}-${month}`, title: () => labels.month(year, month) };
   });
 };
 
@@ -188,8 +189,8 @@ export const channelShelves = (
   return shelvesBy(entries, false, (entry) => {
     const name = names.get(entry.channelId);
     return name === undefined
-      ? { key: "channel:", title: labels.other }
-      : { key: `channel:${entry.channelId}`, title: name };
+      ? { key: "channel:", title: () => labels.other }
+      : { key: `channel:${entry.channelId}`, title: () => name };
   }).toSorted((a, b) => (rank.get(a.key) ?? last) - (rank.get(b.key) ?? last));
 };
 
