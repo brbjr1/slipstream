@@ -625,6 +625,7 @@ const makeSources = Effect.gen(function* () {
       autoAddNew: input.autoAddNew ?? false,
       autoAddAll: input.autoAddAll ?? false,
       removeGoneDays: input.removeGoneDays ?? null,
+      convertAfterDays: input.convertAfterDays ?? null,
       useSourceNumbers: input.useSourceNumbers ?? false,
       guideRefreshMinutes: input.guideRefreshMinutes ?? null,
       lastGuideRefreshAt: null,
@@ -656,7 +657,13 @@ const makeSources = Effect.gen(function* () {
       patch.secretHeaders === undefined
         ? current.secretHeaders
         : applySecretHeadersPatch(current.secretHeaders, patch.secretHeaders);
-    const { secretHeaders: _stored, startNumber: before, removeGoneDays: days, ...base } = current;
+    const {
+      secretHeaders: _stored,
+      startNumber: before,
+      removeGoneDays: days,
+      convertAfterDays: convertDays,
+      ...base
+    } = current;
     const start = patch.startNumber === undefined ? before : (patch.startNumber ?? undefined);
     const next: Source = {
       ...base,
@@ -669,6 +676,10 @@ const makeSources = Effect.gen(function* () {
       autoAddNew: patch.autoAddNew ?? current.autoAddNew ?? false,
       autoAddAll: patch.autoAddAll ?? current.autoAddAll ?? false,
       ...opt("removeGoneDays", patch.removeGoneDays === undefined ? days : patch.removeGoneDays),
+      ...opt(
+        "convertAfterDays",
+        patch.convertAfterDays === undefined ? convertDays : patch.convertAfterDays,
+      ),
       useSourceNumbers: patch.useSourceNumbers ?? current.useSourceNumbers ?? false,
       ...opt("maxStreams", patch.maxStreams),
       ...opt("keptForRecordings", patch.keptForRecordings),
@@ -699,6 +710,7 @@ const makeSources = Effect.gen(function* () {
               autoAddNew: next.autoAddNew ?? false,
               autoAddAll: next.autoAddAll ?? false,
               removeGoneDays: next.removeGoneDays ?? null,
+              convertAfterDays: next.convertAfterDays ?? null,
               useSourceNumbers: next.useSourceNumbers ?? false,
               guideRefreshMinutes: next.guideRefreshMinutes ?? null,
               startNumber: start ?? null,

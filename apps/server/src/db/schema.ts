@@ -213,6 +213,8 @@ export const sources = table("sources", {
   autoAddAll: flag().notNull().default(false),
   /** Days a channel may be missing from the playlist before it is removed; `null` keeps it. */
   removeGoneDays: integer(),
+  /** Days after its end before a recording is converted (`recordings/convert.ts`); `null` never. */
+  convertAfterDays: integer(),
   /** Its channels keep the numbers the source gives them. */
   useSourceNumbers: flag().notNull().default(false),
   /** How often the guide is read again; `null` means with the channels. */
@@ -653,6 +655,11 @@ export const recordingFiles = table("recording_files", {
   path: text().notNull(),
   bytes: integer().notNull(),
   createdAt: millis().notNull(),
+  /**
+   * What the file carries since it was converted (`recordings/convert.ts`); `null` while it still
+   * holds the segments as captured, which `captures.streamInfo` describes.
+   */
+  streamInfo: json<StoredStreamInfo>(),
 });
 
 /**

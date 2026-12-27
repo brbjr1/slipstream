@@ -37,7 +37,7 @@
  * never captured before waits for its first segment, so it does not start on the original
  * and stay there.
  */
-import { and, asc, desc, eq, gt, inArray, lte, notInArray, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNotNull, lte, notInArray, or, sql } from "drizzle-orm";
 import { Clock, Context, DateTime, Effect, Layer, Option, Ref, Schedule, Semaphore } from "effect";
 import {
   Forbidden,
@@ -104,6 +104,8 @@ import {
   playbackSessions,
   playbackStates,
   programmes,
+  recordingFiles,
+  recordingFileSegments,
   recordings,
   segments,
   sessions as signIns,
@@ -438,6 +440,17 @@ const makePlayback = Effect.gen(function* () {
         Effect.orDie,
       );
 
+  /** What the file of a recording carries, once it was converted. */
+  const convertedInfo = (recordingId: string) =>
+    read
+      .select({ streamInfo: recordingFiles.streamInfo })
+      .from(recordingFiles)
+      .where(and(eq(recordingFiles.recordingId, recordingId), isNotNull(recordingFiles.streamInfo)))
+      .pipe(
+        Effect.map(([row]) => row?.streamInfo ?? undefined),
+        Effect.orDie,
+      );
+
   /** The newest segment of a channel inside `[fromMs, toMs)`, with its capture. */
   const sampleSegment = (channelId: string, fromMs: number, toMs: number) =>
     read
@@ -491,6 +504,8 @@ const makePlayback = Effect.gen(function* () {
           if (sample === undefined) return yield* latestCaptureInfo(source.channelId);
           break;
         case "Recording": {
+          const own = yield* convertedInfo(source.recordingId);
+          if (own !== undefined) return readStreamInfo(own);
           const row = yield* recordingRow(source.recordingId);
           sample =
             row === undefined
@@ -533,6 +548,22 @@ const makePlayback = Effect.gen(function* () {
           window = { channelId: source.channelId, fromMs: 0, toMs: Number.MAX_SAFE_INTEGER };
           break;
         case "Recording": {
+          if ((yield* convertedInfo(source.recordingId)) !== undefined) {
+            return segmentRate(
+              yield* read
+                .select({ bytes: recordingFileSegments.bytes, durationMs: segments.durationMs })
+                .from(recordingFileSegments)
+                .innerJoin(
+                  segments,
+                  and(
+                    eq(segments.captureId, recordingFileSegments.captureId),
+                    eq(segments.sequence, recordingFileSegments.sequence),
+                  ),
+                )
+                .where(eq(recordingFileSegments.recordingId, source.recordingId))
+                .pipe(Effect.orDie),
+            );
+          }
           const row = yield* recordingRow(source.recordingId);
           window =
             row === undefined

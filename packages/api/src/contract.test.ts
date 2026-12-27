@@ -153,6 +153,7 @@ const SourcesHandlers = HttpApiBuilder.group(SlipstreamApi, "sources", (handlers
         secretHeaders: _secretHeaders,
         startNumber: _start,
         removeGoneDays: _days,
+        convertAfterDays: _convert,
         ...rest
       } = payload;
       const next: Source = { ...current, ...rest, config };

@@ -207,6 +207,7 @@ const SourceFormBody = ({ source }: { readonly source: SourceView | undefined })
     all: m.source_new_all_hint(),
   }[newChannels];
   const removeGone = draft.removeGone === true;
+  const convert = draft.convert === true;
   const added = (groups.data ?? []).reduce((sum, group) => sum + group.added, 0);
   const moving = channelsToRenumber(source, draft, added);
   /** Shows the problems, with the part the first one is in. True when there are none. */
@@ -531,6 +532,24 @@ const SourceFormBody = ({ source }: { readonly source: SourceView | undefined })
                 label={m.source_gone_days()}
                 value={draft.goneDays ?? ""}
                 onChangeText={(goneDays) => set({ goneDays })}
+                keyboardType="number-pad"
+              />
+            ) : null}
+            <Choice<"keep" | "convert">
+              label={m.source_convert()}
+              value={convert ? "convert" : "keep"}
+              options={[
+                ["keep", m.source_convert_off()],
+                ["convert", m.source_convert_on()],
+              ]}
+              hint={convert ? m.source_convert_on_hint() : m.source_convert_off_hint()}
+              onChange={(next) => set({ convert: next === "convert" })}
+            />
+            {convert ? (
+              <FormField
+                label={m.source_convert_days()}
+                value={draft.convertDays ?? ""}
+                onChangeText={(convertDays) => set({ convertDays })}
                 keyboardType="number-pad"
               />
             ) : null}

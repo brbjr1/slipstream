@@ -266,6 +266,7 @@ export const HlsRoutes = Layer.effectDiscard(
         readonly runId: string;
         readonly startMs: number;
         readonly durationMs: number;
+        readonly converted?: boolean;
       },
       live: boolean,
     ) =>
@@ -292,16 +293,17 @@ export const HlsRoutes = Layer.effectDiscard(
         const request = {
           name,
           variant,
-          captureId,
+          // A converted file's picture is another one than the capture's: cached apart from it.
+          captureId: segment.converted === true ? `${captureId}-converted` : captureId,
           sequence,
           file: segment.input,
-          lookback: yield* hls.sameRunFile(captureId, sequence - 1, segment.runId),
+          lookback: yield* hls.sameRunFile(captureId, sequence - 1, segment.runId, grant.r),
         };
         const file = yield* transcoder.segment(request, { holder, stream, liveEdgeOf });
         // A picture is slow to convert: the next segment starts while this one is sent.
         const next =
           variant.video._tag === "Encode"
-            ? yield* hls.sameRunFile(captureId, sequence + 1, segment.runId)
+            ? yield* hls.sameRunFile(captureId, sequence + 1, segment.runId, grant.r)
             : undefined;
         if (next !== undefined) {
           yield* transcoder.warm({
@@ -435,7 +437,7 @@ export const HlsRoutes = Layer.effectDiscard(
           if (grant === undefined || !(yield* playback.signedIn(grant))) return forbidden;
           const sequence = Number(yield* routeParam("sequence"));
           if (!Number.isInteger(sequence) || sequence < 0) return notFound;
-          const segment = yield* hls.segmentFile(captureId, sequence);
+          const segment = yield* hls.segmentFile(captureId, sequence, grant.r);
           if (segment === undefined) return notFound;
           // A segment token opens only the window of the playlist that linked it.
           if (!insideWindow(grant, segment)) return forbidden;

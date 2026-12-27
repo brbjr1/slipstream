@@ -42,6 +42,7 @@ export const sourceFromRow = (box: SecretBox["Service"], row: SourceRow) =>
       autoAddNew: row.autoAddNew,
       autoAddAll: row.autoAddAll,
       ...opt("removeGoneDays", row.removeGoneDays),
+      ...opt("convertAfterDays", row.convertAfterDays),
       useSourceNumbers: row.useSourceNumbers,
       ...opt("guideRefreshMinutes", row.guideRefreshMinutes),
       ...opt("startNumber", row.startNumber),

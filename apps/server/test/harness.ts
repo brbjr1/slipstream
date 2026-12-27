@@ -10,6 +10,7 @@ import { Clock, Context, Duration, Effect, Exit, Layer, References, Scope } from
 import { HttpServer } from "effect/http";
 import { OnlineArtwork } from "../src/artwork/online-artwork.ts";
 import { findBreaks } from "../src/recordings/breaks.ts";
+import { convertRecordings } from "../src/recordings/convert.ts";
 import { writeRecordingFiles } from "../src/recordings/files.ts";
 import { ServerConfig, type ServerSettings } from "../src/config.ts";
 import { Db, type DbShape } from "../src/db/client.ts";
@@ -32,6 +33,8 @@ export interface TestServer {
   readonly refreshDue: () => Promise<void>;
   /** Looks for commercial breaks now, with the Comskip at this path. */
   readonly findBreaks: (comskip: string) => Promise<void>;
+  /** Converts the recordings that are old enough now, on the processor. */
+  readonly convertRecordings: () => Promise<void>;
   /** One of the server's services, to drive or inspect it directly. */
   readonly service: <I, S>(tag: Context.Key<I, S>) => S;
   /** Moves the server's clock on by `millis` (sleeps still take real time). */
@@ -129,6 +132,13 @@ export const startTestServer = async (
       findBreaks: (comskip) =>
         Effect.runPromise(
           findBreaks(comskip).pipe(
+            Effect.provideContext(context),
+            Effect.provideService(References.MinimumLogLevel, "Fatal"),
+          ),
+        ),
+      convertRecordings: () =>
+        Effect.runPromise(
+          convertRecordings("software").pipe(
             Effect.provideContext(context),
             Effect.provideService(References.MinimumLogLevel, "Fatal"),
           ),

@@ -72,6 +72,9 @@ export const StartNumber = Schema.Int.check(Schema.isBetween({ minimum: 1, maxim
 /** Days a channel may be missing from a source's playlist before it is removed. */
 export const GoneDays = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 365 }));
 
+/** Days after its end before a recording is converted to a smaller format. */
+export const ConvertDays = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 365 }));
+
 /** An upstream provider of streams and guide data. */
 export const Source = Schema.Struct({
   id: SourceId,
@@ -111,6 +114,8 @@ export const Source = Schema.Struct({
    * source has them or something is about to record there. Absent means they stay.
    */
   removeGoneDays: Schema.optionalKey(GoneDays),
+  /** Convert the MPEG-2 recordings of its channels to HEVC this long after. Absent means never. */
+  convertAfterDays: Schema.optionalKey(ConvertDays),
   /**
    * Its channels keep the numbers the source gives them ("2.1" too), set again on every refresh;
    * a number another channel holds is left to that one. Absent means off.

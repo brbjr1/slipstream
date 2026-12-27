@@ -61,6 +61,8 @@ export const HlsGrant = Schema.Struct({
    * rung's segment comes with the original picture instead (its sound as the rung has it).
    */
   o: Schema.optionalKey(Schema.Boolean),
+  /** The recording a segment is played for: its bytes come from that recording's own file. */
+  r: Schema.optionalKey(Schema.String),
 });
 export type HlsGrant = typeof HlsGrant.Type;
 

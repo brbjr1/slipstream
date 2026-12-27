@@ -64,6 +64,13 @@ export const streamPicker = defineArea({
     source_new_groups_hint: "New ones in groups you already use are added at the next refresh.",
     source_new_all_hint:
       "Every channel of this source is added, new ones at the next refresh. One you remove isn't added again.",
+    source_convert: "Older recordings",
+    source_convert_off: "Leave as they are",
+    source_convert_on: "Make smaller",
+    source_convert_off_hint: "Recordings stay exactly as they were broadcast.",
+    source_convert_on_hint:
+      "MPEG-2 recordings are converted to HEVC, about half the size, while nothing records. The original is replaced. Needs an NVIDIA graphics card in the server.",
+    source_convert_days: "How many days after recording",
     source_gone: "Channels that disappear",
     source_gone_keep: "Keep",
     source_gone_remove: "Remove",
@@ -167,6 +174,13 @@ export const streamPicker = defineArea({
       "Neue in Gruppen, die du schon nutzt, kommen beim nächsten Aktualisieren dazu.",
     source_new_all_hint:
       "Jeder Sender dieser Quelle wird hinzugefügt, neue beim nächsten Aktualisieren. Einer, den du entfernst, kommt nicht wieder dazu.",
+    source_convert: "Ältere Aufnahmen",
+    source_convert_off: "So lassen",
+    source_convert_on: "Verkleinern",
+    source_convert_off_hint: "Aufnahmen bleiben genau so, wie sie gesendet wurden.",
+    source_convert_on_hint:
+      "MPEG-2-Aufnahmen werden in HEVC umgewandelt, etwa halb so groß, während nichts aufnimmt. Das Original wird ersetzt. Dafür braucht der Server eine NVIDIA-Grafikkarte.",
+    source_convert_days: "Wie viele Tage nach der Aufnahme",
     source_gone: "Verschwundene Sender",
     source_gone_keep: "Behalten",
     source_gone_remove: "Entfernen",

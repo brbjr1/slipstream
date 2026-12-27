@@ -21,6 +21,7 @@ import { SlipstreamApi } from "@slipstream/api";
 import { M3uXmltvSource } from "@slipstream/sources";
 import { FrameGrabber } from "./artwork/frames.ts";
 import { BreakFinder } from "./recordings/breaks.ts";
+import { RecordingConverter } from "./recordings/convert.ts";
 import { RecordingFileWriter } from "./recordings/files.ts";
 import { OnlineArtwork, OnlineArtworkWorker } from "./artwork/online-artwork.ts";
 import { Artwork } from "./artwork/service.ts";
@@ -264,6 +265,7 @@ export const makeServer = () =>
     FrameGrabber,
     RecordingFileWriter,
     BreakFinder,
+    RecordingConverter,
     OnlineArtworkWorker,
     AdvertiseLive,
     ConfigWarnings,

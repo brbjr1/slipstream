@@ -80,6 +80,7 @@ export function SourceForm({
     all: m.source_new_all_hint(),
   }[newChannels];
   const removeGone = draft.removeGone === true;
+  const convert = draft.convert === true;
   const added = (groups.data ?? []).reduce((sum, group) => sum + group.added, 0);
   const moving = channelsToRenumber(source, draft, added);
   /** Shows the problems, with the part the first one is in. True when there are none. */
@@ -375,6 +376,33 @@ export function SourceForm({
                   max={365}
                   value={draft.goneDays ?? ""}
                   onChange={(event) => set({ goneDays: event.target.value })}
+                />
+              </Field>
+            ) : null}
+            <Field
+              label={m.source_convert()}
+              hint={convert ? m.source_convert_on_hint() : m.source_convert_off_hint()}
+            >
+              <Segmented<"keep" | "convert">
+                label={m.source_convert()}
+                value={convert ? "convert" : "keep"}
+                onChange={(next) => set({ convert: next === "convert" })}
+                segments={[
+                  { value: "keep", label: m.source_convert_off() },
+                  { value: "convert", label: m.source_convert_on() },
+                ]}
+              />
+            </Field>
+            {convert ? (
+              <Field label={m.source_convert_days()} htmlFor={`${formId}-convert-days`}>
+                <Input
+                  id={`${formId}-convert-days`}
+                  type="number"
+                  inputMode="numeric"
+                  min={1}
+                  max={365}
+                  value={draft.convertDays ?? ""}
+                  onChange={(event) => set({ convertDays: event.target.value })}
                 />
               </Field>
             ) : null}

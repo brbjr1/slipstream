@@ -13,7 +13,7 @@
  * live playlist's window ends a few target durations past the live edge
  * (`LIVE_GRANT_TARGETS`), so access to a channel is checked again at least that often.
  */
-import { and, asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { Clock, Context, Effect, Layer } from "effect";
 import { isAnchor } from "@slipstream/domain";
 import { recordingPlaylist, type Segment } from "@slipstream/recorder";
@@ -77,7 +77,12 @@ const makeHls = Effect.gen(function* () {
    * counts (`p`, `k`, `c`, `o`); media playlists sit one directory below their kind
    * (`<kind>/<id>/<rung>.m3u8`).
    */
-  const segmentUri = (grant: typeof HlsGrant.Type, window: Window, sessionId?: string) => {
+  const segmentUri = (
+    grant: typeof HlsGrant.Type,
+    window: Window,
+    sessionId?: string,
+    recordingId?: string,
+  ) => {
     const session = sessionId === undefined ? "" : `session=${encodeURIComponent(sessionId)}&`;
     const up = grant.x === undefined ? "../" : "../../";
     const tokens = new Map<string, string>();
@@ -93,6 +98,7 @@ const makeHls = Effect.gen(function* () {
           ...(grant.k === undefined ? {} : { k: grant.k }),
           ...(grant.p === undefined ? {} : { p: grant.p }),
           ...(grant.o === undefined ? {} : { o: grant.o }),
+          ...(recordingId === undefined ? {} : { r: recordingId }),
           from: window.fromMs,
           to: window.toMs,
         });
@@ -150,7 +156,12 @@ const makeHls = Effect.gen(function* () {
         fromMs: range.startMs,
         toMs: range.endMs,
         complete: !running || now >= range.endMs + SETTLE_MILLIS,
-        segmentUri: segmentUri(grant, { fromMs: range.startMs, toMs: range.endMs }),
+        segmentUri: segmentUri(
+          grant,
+          { fromMs: range.startMs, toMs: range.endMs },
+          undefined,
+          recordingId,
+        ),
       });
     });
 
@@ -176,14 +187,19 @@ const makeHls = Effect.gen(function* () {
       });
     });
 
-  /** Where an evicted segment's bytes are now: in a finished recording's file that holds it. */
-  const filedBytes = (captureId: string, sequence: number) =>
+  /**
+   * Where an evicted segment's bytes are now: in the file of `recordingId` when it holds it, else
+   * in another finished recording's, one not converted first. Files of two recordings that share
+   * a segment can differ in format, and a player expects one format all through.
+   */
+  const filedBytes = (captureId: string, sequence: number, recordingId: string | undefined) =>
     Effect.gen(function* () {
       const [row] = yield* read
         .select({
           path: recordingFiles.path,
           offset: recordingFileSegments.offset,
           bytes: recordingFileSegments.bytes,
+          converted: sql<number>`${recordingFiles.streamInfo} IS NOT NULL`.mapWith(Boolean),
         })
         .from(recordingFileSegments)
         .innerJoin(
@@ -196,22 +212,32 @@ const makeHls = Effect.gen(function* () {
             eq(recordingFileSegments.sequence, sequence),
           ),
         )
-        .orderBy(asc(recordingFiles.createdAt), asc(recordingFiles.recordingId))
+        .orderBy(
+          desc(eq(recordingFiles.recordingId, recordingId ?? "")),
+          asc(sql`${recordingFiles.streamInfo} IS NOT NULL`),
+          asc(recordingFiles.createdAt),
+          asc(recordingFiles.recordingId),
+        )
         .limit(1)
         .pipe(Effect.orDie);
       if (row === undefined) return undefined;
       const file = inside(config.recordingsDir, row.path);
       return file === undefined
         ? undefined
-        : ({ file, slice: { offset: row.offset, bytes: row.bytes } } satisfies SegmentBytes);
+        : {
+            file,
+            slice: { offset: row.offset, bytes: row.bytes },
+            converted: row.converted,
+          };
     });
 
   /**
    * One indexed segment: where its bytes are (its file in the cache, inside its capture
    * directory, or a slice of a finished recording's file once the cache let it go), what ffmpeg
-   * opens for them, when it plays and the capture run that wrote it.
+   * opens for them, when it plays and the capture run that wrote it. `recordingId`: the recording
+   * it is played for.
    */
-  const segmentFile = (captureId: string, sequence: number) =>
+  const segmentFile = (captureId: string, sequence: number, recordingId?: string) =>
     Effect.gen(function* () {
       const [row] = yield* read
         .select({
@@ -228,10 +254,10 @@ const makeHls = Effect.gen(function* () {
         .pipe(Effect.orDie);
       if (row === undefined) return undefined;
       const cached = row.evicted ? undefined : inside(row.directory, row.path);
-      const bytes: SegmentBytes | undefined =
+      const bytes: (SegmentBytes & { readonly converted?: boolean }) | undefined =
         cached === undefined
           ? row.evicted
-            ? yield* filedBytes(captureId, sequence)
+            ? yield* filedBytes(captureId, sequence, recordingId)
             : undefined
           : { file: cached };
       if (bytes === undefined) return undefined;
@@ -249,10 +275,10 @@ const makeHls = Effect.gen(function* () {
    * continue the neighbour's): the previous one warms up a conversion, the next one is converted
    * ahead.
    */
-  const sameRunFile = (captureId: string, sequence: number, runId: string) =>
+  const sameRunFile = (captureId: string, sequence: number, runId: string, recordingId?: string) =>
     sequence < 0
       ? Effect.succeed(undefined)
-      : Effect.map(segmentFile(captureId, sequence), (segment) =>
+      : Effect.map(segmentFile(captureId, sequence, recordingId), (segment) =>
           segment?.runId === runId ? segment.input : undefined,
         );
 

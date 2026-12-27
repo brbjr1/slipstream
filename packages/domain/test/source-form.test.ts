@@ -69,6 +69,8 @@ describe("source form", () => {
       newChannels: "leave",
       removeGone: false,
       goneDays: "3",
+      convert: false,
+      convertDays: "3",
       useSourceNumbers: false,
     });
     expect(sourceDraftOf(undefined).name).toBe("");
@@ -93,6 +95,18 @@ describe("source form", () => {
     ).toMatchObject({ autoAddNew: false, autoAddAll: false, removeGoneDays: null });
     expect(sourceEdit(set, { ...sourceDraftOf(set), goneDays: "7" })).toMatchObject({
       removeGoneDays: 7,
+    });
+  });
+
+  it("sends after how many days recordings are converted only when it is set or changed", () => {
+    const opened = sourceDraftOf(stored);
+    expect(sourceEdit(stored, opened)).not.toHaveProperty("convertAfterDays");
+    expect(sourceEdit(stored, { ...opened, convert: true })).toMatchObject({ convertAfterDays: 3 });
+    const set = { ...stored, convertAfterDays: 5 };
+    expect(sourceDraftOf(set)).toMatchObject({ convert: true, convertDays: "5" });
+    expect(sourceEdit(set, sourceDraftOf(set))).not.toHaveProperty("convertAfterDays");
+    expect(sourceEdit(set, { ...sourceDraftOf(set), convert: false })).toMatchObject({
+      convertAfterDays: null,
     });
   });
 

@@ -21,14 +21,18 @@ interface Candidate {
   readonly name: string;
 }
 
-/** Hardware encoders Slipstream knows how to use, in preference order. */
+/**
+ * Hardware encoders Slipstream knows how to use, in preference order for playback. The graphics
+ * built into the processor come first: a card is then free to convert recordings
+ * (`recordings/convert.ts`).
+ */
 const candidates: ReadonlyArray<Candidate> = [
-  { encoder: "nvenc", codec: "h264", name: "h264_nvenc" },
-  { encoder: "nvenc", codec: "hevc", name: "hevc_nvenc" },
   { encoder: "qsv", codec: "h264", name: "h264_qsv" },
   { encoder: "qsv", codec: "hevc", name: "hevc_qsv" },
   { encoder: "vaapi", codec: "h264", name: "h264_vaapi" },
   { encoder: "vaapi", codec: "hevc", name: "hevc_vaapi" },
+  { encoder: "nvenc", codec: "h264", name: "h264_nvenc" },
+  { encoder: "nvenc", codec: "hevc", name: "hevc_nvenc" },
 ];
 
 const rateControls: ReadonlyArray<RateControl> = ["vbr", "cbr", "cqp"];

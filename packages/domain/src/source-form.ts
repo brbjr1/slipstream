@@ -5,7 +5,15 @@ import {
   SourceConfigPatch,
   type SourceView,
 } from "./secrets.ts";
-import { GoneDays, GuideFile, HttpUrl, type LogoFrom, Source, StartNumber } from "./source.ts";
+import {
+  ConvertDays,
+  GoneDays,
+  GuideFile,
+  HttpUrl,
+  type LogoFrom,
+  Source,
+  StartNumber,
+} from "./source.ts";
 
 /*
  * The source form every client shows (web and phone): what it holds as typed, how it checks
@@ -29,6 +37,9 @@ export type NewChannels = "leave" | "groups" | "all";
 
 /** Days a channel may be missing before it is removed, unless another number is typed. */
 export const DEFAULT_GONE_DAYS = 3;
+
+/** After how many days recordings are converted unless the form says otherwise. */
+const DEFAULT_CONVERT_DAYS = 3;
 
 /** The refresh intervals the form offers, in minutes; 0 is never by itself. */
 const REFRESH_MINUTES = [60, 180, 360, 720, 1440];
@@ -64,6 +75,10 @@ export interface SourceDraft {
   readonly removeGone?: boolean;
   /** After how many days, as typed. */
   readonly goneDays?: string;
+  /** Convert older recordings to a smaller format. */
+  readonly convert?: boolean;
+  /** ...after this many days, as typed. */
+  readonly convertDays?: string;
   /** Absent while nobody chose: on for an HDHomeRun, whose numbers are the broadcasters' own. */
   readonly useSourceNumbers?: boolean;
   /** The first number for its channels, when they don't keep the source's. */
@@ -94,6 +109,8 @@ export const SourceUpdate = SourceInput.mapFields(Struct.map(Schema.optionalKey)
       startNumber: Schema.optionalKey(Schema.NullOr(StartNumber)),
       /** `null` keeps the channels its playlist no longer lists. */
       removeGoneDays: Schema.optionalKey(Schema.NullOr(GoneDays)),
+      /** `null` leaves recordings as they are. */
+      convertAfterDays: Schema.optionalKey(Schema.NullOr(ConvertDays)),
     }),
   )
   .annotate({ identifier: "SourceUpdate" });
@@ -271,6 +288,12 @@ const goneDaysOf = (form: SourceDraft): number | undefined =>
     ? Math.min(draftCount(form.goneDays ?? "", 1) ?? DEFAULT_GONE_DAYS, 365)
     : undefined;
 
+/** After how many days the form converts; nothing when it does not. Empty means the default. */
+const convertDaysOf = (form: SourceDraft): number | undefined =>
+  form.convert === true
+    ? Math.min(draftCount(form.convertDays ?? "", 1) ?? DEFAULT_CONVERT_DAYS, 365)
+    : undefined;
+
 /** The form as it opens: empty for a new source, else the source as stored. */
 export const sourceDraftOf = (source: SourceView | undefined): SourceDraft => {
   const { address, guide } = storedAddresses(source);
@@ -306,6 +329,8 @@ export const sourceDraftOf = (source: SourceView | undefined): SourceDraft => {
     newChannels: newChannelsOf(source),
     removeGone: source?.removeGoneDays !== undefined,
     goneDays: String(source?.removeGoneDays ?? DEFAULT_GONE_DAYS),
+    convert: source?.convertAfterDays !== undefined,
+    convertDays: String(source?.convertAfterDays ?? DEFAULT_CONVERT_DAYS),
     ...(source === undefined ? {} : { useSourceNumbers: source.useSourceNumbers ?? false }),
     startNumber: source?.startNumber === undefined ? "" : String(source.startNumber),
     logoFrom: source?.logoFrom ?? "playlist",
@@ -318,6 +343,7 @@ export const sourceInput = (draft: SourceDraft): SourceInput => {
   const kept = draftCount(draft.kept, 0);
   const start = draft.startNumber?.trim() ?? "";
   const goneDays = goneDaysOf(draft);
+  const convertDays = convertDaysOf(draft);
   return {
     name: draft.name.trim(),
     config: configOf(draft),
@@ -332,6 +358,7 @@ export const sourceInput = (draft: SourceDraft): SourceInput => {
       ? {}
       : { autoAddNew: true, ...(draft.newChannels === "all" ? { autoAddAll: true } : {}) }),
     ...(goneDays === undefined ? {} : { removeGoneDays: goneDays }),
+    ...(convertDays === undefined ? {} : { convertAfterDays: convertDays }),
     ...(usesSourceNumbers(draft)
       ? { useSourceNumbers: true }
       : start === ""
@@ -385,6 +412,7 @@ export const sourceEdit = (source: SourceView, form: SourceDraft): SourceUpdate 
   const refresh = form.refresh ?? source.refreshIntervalMinutes;
   const start = form.startNumber?.trim() ?? "";
   const goneDays = goneDaysOf(form);
+  const convertDays = convertDaysOf(form);
   const base: SourceUpdate = {
     name: form.name.trim(),
     ...(maxStreams === undefined ? {} : { maxStreams }),
@@ -395,6 +423,9 @@ export const sourceEdit = (source: SourceView, form: SourceDraft): SourceUpdate 
     ...(form.removeGone === undefined || goneDays === source.removeGoneDays
       ? {}
       : { removeGoneDays: goneDays ?? null }),
+    ...(form.convert === undefined || convertDays === source.convertAfterDays
+      ? {}
+      : { convertAfterDays: convertDays ?? null }),
     ...(form.useSourceNumbers === undefined ||
     form.useSourceNumbers === (source.useSourceNumbers ?? false)
       ? {}
