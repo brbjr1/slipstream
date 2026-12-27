@@ -11,7 +11,16 @@ import { cn } from "~/ui/utils.ts";
  * to the gutter edge, keyboard scrollable. On wide screens with hover, arrow buttons appear, and
  * only when the row can scroll. 1.35 cards on phones, 2.3 from 600 px, 4 from 1100, 5 from 1500.
  */
-export function MediaRow({ label, children }: { label: string; children: ReactNode }) {
+export function MediaRow({
+  label,
+  onNearEnd,
+  children,
+}: {
+  label: string;
+  /** Called while the row is scrolled near its last card: the place to add more. */
+  onNearEnd?: (() => void) | undefined;
+  children: ReactNode;
+}) {
   const { ref: rowRef, scrollable, more } = useScrollEdges<HTMLDivElement>();
 
   const page = (direction: 1 | -1) => {
@@ -35,7 +44,20 @@ export function MediaRow({ label, children }: { label: string; children: ReactNo
         </span>
       </button>
       {/* A scrollable region keyboard users can focus and move with the arrow keys. */}
-      <div ref={rowRef} className="row" role="region" aria-label={label} tabIndex={0}>
+      <div
+        ref={rowRef}
+        className="row"
+        role="region"
+        aria-label={label}
+        tabIndex={0}
+        onScroll={
+          onNearEnd === undefined
+            ? undefined
+            : ({ currentTarget: row }) => {
+                if (row.scrollLeft + 3 * row.clientWidth > row.scrollWidth) onNearEnd();
+              }
+        }
+      >
         {children}
       </div>
       <button

@@ -18,7 +18,15 @@ import type { CardText, RowText } from "./shape.ts";
  * One Home row (SPEC §8.1): the shared section head (title and "more" link) over a MediaRow.
  * Every row on Home is this one pattern.
  */
-export function HomeRow({ row, children }: { row: RowText; children: ReactNode }) {
+export function HomeRow({
+  row,
+  onNearEnd,
+  children,
+}: {
+  row: RowText;
+  onNearEnd?: (() => void) | undefined;
+  children: ReactNode;
+}) {
   return (
     <Section
       aria-label={row.title}
@@ -26,7 +34,9 @@ export function HomeRow({ row, children }: { row: RowText; children: ReactNode }
       {...(row.more === undefined ? {} : { more: row.more })}
       data-home-row={row.key}
     >
-      <MediaRow label={row.title}>{children}</MediaRow>
+      <MediaRow label={row.title} onNearEnd={onNearEnd}>
+        {children}
+      </MediaRow>
     </Section>
   );
 }

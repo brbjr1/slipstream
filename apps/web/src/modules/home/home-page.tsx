@@ -44,6 +44,9 @@ import {
 import { type HomeShape, homeShape, readShape, type RowText } from "./shape.ts";
 import "./home.css";
 
+/** How many On now cards are drawn at first, and added each time the row nears its end. */
+const ON_NOW_STEP = 24;
+
 /** Home for the signed-in account of the app layout. */
 export function HomePage() {
   const { me } = useRouteContext({ from: "/_app" });
@@ -61,6 +64,7 @@ export function HomeScreen({ me }: { me: Pick<User, "id" | "displayName" | "role
   const now = useNow(30_000);
   const { from, to } = upcomingWindow(now);
   const [shape] = useState(readShape);
+  const [nowShown, setNowShown] = useState(ON_NOW_STEP);
   const [picked, setPicked] = useState<string | undefined>(undefined);
   const dismissed = useDismissedIssues();
 
@@ -145,7 +149,11 @@ export function HomeScreen({ me }: { me: Pick<User, "id" | "displayName" | "role
         });
 
   const ruleName = (id: string | undefined) => data.rules.find((rule) => rule.id === id)?.name;
-  const rows: { readonly text: RowText; readonly cards: readonly ReactNode[] }[] = [];
+  const rows: {
+    readonly text: RowText;
+    readonly cards: readonly ReactNode[];
+    readonly onNearEnd?: () => void;
+  }[] = [];
   if (!onboarding) {
     const cont = continueRow(data, heroIds);
     if (cont.length > 0) {
@@ -170,7 +178,8 @@ export function HomeScreen({ me }: { me: Pick<User, "id" | "displayName" | "role
   }
   const onNow = onNowRow(data);
   if (onNow.length > 0) {
-    const texts = onNow.map(onNowText);
+    const shown = onNow.slice(0, nowShown);
+    const texts = shown.map(onNowText);
     rows.push({
       text: {
         key: "now",
@@ -178,7 +187,7 @@ export function HomeScreen({ me }: { me: Pick<User, "id" | "displayName" | "role
         more: { label: m.nav_guide(), to: "/guide" },
         cards: texts,
       },
-      cards: onNow.map((item, index) => (
+      cards: shown.map((item, index) => (
         <OnNowCard
           key={item.channel.id}
           item={item}
@@ -186,6 +195,9 @@ export function HomeScreen({ me }: { me: Pick<User, "id" | "displayName" | "role
           now={now}
         />
       )),
+      ...(shown.length < onNow.length
+        ? { onNearEnd: () => setNowShown(shown.length + ON_NOW_STEP) }
+        : {}),
     });
   }
   if (!onboarding) {
@@ -241,7 +253,8 @@ export function HomeScreen({ me }: { me: Pick<User, "id" | "displayName" | "role
     ...(loading ? {} : { heroText: heroText(view) }),
     heroIds,
     issues: cards.map((card) => card.text),
-    rows: rows.map((row) => row.text),
+    // The skeleton only needs the cards a fresh Home starts with.
+    rows: rows.map(({ text }) => ({ ...text, cards: text.cards.slice(0, ON_NOW_STEP) })),
   };
   // Kept whenever what it says changes (its JSON), not on every render.
   const serialised = JSON.stringify(loadedShape);
@@ -313,7 +326,7 @@ export function HomeScreen({ me }: { me: Pick<User, "id" | "displayName" | "role
           <>
             <AttentionSection cards={cards} />
             {rows.map((row) => (
-              <HomeRow key={row.text.key} row={row.text}>
+              <HomeRow key={row.text.key} row={row.text} onNearEnd={row.onNearEnd}>
                 {row.cards}
               </HomeRow>
             ))}

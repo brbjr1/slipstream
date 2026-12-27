@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act } from "react";
 import { DateTime } from "effect";
-import { MINUTE, UserId } from "@slipstream/domain";
+import { ChannelId, MINUTE, UserId } from "@slipstream/domain";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { Api } from "~/api/client.ts";
 import { ApiProvider } from "~/api/context.tsx";
@@ -95,6 +95,39 @@ describe("Home", () => {
     expect(tabs().map((tab) => tab.getAttribute("aria-selected"))).toEqual(["true", "false"]);
     expect(title()).not.toBe("Rennen");
     expect(document.activeElement).toBe(tabs()[0]);
+  });
+
+  it("draws a long On now row a step at a time", async () => {
+    const view = await render((server) => {
+      const [channel] = server.data.channels;
+      const airing = server.data.programmes.find(
+        (programme) =>
+          programme.channelId === channel?.id &&
+          DateTime.toEpochMillis(programme.start) <= Date.now() &&
+          DateTime.toEpochMillis(programme.end) > Date.now(),
+      );
+      if (channel === undefined || airing === undefined) throw new Error("nothing airs");
+      const ids = Array.from({ length: 60 }, (_, index) => ChannelId.make(`more-${index}`));
+      server.data.channels = ids.map((id) => ({ ...channel, id }));
+      server.data.programmes = ids.map((channelId) => ({ ...airing, channelId }));
+    });
+    await loaded(view);
+    const cards = () => view.host.querySelectorAll("[data-home-row='now'] .card").length;
+    await view.waitFor(() => expect(cards()).toBe(24));
+    const scroll = () =>
+      act(async () => {
+        view.host
+          .querySelector("[data-home-row='now'] .row")
+          ?.dispatchEvent(new Event("scroll", { bubbles: true }));
+      });
+    // No layout here: every size is 0, so a scroll with any width counts as near the end.
+    const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(100);
+    await scroll();
+    expect(cards()).toBe(48);
+    await scroll();
+    await scroll();
+    expect(cards()).toBe(60);
+    width.mockRestore();
   });
 
   it("welcomes a household without a source", async () => {
