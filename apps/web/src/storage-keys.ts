@@ -15,6 +15,10 @@ export const storageKeys = {
   miniPlayer: `${prefix}mini-player`,
   /** Which channels the guide shows. */
   channelFilter: `${prefix}channel-filter`,
+  /** How the Recordings library is grouped. */
+  libraryView: `${prefix}library-view`,
+  /** Which recordings the library shows: all, unwatched or mine. */
+  libraryFilter: `${prefix}library-filter`,
   /** The last answer of a read, for its skeleton. */
   shape: (name: string) => `${prefix}shape.${name}`,
   /** How many rows a list had last time, for its skeleton. */

@@ -179,19 +179,16 @@ export function DeleteConfirm({
   onKeep: () => void;
 }) {
   const navigate = useNavigate();
-  const remove = useDeleteRecording();
+  const remove = useDeleteRecording(() => {
+    toast({ title: m.library_deleted({ title: entry.title }) });
+    void navigate({ to: "/recordings", replace: true });
+  });
   const deleteRef = useRef<HTMLButtonElement | null>(null);
   useEffect(() => {
     deleteRef.current?.focus();
   }, []);
   const removeWith = (second: boolean) =>
-    remove.mutate(deleteRequest(entry.id, choice, second), {
-      onSuccess: () => {
-        toast({ title: m.library_deleted({ title: entry.title }) });
-        void navigate({ to: "/recordings", replace: true });
-      },
-      onError: failedToast,
-    });
+    remove.mutate(deleteRequest(entry.id, choice, second), { onError: failedToast });
   const secondPending =
     remove.variables?.history !== undefined || remove.variables?.rerun !== undefined;
   return (

@@ -7,6 +7,8 @@ import {
   useUndoSeriesCollection,
 } from "~/api/mutations.ts";
 import { dayPill, m, pathLabels } from "@slipstream/i18n";
+import { keep } from "~/shell/kept-choice.ts";
+import { storageKeys } from "~/storage-keys.ts";
 import { announce } from "~/ui/announce-store.ts";
 import { Artwork } from "~/ui/artwork/artwork.tsx";
 import { Badge, Chip, SearchField, Segmented } from "~/ui/controls.tsx";
@@ -233,7 +235,7 @@ function CollectionsView({ data, shown }: { data: LibraryData; shown: LibraryDat
 
 /**
  * Recordings › Library (SPEC §8.4): toolbar (search, group-by, All / Unwatched / Mine), then the
- * view. Filters live in the URL so Back restores them.
+ * view. Filters live in the URL so Back restores them, and the browser keeps the last ones.
  */
 export function LibraryPage({
   view,
@@ -249,13 +251,15 @@ export function LibraryPage({
   const loading = data.loading;
   const navigate = useNavigate();
   const setSearch = (next: { group?: LibraryView; filter?: LibraryFilter; q?: string }) => {
+    if (next.group) keep(storageKeys.libraryView, next.group);
+    if (next.filter) keep(storageKeys.libraryFilter, next.filter);
     void navigate({
       to: "/recordings",
       search: (prev) => {
         const merged = { ...prev, ...next };
         return {
-          ...(merged.group && merged.group !== "collections" ? { group: merged.group } : {}),
-          ...(merged.filter && merged.filter !== "all" ? { filter: merged.filter } : {}),
+          ...(merged.group ? { group: merged.group } : {}),
+          ...(merged.filter ? { filter: merged.filter } : {}),
           ...(merged.q ? { q: merged.q } : {}),
         };
       },

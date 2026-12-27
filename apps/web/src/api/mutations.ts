@@ -208,8 +208,11 @@ export interface DeleteRecordingInput {
   readonly rerun?: "stop" | undefined;
 }
 
-/** Deletes a recording, or cancels a scheduled one. */
-export const useDeleteRecording = () => {
+/**
+ * Deletes a recording, or cancels a scheduled one. `onRemoved` runs before anything is read
+ * again: the recording's own page is gone after that, and callbacks given to `mutate` with it.
+ */
+export const useDeleteRecording = (onRemoved?: () => void) => {
   const api = useApi();
   const client = useQueryClient();
   return useMutation({
@@ -223,7 +226,10 @@ export const useDeleteRecording = () => {
           },
         }),
       ),
-    onSuccess: () => invalidateFor(client, "recordingRemoved"),
+    onSuccess: () => {
+      onRemoved?.();
+      return invalidateFor(client, "recordingRemoved");
+    },
   });
 };
 

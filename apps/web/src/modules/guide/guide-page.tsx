@@ -33,7 +33,8 @@ import { useScrollEdges } from "~/ui/use-scroll-edges.ts";
 import { cn } from "~/ui/utils.ts";
 import { ChannelList } from "./channel-list.tsx";
 import { DaySwitcher, FilterMenu } from "./guide-menus.tsx";
-import { readChannelFilter, storeChannelFilter } from "./channel-filter-store.ts";
+import { keep, readKept } from "~/shell/kept-choice.ts";
+import { storageKeys } from "~/storage-keys.ts";
 import {
   channelColumnWidth,
   gridWindow,
@@ -170,7 +171,7 @@ export function GuidePage({
   const visible = useMemo(() => visibleChannels(channels.data ?? []), [channels.data]);
   const filters = useMemo(() => channelFilters(visible), [visible]);
   // The URL's filter, else the one this browser used last.
-  const filter = pickChannelFilter(filters, search.cat ?? readChannelFilter());
+  const filter = pickChannelFilter(filters, search.cat ?? readKept(storageKeys.channelFilter));
   const listed = useMemo(() => filterChannels(visible, filter), [visible, filter]);
   const listedCount = channelsPending || listed.length === 0 ? undefined : listed.length;
   // The channel count of the previous visit, so the skeleton draws exactly that many rows.
@@ -257,7 +258,7 @@ export function GuidePage({
   // The timeline moves to the same time of day on the picked day; the list switches its day.
   const goToDay = (next: GuideDay) => (gridView ? grid.current?.showDay(next) : setDay(next));
   const setFilter = (next: ChannelFilter) => {
-    storeChannelFilter(next);
+    keep(storageKeys.channelFilter, next);
     onSearch({ cat: next === "all" ? undefined : next });
   };
   const setSlot = (next: GuideAt) =>

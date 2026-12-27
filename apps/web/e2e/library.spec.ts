@@ -223,7 +223,7 @@ test.describe("desktop interactions", () => {
     await page.getByRole("searchbox", { name: "Search recordings" }).fill("zzzz-nothing");
     await expect(page.getByText("Nothing matches “zzzz-nothing”")).toBeVisible();
     await page.getByRole("button", { name: "Clear filters" }).click();
-    await expect(page).not.toHaveURL(/filter=/u);
+    await expect(page).toHaveURL(/filter=all/u);
   });
 
   test("a running recording's detail shows REC, its length so far and opens the choice", async ({

@@ -18,6 +18,8 @@ import type { Api } from "~/api/client.ts";
 import { ApiProvider } from "~/api/context.tsx";
 import type { MockServer } from "~/api/mock/server.ts";
 import { mockApi } from "~/api/mock/testing.ts";
+import { readKept } from "~/shell/kept-choice.ts";
+import { storageKeys } from "~/storage-keys.ts";
 import { validateOverlaySearch } from "~/ui/overlay/overlay-state.ts";
 import { CollectionEditor } from "./collection-editor.tsx";
 import { GroupPage } from "./group-page.tsx";
@@ -98,6 +100,7 @@ const render = async (
   return {
     host,
     server,
+    client,
     waitFor,
     click,
     button,
@@ -185,6 +188,36 @@ describe("recording detail of a running recording", () => {
     await view.waitFor(() =>
       expect(view.server.data.recordings.some((entry) => entry.id === id)).toBe(false),
     );
+  });
+
+  it("goes back to the library though the page hears of the deletion before its answer", async () => {
+    const id = RecordingId.make("tagesschau-failed");
+    const answer = Promise.withResolvers<void>();
+    let deleting = false;
+    const view = await render(<RecordingPage id={id} />, "/", (api) => ({
+      ...api,
+      call: async (use) => {
+        const held = deleting;
+        deleting = false;
+        const result = await api.call(use);
+        if (held) await answer.promise;
+        return result;
+      },
+    }));
+    await view.waitFor(() => expect(view.button("Delete")).toBeDefined());
+    await view.click(view.button("Delete"));
+    const confirm = view.host.querySelector("[data-delete-confirm]");
+    deleting = true;
+    await view.click(
+      [...(confirm?.querySelectorAll("button") ?? [])].find((b) => b.textContent === "Delete"),
+    );
+    await view.waitFor(() =>
+      expect(view.server.data.recordings.some((entry) => entry.id === id)).toBe(false),
+    );
+    await act(() => view.client.invalidateQueries());
+    await view.waitFor(() => expect(view.text()).toContain("This recording is gone"));
+    await act(async () => answer.resolve());
+    await view.waitFor(() => expect(view.path()).toBe("/recordings"));
   });
 
   it("keeps a damaged recording hidden as the chain's anchor on a plain Delete", async () => {
@@ -345,6 +378,15 @@ describe("a recording card's ⋯ menu", () => {
     await view.waitFor(() =>
       expect(stateOf()).toMatchObject({ watched: false, positionMillis: 0 }),
     );
+  });
+
+  it("remembers how the library is grouped and filtered", async () => {
+    const view = await render(<LibraryPage view="collections" filter="all" query="" />);
+    await view.waitFor(() => expect(view.button("Unwatched")).toBeDefined());
+    await view.click(view.button("Unwatched"));
+    await view.click(view.button("By date") ?? view.button("Date"));
+    expect(readKept(storageKeys.libraryFilter)).toBe("unwatched");
+    expect(readKept(storageKeys.libraryView)).toBe("date");
   });
 
   it("opens only the pressed card's menu as a sheet on phones", async () => {
