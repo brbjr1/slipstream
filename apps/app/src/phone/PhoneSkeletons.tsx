@@ -1,5 +1,6 @@
-import { useWindowDimensions, View } from "react-native";
+import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useDetailPicture, useFrame } from "../theme/frame.ts";
 import { useTheme } from "../theme/theme.ts";
 import { BrandMark } from "../ui/BrandMark.tsx";
 import { Bone, Skeleton } from "../ui/Skeleton.tsx";
@@ -84,22 +85,32 @@ export const OnNowBones = () => (
 export const HomeSkeleton = () => {
   const { colors, em, radii } = useTheme();
   const insets = useSafeAreaInsets();
-  const { width } = useWindowDimensions();
+  const { wide, width } = useFrame();
   const side = 1.1 * em;
+  const picture = wide ? Math.min(0.48 * width, 30 * em) : width - 2 * side;
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg, paddingTop: insets.top + 0.8 * em }}>
       <View style={{ paddingHorizontal: side, paddingBottom: 1.6 * em }}>
         <BrandMark size={2 * em} />
       </View>
       <Skeleton>
-        <View style={{ paddingHorizontal: side, gap: 0.8 * em }}>
-          <Bone width={width - 2 * side} height={((width - 2 * side) * 9) / 16} radius={radii.rL} />
-          <Bone width="35%" height={0.9 * em} />
-          <Bone width="85%" height={2 * em} />
-          <Bone width="45%" height={0.9 * em} />
-          <View style={{ flexDirection: "row", gap: 0.6 * em }}>
-            <Bone width={9 * em} height={2.8 * em} radius={radii.rM} />
-            <Bone width={9 * em} height={2.8 * em} radius={radii.rM} />
+        <View
+          style={{
+            flexDirection: wide ? "row" : "column",
+            alignItems: wide ? "center" : "stretch",
+            gap: (wide ? 1.4 : 0.8) * em,
+            paddingHorizontal: side,
+          }}
+        >
+          <Bone width={picture} height={(picture * 9) / 16} radius={radii.rL} />
+          <View style={{ flex: wide ? 1 : undefined, gap: 0.8 * em }}>
+            <Bone width="35%" height={0.9 * em} />
+            <Bone width="85%" height={2 * em} />
+            <Bone width="45%" height={0.9 * em} />
+            <View style={{ flexDirection: "row", gap: 0.6 * em }}>
+              <Bone width={9 * em} height={2.8 * em} radius={radii.rM} />
+              <Bone width={9 * em} height={2.8 * em} radius={radii.rM} />
+            </View>
           </View>
         </View>
         <View style={{ paddingTop: 1.6 * em }}>
@@ -110,11 +121,12 @@ export const HomeSkeleton = () => {
   );
 };
 
-/** The library: links, then the places as a two-column grid of pictures. */
+/** The library: links, then the places as a grid of pictures. */
 export const LibrarySkeleton = () => {
   const { em, radii } = useTheme();
-  const { width } = useWindowDimensions();
-  const tile = (width - 2 * em - 0.8 * em) / 2;
+  const { width, tiles } = useFrame();
+  const tile = (width - 2 * em - (tiles - 1) * 0.8 * em) / tiles;
+  const columns = Array.from({ length: tiles }, (_, column) => column);
   return (
     <Skeleton>
       <View style={{ paddingHorizontal: em, gap: 1.1 * em }}>
@@ -122,7 +134,7 @@ export const LibrarySkeleton = () => {
         <Bone width={9 * em} height={1.1 * em} />
         {[0, 1].map((row) => (
           <View key={row} style={{ flexDirection: "row", gap: 0.8 * em }}>
-            {[0, 1].map((column) => (
+            {columns.map((column) => (
               <View key={column} style={{ gap: 0.4 * em }}>
                 <Bone width={tile} height={(tile * 9) / 16} radius={radii.rM} />
                 <Bone width={tile * 0.7} height={0.9 * em} />
@@ -139,7 +151,7 @@ export const LibrarySkeleton = () => {
 /** A recording's page: its picture across the top, the title and the lines under it. */
 export const DetailSkeleton = () => {
   const { colors, em } = useTheme();
-  const { width } = useWindowDimensions();
+  const { width } = useDetailPicture();
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
       <Skeleton>

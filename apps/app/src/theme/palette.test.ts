@@ -1,6 +1,6 @@
 import { themes } from "@slipstream/design-tokens/native";
 import { describe, expect, it } from "vitest";
-import { emFor, motionFor, paletteOf, themeNameFor, tokenTheme } from "./palette.ts";
+import { emFor, frameOf, motionFor, paletteOf, themeNameFor, tokenTheme } from "./palette.ts";
 
 describe("themeNameFor", () => {
   it("keeps TV on the tuned dark theme and lets phones follow the system", () => {
@@ -50,5 +50,24 @@ describe("emFor", () => {
 
   it("sizes TV by its width", () => {
     expect(emFor(true, 1920, 1080)).toBe(24);
+  });
+});
+
+describe("frameOf", () => {
+  it("keeps a phone upright as it was", () => {
+    expect(frameOf(false, 390, 0, 16)).toEqual({ wide: false, width: 390, column: 390, tiles: 2 });
+  });
+
+  it("gives a tablet side tabs, more tiles and a column no wider than reads well", () => {
+    expect(frameOf(false, 1280, 0, 18)).toEqual({ wide: true, width: 1190, column: 792, tiles: 5 });
+    expect(frameOf(false, 800, 0, 18)).toEqual({ wide: true, width: 710, column: 710, tiles: 3 });
+  });
+
+  it("leaves a phone's cutouts out sideways", () => {
+    expect(frameOf(false, 844, 44, 16).width).toBe(720);
+  });
+
+  it("never changes the TV", () => {
+    expect(frameOf(true, 1920, 0, 24).wide).toBe(false);
   });
 });

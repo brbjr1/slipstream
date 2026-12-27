@@ -2,21 +2,14 @@ import type { RecordingEntry } from "@slipstream/api";
 import { epochMs, guideDays } from "@slipstream/domain";
 import { formatters, m } from "@slipstream/i18n";
 import { useRouter } from "expo-router";
-import {
-  FlatList,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  useWindowDimensions,
-  View,
-} from "react-native";
+import { FlatList, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useHome, useWarmGuide } from "../data/hooks.ts";
 import { windowMarks } from "../data/capture-marks.ts";
 import { channelPlayTarget, playerParams } from "../player/playback.ts";
 import { TodoRow } from "../recordings/TodoRow.tsx";
 import { useTodoSheet } from "../recordings/use-todo-sheet.tsx";
+import { useFrame } from "../theme/frame.ts";
 import { useTheme } from "../theme/theme.ts";
 import { Artwork } from "../ui/Artwork.tsx";
 import { BrandMark } from "../ui/BrandMark.tsx";
@@ -38,7 +31,7 @@ export const PhoneHome = () => {
   const { colors, em, fonts, radii } = useTheme();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { width } = useWindowDimensions();
+  const { wide, width } = useFrame();
   const now = useNow(30_000);
   const { model, recordings, loading, onNowLoading, error, retry } = useHome(now);
   const todo = useTodoSheet(now);
@@ -61,6 +54,9 @@ export const PhoneHome = () => {
   const play = (params: Record<string, string>) => router.push({ pathname: "/player", params });
   const f = formatters();
   const side = 1.1 * em;
+  // In a wide window the picture stands beside its words, not over them.
+  const picture = wide ? Math.min(0.48 * width, 30 * em) : width - 2 * side;
+  const words = wide ? width - 2 * side - picture - 1.4 * em : picture;
   const heroMarks =
     hero === undefined
       ? undefined
@@ -114,9 +110,17 @@ export const PhoneHome = () => {
             />
           </View>
         ) : (
-          <View style={{ gap: 0.8 * em, paddingHorizontal: side }}>
+          <View
+            style={{
+              flexDirection: wide ? "row" : "column",
+              alignItems: wide ? "center" : "stretch",
+              gap: (wide ? 1.4 : 0.8) * em,
+              paddingHorizontal: side,
+            }}
+          >
             <View
               style={{
+                width: picture,
                 aspectRatio: 16 / 9,
                 borderRadius: radii.rL,
                 overflow: "hidden",
@@ -142,70 +146,72 @@ export const PhoneHome = () => {
                 ) : null}
               </View>
             </View>
-            <View style={{ gap: 0.35 * em }}>
-              <Text
-                numberOfLines={1}
-                style={{ fontFamily: fonts.fUi, fontSize: 0.9 * em, color: colors.fg2 }}
-              >
-                {hero.channelName}
-              </Text>
-              <Text
-                numberOfLines={2}
-                style={{
-                  fontFamily: fonts.fDisplay,
-                  fontSize: 2 * em,
-                  lineHeight: 2 * em,
-                  color: colors.fg,
-                }}
-              >
-                {[hero.title, hero.subtitle]
-                  .filter((part) => part !== undefined)
-                  .join(" · ")
-                  .toUpperCase()}
-              </Text>
-              <Text
-                numberOfLines={1}
-                style={{ fontFamily: fonts.fUi, fontSize: 0.9 * em, color: colors.fg2 }}
-              >
-                {m.recordings_slot({ start: new Date(hero.start), end: new Date(hero.end) })}
-              </Text>
-            </View>
-            {hero.kind === "recording" ? (
-              heroMarks === undefined ? null : (
-                <CaptureTimeline width={width - 2 * side} marks={heroMarks} />
-              )
-            ) : null}
-            {/* Long labels (German) wrap the second button under the first, never off screen. */}
-            <View style={[styles.row, { flexWrap: "wrap", gap: 0.6 * em }]}>
-              {hero.kind === "next" ? null : (
-                <FocusButton
-                  label={m.player_from_start()}
-                  icon="start"
-                  variant="primary"
-                  size={0.95}
-                  onPress={() =>
-                    play(
-                      playerParams({
-                        _tag: "Recording",
-                        recordingId: hero.recordingId,
-                        from: "start",
-                      }),
-                    )
-                  }
-                />
-              )}
-              {hero.kind === "recording" ? (
-                <FocusButton
-                  label={m.player_watch_live()}
-                  icon="live"
-                  size={0.95}
-                  onPress={() => {
-                    // The channel is being recorded: the recording from its live edge.
-                    const target = channelPlayTarget(hero.channelId, recordings, Date.now());
-                    if (target !== undefined) play(playerParams(target));
+            <View style={{ width: words, gap: 0.8 * em }}>
+              <View style={{ gap: 0.35 * em }}>
+                <Text
+                  numberOfLines={1}
+                  style={{ fontFamily: fonts.fUi, fontSize: 0.9 * em, color: colors.fg2 }}
+                >
+                  {hero.channelName}
+                </Text>
+                <Text
+                  numberOfLines={2}
+                  style={{
+                    fontFamily: fonts.fDisplay,
+                    fontSize: 2 * em,
+                    lineHeight: 2 * em,
+                    color: colors.fg,
                   }}
-                />
+                >
+                  {[hero.title, hero.subtitle]
+                    .filter((part) => part !== undefined)
+                    .join(" · ")
+                    .toUpperCase()}
+                </Text>
+                <Text
+                  numberOfLines={1}
+                  style={{ fontFamily: fonts.fUi, fontSize: 0.9 * em, color: colors.fg2 }}
+                >
+                  {m.recordings_slot({ start: new Date(hero.start), end: new Date(hero.end) })}
+                </Text>
+              </View>
+              {hero.kind === "recording" ? (
+                heroMarks === undefined ? null : (
+                  <CaptureTimeline width={words} marks={heroMarks} />
+                )
               ) : null}
+              {/* Long labels (German) wrap the second button under the first, never off screen. */}
+              <View style={[styles.row, { flexWrap: "wrap", gap: 0.6 * em }]}>
+                {hero.kind === "next" ? null : (
+                  <FocusButton
+                    label={m.player_from_start()}
+                    icon="start"
+                    variant="primary"
+                    size={0.95}
+                    onPress={() =>
+                      play(
+                        playerParams({
+                          _tag: "Recording",
+                          recordingId: hero.recordingId,
+                          from: "start",
+                        }),
+                      )
+                    }
+                  />
+                )}
+                {hero.kind === "recording" ? (
+                  <FocusButton
+                    label={m.player_watch_live()}
+                    icon="live"
+                    size={0.95}
+                    onPress={() => {
+                      // The channel is being recorded: the recording from its live edge.
+                      const target = channelPlayTarget(hero.channelId, recordings, Date.now());
+                      if (target !== undefined) play(playerParams(target));
+                    }}
+                  />
+                ) : null}
+              </View>
             </View>
           </View>
         )}

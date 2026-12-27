@@ -6,10 +6,11 @@ import { ActionRow } from "../ui/settings.tsx";
 import { captureMarks, placeOf } from "../../data/capture-marks.ts";
 import { useRouter } from "expo-router";
 import { useState } from "react";
-import { Alert, ScrollView, Text, useWindowDimensions, View } from "react-native";
+import { Alert, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { problemLine } from "../../data/recording-text.ts";
 import { playRows, useRecordingActions } from "../../recordings/use-recording-actions.ts";
+import { useDetailPicture, useFrame } from "../../theme/frame.ts";
 import { useTheme } from "../../theme/theme.ts";
 import { Artwork } from "../../ui/Artwork.tsx";
 import { CaptureTimeline } from "../../ui/CaptureTimeline.tsx";
@@ -44,7 +45,8 @@ const Detail = ({
   const { colors, em, fonts, radii } = useTheme();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { width } = useWindowDimensions();
+  const { column } = useFrame();
+  const picture = useDetailPicture().width;
   const now = useNow(30_000);
   const { play, protect, remove } = useRecordingActions(entry, () => undefined);
   const move = useMoveToCollection(entry);
@@ -77,7 +79,14 @@ const Detail = ({
 
   return (
     <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + 2 * em }}>
-      <View style={{ width, aspectRatio: 16 / 9, backgroundColor: colors.raised }}>
+      <View
+        style={{
+          width: picture,
+          alignSelf: "center",
+          aspectRatio: 16 / 9,
+          backgroundColor: colors.raised,
+        }}
+      >
         <Artwork subject={entry} logoHeight={3.4 * em} />
       </View>
       <View style={{ paddingHorizontal: side, paddingTop: 1.1 * em, gap: 0.55 * em }}>
@@ -131,7 +140,7 @@ const Detail = ({
         )}
         {running ? (
           <View style={{ paddingVertical: 0.4 * em }}>
-            <CaptureTimeline width={width - 2 * side} marks={marks} />
+            <CaptureTimeline width={column - 2 * side} marks={marks} />
           </View>
         ) : watched === undefined ? null : (
           // A finished recording: only how far the viewer got.
