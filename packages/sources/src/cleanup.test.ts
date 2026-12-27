@@ -166,6 +166,15 @@ describe("rewrite rules", () => {
     );
   });
 
+  it.effect("refuses a pattern that could hold up the import", () =>
+    Effect.gen(function* () {
+      const error = yield* Effect.flip(
+        compileRewrites([{ field: "title", pattern: "^(a+)+$", replacement: "" }]),
+      );
+      expect(error.message).toBe("could take too long on a guide");
+    }),
+  );
+
   it.effect("reports which rule failed to compile", () =>
     Effect.gen(function* () {
       const error = yield* Effect.flip(

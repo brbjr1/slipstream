@@ -126,10 +126,18 @@ export type RegexHazard =
 /** At most this many unbounded quantifiers (`*`, `+`, `{n,}`) in one pattern. */
 const MAX_UNBOUNDED_QUANTIFIERS = 3;
 
+/**
+ * The ways a pattern may split a text, as a power of two: three free lengths (where it starts and
+ * two `.+`, or three after a `^`) with a few optional parts, about a second on the longest text.
+ */
+const MAX_CHOICE_BITS = 28;
+
 /** What the safety check knows about one group (or the whole pattern) while reading it. */
 interface GroupFrame {
   /** Something inside repeats (a quantifier allowing more than one), at any depth. */
   repeats: boolean;
+  /** Something inside can match the same text in several ways (`.?`, `(a|.)`), at any depth. */
+  varies: boolean;
   /** The group has `|` at its own level. */
   alternation: boolean;
   /** Everything at its own level is plain text: no classes, groups, wildcards or quantifiers. */
@@ -142,6 +150,7 @@ interface GroupFrame {
 
 const newFrame = (): GroupFrame => ({
   repeats: false,
+  varies: false,
   alternation: false,
   literal: true,
   branches: [],
@@ -155,16 +164,24 @@ const newFrame = (): GroupFrame => ({
 const branchesOverlap = (branches: ReadonlyArray<string>): boolean =>
   branches.some((a, i) => branches.some((b, j) => i !== j && b.startsWith(a)));
 
+/** Whether a group's branches can match the same text. */
+const isAmbiguous = (frame: GroupFrame): boolean =>
+  frame.alternation && (!frame.literal || branchesOverlap(frame.branches));
+
+/** One character as a pattern that ignores case compares it ("\u017f" is an s, too). */
+const foldCase = (char: string): string => char.toUpperCase().toLowerCase();
+
 const quantifierPattern = /^(?:[*+?]|\{(\d+)(,(\d*))?\})/u;
-const groupOpenPattern = /^\((?:\?(?::|=|!|<=|<!|<[A-Za-z_$][\w$]*>))?/u;
+const groupOpenPattern = /^\((?:\?(?:[ims]*(?:-[ims]+)?:|=|!|<=|<!|<[A-Za-z_$][\w$]*>))?/u;
 /** Escapes that stand for one literal character (`\.`, `\(`), as opposed to classes (`\d`). */
 const literalEscape = /^[\\/.^$|?*+()[\]{}-]$/u;
 
 /**
  * Checks a regex for catastrophic backtracking before it runs on guide data: no backreferences,
  * no repeated group that itself repeats (`(a+)+`, star height above one), no repeated
- * alternation whose branches are more than plain words (`(a|.a)*`), and at most a few unbounded
- * quantifiers. Deliberately strict; the patterns rules use ("^(?<series>.+?): (?<episode>.+)$",
+ * alternation whose branches are more than plain words (`(a|.a)*`), at most a few unbounded
+ * quantifiers, and few enough optional parts and choices in a row (`.?.?.?...`,
+ * {@link MAX_CHOICE_BITS}). Deliberately strict; the patterns rules use ("^(?<series>.+?): (?<episode>.+)$",
  * "(Qualifying|Rennen)+") pass. Syntax errors are left to the `RegExp` constructor. Returns
  * `undefined` for a safe pattern.
  */
@@ -173,6 +190,8 @@ export const regexHazard = (pattern: string): RegexHazard | undefined => {
   const stack: Array<GroupFrame> = [newFrame()];
   const top = (): GroupFrame => stack.at(-1) ?? newFrame();
   let unbounded = 0;
+  /** A pattern that doesn't start with `^` is tried from every position of the text. */
+  let bits = pattern.startsWith("^") ? 0 : Math.log2(regexSubjectMaxLength);
   /** The atom a quantifier would repeat: a closed group, any other atom, or nothing. */
   let last: GroupFrame | "atom" | undefined;
   let index = 0;
@@ -188,12 +207,20 @@ export const regexHazard = (pattern: string): RegexHazard | undefined => {
       if (unbounded > MAX_UNBOUNDED_QUANTIFIERS) return "tooManyQuantifiers";
       if (repeats && last !== "atom") {
         if (last.repeats) return "nestedQuantifier";
-        if (last.alternation && (!last.literal || branchesOverlap(last.branches))) {
-          return "overlappingAlternation";
-        }
+        if (isAmbiguous(last)) return "overlappingAlternation";
+        if (last.varies) return "nestedQuantifier";
       }
+      const least = text === "?" || text === "*" ? 0 : Number(min ?? 1);
+      const most = isUnbounded
+        ? regexSubjectMaxLength
+        : text === "?"
+          ? 1
+          : Number(comma === undefined ? min : max);
+      const lengths = Math.min(Math.max(most - least, 0), regexSubjectMaxLength) + 1;
+      bits += Math.log2(lengths);
       const frame = top();
       if (repeats) frame.repeats = true;
+      if (lengths > 1) frame.varies = true;
       frame.literal = false;
       index += text.length;
       if (pattern[index] === "?") index += 1; // lazy
@@ -204,15 +231,14 @@ export const regexHazard = (pattern: string): RegexHazard | undefined => {
     if (char === "\\") {
       const next = pattern[index + 1] ?? "";
       if (/^[1-9k]$/u.test(next)) return "backreference";
-      if (literalEscape.test(next)) top().branch += next.toLowerCase();
+      if (literalEscape.test(next)) top().branch += foldCase(next);
       else top().literal = false;
       index += 2;
       last = "atom";
     } else if (char === "[") {
-      // A character class is one atom; skip to its closing bracket.
+      // A character class is one atom; skip to its closing bracket. In JavaScript the first one
+      // closes it, also right at the start: `[^]` is any character.
       index += 1;
-      if (pattern[index] === "^") index += 1;
-      if (pattern[index] === "]") index += 1;
       while (index < pattern.length && pattern[index] !== "]") {
         index += pattern[index] === "\\" ? 2 : 1;
       }
@@ -228,7 +254,10 @@ export const regexHazard = (pattern: string): RegexHazard | undefined => {
       if (closed !== undefined) {
         closed.branches.push(closed.branch);
         const parent = top();
+        const ambiguous = isAmbiguous(closed);
+        if (ambiguous) bits += Math.log2(closed.branches.length);
         parent.repeats ||= closed.repeats;
+        parent.varies ||= closed.varies || ambiguous;
         parent.literal = false;
       }
       index += 1;
@@ -238,6 +267,8 @@ export const regexHazard = (pattern: string): RegexHazard | undefined => {
       frame.alternation = true;
       frame.branches.push(frame.branch);
       frame.branch = "";
+      // The `^` at the start holds for the first branch only.
+      if (stack.length === 1) bits += Math.log2(regexSubjectMaxLength);
       index += 1;
       last = undefined;
     } else if (char === "^" || char === "$") {
@@ -245,12 +276,44 @@ export const regexHazard = (pattern: string): RegexHazard | undefined => {
       last = undefined;
     } else {
       if (char === ".") top().literal = false;
-      else top().branch += (char ?? "").toLowerCase();
+      else top().branch += foldCase(char ?? "");
       index += 1;
       last = "atom";
     }
+    if (bits > MAX_CHOICE_BITS) return "tooManyQuantifiers";
   }
-  return undefined;
+  return bits > MAX_CHOICE_BITS ? "tooManyQuantifiers" : undefined;
+};
+
+/** A match that takes longer than this counts as slow; an ordinary one takes microseconds. */
+const SLOW_MATCH_MILLIS = 0.5;
+/** How much slow matching a pattern may do within a window before it rests for one. */
+const SLOW_BUDGET_MILLIS = 500;
+const SLOW_WINDOW_MILLIS = 60_000;
+
+/** What each slow pattern spent since when, and until when it rests. */
+const slowPatterns = new WeakMap<RegExp, { since: number; spent: number; restsUntil: number }>();
+
+/**
+ * Runs a pattern on one text, within a budget: a rule runs on every title of the guide, so one
+ * that passes {@link regexHazard} and still takes milliseconds each would hold everyone up.
+ */
+const execWithinBudget = (regex: RegExp, text: string): RegExpExecArray | null => {
+  const start = performance.now();
+  const known = slowPatterns.get(regex);
+  if (known !== undefined && start < known.restsUntil) return null;
+  const match = regex.exec(text);
+  const end = performance.now();
+  if (end - start > SLOW_MATCH_MILLIS) {
+    const entry =
+      known === undefined || start - known.since > SLOW_WINDOW_MILLIS
+        ? { since: start, spent: 0, restsUntil: 0 }
+        : known;
+    entry.spent += end - start;
+    if (entry.spent > SLOW_BUDGET_MILLIS) entry.restsUntil = end + SLOW_WINDOW_MILLIS;
+    slowPatterns.set(regex, entry);
+  }
+  return match;
 };
 
 /** Compiled patterns (`null`: invalid or unsafe), keyed by flags and source. */
@@ -302,9 +365,9 @@ export const matchTitleCondition = (
   const caseSensitive = condition.caseSensitive ?? false;
 
   if (condition._tag === "Regex") {
-    const match = compileRegex(condition.pattern, caseSensitive)?.exec(
-      text.slice(0, regexSubjectMaxLength),
-    );
+    const regex = compileRegex(condition.pattern, caseSensitive);
+    if (regex === undefined) return undefined;
+    const match = execWithinBudget(regex, text.slice(0, regexSubjectMaxLength));
     if (!match) return undefined;
     const groups: Record<string, string> = {};
     for (const [name, value] of Object.entries(match.groups ?? {})) {

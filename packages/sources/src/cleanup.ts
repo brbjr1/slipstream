@@ -4,6 +4,7 @@
  * and stop times for programmes that left them out.
  */
 import { Data, Effect, Schema } from "effect";
+import { regexHazard } from "@slipstream/domain";
 import type { XmltvChannel, XmltvProgramme } from "./xmltv.ts";
 
 const programmeKey = (programme: XmltvProgramme): string =>
@@ -108,6 +109,7 @@ const firstAfter = (values: ReadonlyArray<number>, target: number): number | und
 
 /** Builds a rule's RegExp, or says why it cannot. */
 const ruleRegex = (pattern: string): RegExp | string => {
+  if (regexHazard(pattern) !== undefined) return "could take too long on a guide";
   try {
     return new RegExp(pattern);
   } catch {

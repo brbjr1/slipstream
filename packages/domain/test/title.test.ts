@@ -80,6 +80,35 @@ describe("regex safety", () => {
     expect(regexHazard("a".repeat(201))).toBe("tooLong");
   });
 
+  it("refuses many optional parts and choices in a row", () => {
+    // Each of these took longer than 20 s on an ordinary title, or hid such a part.
+    for (const pattern of [
+      `^${".?".repeat(40)}x`,
+      `^${".{0,60}".repeat(8)}x`,
+      `^${"(a|a)".repeat(30)}x`,
+      "^(.?){40}x",
+      "^(\\w?\\W?){30}x",
+      "^((a|ab)c?){30}x",
+      "^((a|a)){40}x",
+      "^(?i:a|a){40}x",
+      "^(s|\u017f){40}x",
+      "([^]*)*[x]",
+      ".*.*.*x",
+      "^a|.*.*.*x",
+    ]) {
+      expect([pattern, regexHazard(pattern)]).not.toEqual([pattern, undefined]);
+    }
+  });
+
+  it("lets a slow pattern rest instead of holding up the guide", () => {
+    const condition = { _tag: "Regex", pattern: "^.*.*.*\\u0001" } as const;
+    expect(regexHazard(condition.pattern)).toBeUndefined();
+    const title = "a".repeat(300);
+    const start = performance.now();
+    for (let run = 0; run < 2000; run += 1) matchTitleCondition(condition, { title });
+    expect(performance.now() - start).toBeLessThan(5000);
+  });
+
   it("compiles each pattern once and never an unsafe one", () => {
     expect(compileRegex("^(.+)+X$", false)).toBeUndefined();
     expect(compileRegex("^F1", false)).toBe(compileRegex("^F1", false));
