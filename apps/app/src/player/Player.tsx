@@ -93,6 +93,7 @@ import { OptionsSheet } from "./OptionsSheet.tsx";
 import { RecordNowSheet } from "./RecordNowSheet.tsx";
 import {
   guideWindowAt,
+  type PlayheadAt,
   playerRecord,
   playheadAt,
   recordedText,
@@ -104,7 +105,7 @@ import { pausedFromNative } from "./outside-pause.ts";
 import { pauseOnPipExit, pipArmed, resumeAfterPipExit } from "./pip.ts";
 import { ControlsRow, TimelineFocus, TopBar } from "./PlayerControls.tsx";
 import { playerPrefs, savePrefs, usePlayerPrefs } from "./player-prefs.ts";
-import { makeProgressSaver, progressAt, type ProgressSaver } from "./progress.ts";
+import { liveProgressAt, makeProgressSaver, progressAt, type ProgressSaver } from "./progress.ts";
 import {
   behindLive,
   isAtLive,
@@ -125,6 +126,9 @@ import { preferredAudioTrack, wantedAudioLanguage } from "./audio-language.ts";
 const SPINNER_DELAY_MS = 400;
 
 const noBreaks: readonly CommercialBreak[] = [];
+
+/** A reported position; live also says where on the wall clock it is (`liveProgressAt`). */
+type SavedPlace = PlayerProgress & { readonly playhead?: PlayheadAt };
 
 /** A readable name for an audio track: its language in the reader's language, else its title. */
 const trackLabel = (track: AudioTrack): string => {
@@ -223,7 +227,10 @@ const PlayerBody = ({ onRetry }: { readonly onRetry: () => void }) => {
   // and the channel's programmes around the playhead, back as far as the pause buffer reaches.
   const profile = useQuery(queries.myProfile());
   const mayRecord = profile.data?.access.mayRecord === true && target?._tag !== "Range";
-  const library = useQuery({ ...queries.recordings(), enabled: mayRecord });
+  const library = useQuery({
+    ...queries.recordings(),
+    enabled: mayRecord || target?._tag === "Live",
+  });
   const [now, setNow] = useState(() => Date.now());
   // The window moves on with the clock, so a session hours long still finds what airs now;
   // the last answer stays while the next window loads (never another channel's).
@@ -363,11 +370,25 @@ const PlayerBody = ({ onRetry }: { readonly onRetry: () => void }) => {
     );
   }, [uri, startBitrate, target]);
 
-  const saver = useRef<ProgressSaver | undefined>(undefined);
+  // Watching the channel live keeps the place too, in the recording running on it (Record
+  // pressed here, or a series recording that began).
+  const liveChannel = target?._tag === "Live" ? target.channelId : undefined;
+  const libraryRef = useRef(library.data);
   useEffect(() => {
-    if (recordingId === undefined) return;
-    const current = makeProgressSaver((at, reason) => {
-      runAction(apiActions.saveProgress(progressAt(recordingId, at, recordingStateRef.current)))
+    libraryRef.current = library.data;
+  }, [library.data]);
+  const saver = useRef<ProgressSaver<SavedPlace> | undefined>(undefined);
+  useEffect(() => {
+    if (recordingId === undefined && liveChannel === undefined) return;
+    const current = makeProgressSaver<SavedPlace>((at, reason) => {
+      const stored =
+        recordingId !== undefined
+          ? progressAt(recordingId, at, recordingStateRef.current)
+          : liveChannel === undefined || at.playhead === undefined
+            ? undefined
+            : liveProgressAt(libraryRef.current ?? [], liveChannel, at.playhead);
+      if (stored === undefined) return;
+      runAction(apiActions.saveProgress(stored))
         .then(() =>
           // The timer only keeps the server current; a pause or close refreshes what the
           // screens show (progress bars, Continue watching).
@@ -385,7 +406,7 @@ const PlayerBody = ({ onRetry }: { readonly onRetry: () => void }) => {
       current.close();
       saver.current = undefined;
     };
-  }, [recordingId, runAction, queryClient]);
+  }, [recordingId, liveChannel, runAction, queryClient]);
   useEffect(() => {
     if (paused) saver.current?.pause();
   }, [paused]);
@@ -634,7 +655,13 @@ const PlayerBody = ({ onRetry }: { readonly onRetry: () => void }) => {
     }
     // Positions before the first seek are the playlist start, not where playback resumes.
     if (initialSeekDone.current) {
-      saver.current?.report(next, Date.now());
+      const reportedAt = Date.now();
+      saver.current?.report(
+        target?._tag === "Live"
+          ? { ...next, playhead: playheadAt(target, next, reportedAt, undefined) }
+          : next,
+        reportedAt,
+      );
       if (breaks.length > 0 && pendingSeek === undefined) {
         const positionMs = next.currentTime * 1000;
         takeStep(

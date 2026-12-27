@@ -1,10 +1,16 @@
 import type { PlaybackProgress } from "@slipstream/api";
 import {
+  type ChannelId,
+  epochMs,
+  isPlayable,
+  padRange,
   progressSaveIntervalMs,
+  type Recording,
   recordingProgress,
   type RecordingId,
   type RecordingState,
 } from "@slipstream/domain";
+import type { PlayheadAt } from "./record-now.ts";
 import type { PlayerProgress } from "./seek.ts";
 
 /**
@@ -26,13 +32,46 @@ export const progressAt = (
   }),
 });
 
+/**
+ * What the player stores while a channel plays live: the place in this viewer's recording of
+ * what is at the playhead, so it can be resumed later. Counted from the first captured second,
+ * where that recording's playlist starts. In its last minute it is watched, running or not.
+ */
+export const liveProgressAt = (
+  recordings: readonly Pick<
+    Recording,
+    "id" | "channelId" | "state" | "start" | "end" | "padding"
+  >[],
+  channelId: ChannelId,
+  { atMs, capturedFromMs }: PlayheadAt,
+): PlaybackProgress | undefined => {
+  const [found] = recordings
+    .filter((recording) => recording.channelId === channelId && isPlayable(recording))
+    .map((recording) => {
+      const window = padRange(recording, recording.padding);
+      return { id: recording.id, start: epochMs(window.start), end: epochMs(window.end) };
+    })
+    .filter((window) => window.start <= atMs && atMs < window.end)
+    .toSorted((a, b) => a.start - b.start);
+  if (found === undefined) return undefined;
+  const from = Math.max(found.start, capturedFromMs ?? found.start);
+  return {
+    target: { _tag: "Recording", recordingId: found.id },
+    ...recordingProgress({
+      positionMs: atMs - from,
+      durationMs: found.end - from,
+      state: "completed",
+    }),
+  };
+};
+
 /** Why a save happens: the timer while playing, a pause, or the player closing. */
 export type SaveReason = "tick" | "pause" | "close";
 
 /** Decides when the player stores its position; the player reports, this calls `save`. */
-export interface ProgressSaver {
+export interface ProgressSaver<A extends PlayerProgress = PlayerProgress> {
   /** A progress report from the player (about every second), with the time it arrived. */
-  readonly report: (at: PlayerProgress, now: number) => void;
+  readonly report: (at: A, now: number) => void;
   /** Playback was paused: store where it stopped. */
   readonly pause: () => void;
   /** The player closes: store the last position; nothing is stored after this. */
@@ -45,11 +84,11 @@ export interface ProgressSaver {
  * resume point with 0. The timer and a pause skip a position already stored (a paused player
  * keeps reporting the same one); closing always stores, so the screens behind refresh.
  */
-export const makeProgressSaver = (
-  save: (at: PlayerProgress, reason: SaveReason) => void,
+export const makeProgressSaver = <A extends PlayerProgress = PlayerProgress>(
+  save: (at: A, reason: SaveReason) => void,
   everyMs: number = progressSaveIntervalMs,
-): ProgressSaver => {
-  let latest: PlayerProgress | undefined;
+): ProgressSaver<A> => {
+  let latest: A | undefined;
   let lastSaveAt: number | undefined;
   let savedTime: number | undefined;
   let closed = false;

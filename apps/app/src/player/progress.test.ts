@@ -1,8 +1,8 @@
 import { PlaybackProgress } from "@slipstream/api";
 import { MINUTE, progressSaveIntervalMs, watchedThreshold } from "@slipstream/domain";
-import { Schema } from "effect";
+import { DateTime, Schema } from "effect";
 import { describe, expect, it } from "vitest";
-import { makeProgressSaver, progressAt, type SaveReason } from "./progress.ts";
+import { liveProgressAt, makeProgressSaver, progressAt, type SaveReason } from "./progress.ts";
 import type { PlayerProgress } from "./seek.ts";
 
 const recordingId = "r1" as Parameters<typeof progressAt>[0];
@@ -99,5 +99,60 @@ describe("progressAt", () => {
     expect(progressAt(recordingId, at(3600), "recording").watched).toBe(false);
     expect(progressAt(recordingId, at(3600), undefined).watched).toBe(false);
     expect(progressAt(recordingId, at(10, Number.NaN), "completed").watched).toBe(false);
+  });
+});
+
+const clockAt = (minutes: number) => 1_800_000_000_000 + minutes * MINUTE;
+
+describe("liveProgressAt", () => {
+  type Watched = Parameters<typeof liveProgressAt>[0][number];
+  /** A recording from `from` to `to` minutes, with a minute of extra time on both sides. */
+  const airing = (id: string, from: number, to: number, more: Partial<Watched> = {}): Watched => ({
+    id: id as Watched["id"],
+    channelId: "c1" as Watched["channelId"],
+    state: "recording",
+    start: DateTime.makeUnsafe(clockAt(from)),
+    end: DateTime.makeUnsafe(clockAt(to)),
+    padding: { beforeMinutes: 1, afterMinutes: 1 },
+    ...more,
+  });
+  const channel = "c1" as Watched["channelId"];
+  const place = (recordings: readonly Watched[], minute: number, capturedFrom = -60) =>
+    liveProgressAt(recordings, channel, {
+      atMs: clockAt(minute),
+      capturedFromMs: clockAt(capturedFrom),
+    });
+
+  it("keeps the place in the recording running on the channel watched", () => {
+    expect(place([airing("r1", 0, 60)], 30)).toEqual({
+      target: { _tag: "Recording", recordingId: "r1" },
+      positionMillis: 31 * MINUTE,
+      watched: false,
+    });
+  });
+
+  it("counts from the first captured second when tuned in after the start", () => {
+    expect(place([airing("r1", 0, 60)], 30, 9)?.positionMillis).toBe(21 * MINUTE);
+  });
+
+  it("keeps it for someone behind live when the recording has finished", () => {
+    expect(place([airing("r1", 0, 60, { state: "completed" })], 30)?.positionMillis).toBe(
+      31 * MINUTE,
+    );
+  });
+
+  it("marks it watched in its last minute, also with the next one overlapping", () => {
+    const both = [airing("r2", 60, 90), airing("r1", 0, 60)];
+    expect(place(both, 60.5)).toMatchObject({ target: { recordingId: "r1" }, watched: true });
+    expect(place(both, 62)).toMatchObject({ target: { recordingId: "r2" }, watched: false });
+  });
+
+  it("keeps nothing outside a recording, on another channel or for one without a picture", () => {
+    expect(place([airing("r1", 0, 60)], -5)).toBeUndefined();
+    expect(place([airing("r1", 0, 60)], 65)).toBeUndefined();
+    expect(
+      place([airing("r1", 0, 60, { channelId: "c2" as Watched["channelId"] })], 30),
+    ).toBeUndefined();
+    expect(place([airing("r1", 0, 60, { state: "failed" })], 30)).toBeUndefined();
   });
 });
