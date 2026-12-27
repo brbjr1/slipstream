@@ -1,7 +1,7 @@
 import type { RecordingEntry } from "@slipstream/api";
 import { m, pathLabels } from "@slipstream/i18n";
 import { useRouter } from "expo-router";
-import { useState } from "react";
+import { memo, type ReactNode, useState } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import {
   cardMeta,
@@ -39,6 +39,22 @@ interface ShelfPlace {
   readonly count: number;
 }
 
+interface LibraryShelf {
+  readonly key: string;
+  readonly title: string;
+  readonly cards: readonly LibraryCard[];
+  readonly place: ShelfPlace | undefined;
+}
+
+/** How many shelves are drawn whole above and below the one with focus; about two fit the screen. */
+const SHELF_REACH = 3;
+
+/** The space between shelves, in em. */
+const SHELF_GAP = 2.4;
+
+/** How many more have their first card, so a held Down always finds one to land on. */
+const FIRST_CARD_REACH = 14;
+
 /** The return-focus key of a shelf's place card, apart from recording ids. */
 const placeFocusKey = (key: string) => `place:${key}`;
 
@@ -67,8 +83,13 @@ const LibraryBackdrop = ({
   return <Backdrop subject={spotlit === undefined ? undefined : entries.get(spotlit)} />;
 };
 
-/** One titled horizontal row of cards, ending in its place's card when it has one. */
-const Shelf = ({
+/**
+ * One titled horizontal row of cards, ending in its place's card when it has one. Memoised, so
+ * moving focus between shelves draws only those that come into reach.
+ */
+const Shelf = memo(function Shelf({
+  index,
+  whole,
   title,
   cards,
   entries,
@@ -78,7 +99,11 @@ const Shelf = ({
   onPlay,
   onOpenPlace,
   onFocus,
+  onReach,
 }: {
+  readonly index: number;
+  /** Draws every card; otherwise only the first. */
+  readonly whole: boolean;
   readonly title: string;
   readonly cards: readonly LibraryCard[];
   /** The library by id, for each card's picture. */
@@ -91,7 +116,9 @@ const Shelf = ({
   readonly onPlay: (card: LibraryCard) => void;
   readonly onOpenPlace: (place: ShelfPlace) => void;
   readonly onFocus: (card: LibraryCard) => void;
-}) => {
+  /** Hears that focus is on this shelf. */
+  readonly onReach: (index: number) => void;
+}) {
   const { colors, em, fonts } = useTheme();
   return (
     <View style={{ gap: 0.4 * em }}>
@@ -107,12 +134,15 @@ const Shelf = ({
         {title}
       </Text>
       <CardRow
-        items={cards}
+        items={whole ? cards : cards.slice(0, 1)}
         keyOf={(card) => card.recordingId}
         renderCard={(card) => (
           <RecordingCard
             subject={entries.get(card.recordingId) ?? { channelId: card.channelId }}
-            onFocus={() => onFocus(card)}
+            onFocus={() => {
+              onReach(index);
+              onFocus(card);
+            }}
             title={card.title}
             meta={cardMeta(card)}
             progress={card.progress}
@@ -123,7 +153,7 @@ const Shelf = ({
           />
         )}
         footer={
-          place === undefined ? undefined : (
+          place === undefined || !whole ? undefined : (
             <PlaceCard
               name={title}
               count={place.count}
@@ -134,6 +164,84 @@ const Shelf = ({
         }
       />
     </View>
+  );
+});
+
+/**
+ * The page's scroller: its header, then the shelves, drawn only around the one with focus, since a
+ * hundred shelves of cards at once hold a TV up for seconds. Those farther off have their first
+ * card, the rest are empty boxes of a shelf's height. A scroll that outruns focus is followed too.
+ */
+const Shelves = ({
+  header,
+  shelves,
+  target,
+  ...rest
+}: {
+  readonly header: ReactNode;
+  readonly shelves: readonly LibraryShelf[];
+  readonly target: string | undefined;
+  readonly entries: ReadonlyMap<string, RecordingEntry>;
+  readonly onOpen: (card: LibraryCard) => void;
+  readonly onPlay: (card: LibraryCard) => void;
+  readonly onOpenPlace: (place: ShelfPlace) => void;
+  readonly onFocus: (card: LibraryCard) => void;
+}) => {
+  const { em } = useTheme();
+  const [reached, setReached] = useState(0);
+  // Every shelf is as tall as the first one drawn; about 17 em until that is known.
+  const [height, setHeight] = useState(17 * em);
+  const [top, setTop] = useState(0);
+  const at = Math.min(reached, shelves.length - 1);
+  const follow = (offset: number) => {
+    const shown = Math.max(0, Math.round((offset - top) / (height + SHELF_GAP * em)));
+    if (Math.abs(shown - at) > SHELF_REACH) setReached(shown);
+  };
+  return (
+    <ScrollView
+      style={StyleSheet.absoluteFill}
+      scrollEventThrottle={50}
+      onScroll={(event) => follow(event.nativeEvent.contentOffset.y)}
+      contentContainerStyle={{
+        paddingLeft: (3 - CARD_LIFT_ROOM) * em,
+        paddingRight: 4 * em,
+        paddingTop: 2.7 * em,
+        paddingBottom: 3 * em,
+        gap: SHELF_GAP * em,
+      }}
+    >
+      {header}
+      {shelves.map((shelf, index) => {
+        const wanted =
+          target !== undefined &&
+          (shelf.cards.some((card) => card.recordingId === target) ||
+            (shelf.place !== undefined && placeFocusKey(shelf.place.key) === target));
+        const away = Math.abs(index - at);
+        if (!wanted && away > FIRST_CARD_REACH) {
+          return <View key={shelf.key} style={{ height }} />;
+        }
+        return (
+          <View
+            key={shelf.key}
+            onLayout={({ nativeEvent: { layout } }) => {
+              setHeight(layout.height);
+              if (index === 0) setTop(layout.y);
+            }}
+          >
+            <Shelf
+              {...rest}
+              index={index}
+              whole={wanted || away <= SHELF_REACH}
+              title={shelf.title}
+              cards={shelf.cards}
+              place={shelf.place}
+              target={wanted ? target : undefined}
+              onReach={setReached}
+            />
+          </View>
+        );
+      })}
+    </ScrollView>
   );
 };
 
@@ -193,7 +301,7 @@ export const TvRecordings = () => {
           }));
   const byName = order === "az" || order === "za";
   // What records now leads; a place's shelf holds the rest, ending in the place when it has more.
-  const shelves = [
+  const shelves: readonly LibraryShelf[] = [
     ...(library.running.length === 0
       ? []
       : [
@@ -264,118 +372,113 @@ export const TvRecordings = () => {
       <LibraryBackdrop spotlight={spotlight} entries={entries} />
       <Rail current="recordings" />
       <RailContent>
-        <ScrollView
-          style={StyleSheet.absoluteFill}
-          contentContainerStyle={{
-            paddingLeft: (3 - CARD_LIFT_ROOM) * em,
-            paddingRight: 4 * em,
-            paddingTop: 2.7 * em,
-            paddingBottom: 3 * em,
-            gap: 2.4 * em,
-          }}
-        >
-          <View
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 2 * em,
-              paddingLeft: CARD_LIFT_ROOM * em,
-            }}
-          >
-            <TvTitle>{m.nav_recordings()}</TvTitle>
-            <View accessibilityRole="radiogroup" style={{ flexDirection: "row", gap: 0.6 * em }}>
-              <FocusButton
-                label={m.recordings_filter_all()}
-                variant={filter === "all" ? "default" : "ghost"}
-                preferredFocus={target === HEADER_KEYS.all}
-                onFocus={() => spotlight.set(undefined)}
-                onPress={() => setFilter("all")}
-              />
-              <FocusButton
-                label={m.recordings_filter_unwatched()}
-                variant={filter === "unwatched" ? "default" : "ghost"}
-                preferredFocus={target === HEADER_KEYS.unwatched}
-                onFocus={() => spotlight.set(undefined)}
-                onPress={() => setFilter("unwatched")}
-              />
-            </View>
-            {/* The library's other places, as on the phone and the web. */}
-            <View style={{ flexDirection: "row", gap: 0.6 * em, marginLeft: "auto" }}>
-              <FocusButton
-                label={m.library_title_scheduled()}
-                icon="clock"
-                variant="ghost"
-                preferredFocus={target === HEADER_KEYS.scheduled}
-                onFocus={() => spotlight.set(undefined)}
-                onPress={() => go(HEADER_KEYS.scheduled, "/recordings/scheduled")}
-              />
-              <FocusButton
-                label={m.series_title()}
-                icon="series"
-                variant="ghost"
-                preferredFocus={target === HEADER_KEYS.series}
-                onFocus={() => spotlight.set(undefined)}
-                onPress={() => go(HEADER_KEYS.series, "/recordings/series")}
-              />
-              <FocusButton
-                label={m.recordings_tab_problems()}
-                icon="warn"
-                variant="ghost"
-                preferredFocus={target === HEADER_KEYS.problems}
-                onFocus={() => spotlight.set(undefined)}
-                onPress={() => go(HEADER_KEYS.problems, "/recordings/problems")}
-              />
-            </View>
-          </View>
-          <View
-            accessibilityRole="radiogroup"
-            accessibilityLabel={m.recordings_view_label()}
-            style={{
-              flexDirection: "row",
-              gap: 0.6 * em,
-              paddingLeft: CARD_LIFT_ROOM * em,
-              marginTop: -1.4 * em,
-            }}
-          >
-            {libraryOrders().map((item) => (
-              <FocusButton
-                key={item.order}
-                label={item.label}
-                variant={order === item.order ? "default" : "ghost"}
-                size={0.85}
-                preferredFocus={target === HEADER_KEYS[item.order]}
-                onFocus={() => spotlight.set(undefined)}
-                onPress={() => libraryOrderStore.set(item.order)}
-              />
-            ))}
-          </View>
-          {empty ? (
-            <View style={{ gap: 0.6 * em, paddingLeft: CARD_LIFT_ROOM * em, maxWidth: 50 * em }}>
-              <Text style={{ fontFamily: fonts.fUiSemiBold, fontSize: 2 * em, color: colors.fg }}>
-                {filter === "unwatched" ? m.tv_library_unwatched_empty() : m.recordings_empty()}
-              </Text>
-              {filter === "unwatched" ? null : (
-                <Text style={{ fontFamily: fonts.fUi, fontSize: 1.2 * em, color: colors.fg2 }}>
-                  {m.recordings_empty_hint_tv()}
-                </Text>
-              )}
-            </View>
-          ) : null}
-          {shelves.map((shelf) => (
-            <Shelf
-              key={shelf.key}
-              title={shelf.title}
-              cards={shelf.cards}
-              entries={entries}
-              target={target}
-              place={shelf.place}
-              onOpen={openCard}
-              onPlay={playCard}
-              onOpenPlace={openPlace}
-              onFocus={focusCard}
-            />
-          ))}
-        </ScrollView>
+        <Shelves
+          header={
+            <>
+              <View
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 2 * em,
+                  paddingLeft: CARD_LIFT_ROOM * em,
+                }}
+              >
+                <TvTitle>{m.nav_recordings()}</TvTitle>
+                <View
+                  accessibilityRole="radiogroup"
+                  style={{ flexDirection: "row", gap: 0.6 * em }}
+                >
+                  <FocusButton
+                    label={m.recordings_filter_all()}
+                    variant={filter === "all" ? "default" : "ghost"}
+                    preferredFocus={target === HEADER_KEYS.all}
+                    onFocus={() => spotlight.set(undefined)}
+                    onPress={() => setFilter("all")}
+                  />
+                  <FocusButton
+                    label={m.recordings_filter_unwatched()}
+                    variant={filter === "unwatched" ? "default" : "ghost"}
+                    preferredFocus={target === HEADER_KEYS.unwatched}
+                    onFocus={() => spotlight.set(undefined)}
+                    onPress={() => setFilter("unwatched")}
+                  />
+                </View>
+                {/* The library's other places, as on the phone and the web. */}
+                <View style={{ flexDirection: "row", gap: 0.6 * em, marginLeft: "auto" }}>
+                  <FocusButton
+                    label={m.library_title_scheduled()}
+                    icon="clock"
+                    variant="ghost"
+                    preferredFocus={target === HEADER_KEYS.scheduled}
+                    onFocus={() => spotlight.set(undefined)}
+                    onPress={() => go(HEADER_KEYS.scheduled, "/recordings/scheduled")}
+                  />
+                  <FocusButton
+                    label={m.series_title()}
+                    icon="series"
+                    variant="ghost"
+                    preferredFocus={target === HEADER_KEYS.series}
+                    onFocus={() => spotlight.set(undefined)}
+                    onPress={() => go(HEADER_KEYS.series, "/recordings/series")}
+                  />
+                  <FocusButton
+                    label={m.recordings_tab_problems()}
+                    icon="warn"
+                    variant="ghost"
+                    preferredFocus={target === HEADER_KEYS.problems}
+                    onFocus={() => spotlight.set(undefined)}
+                    onPress={() => go(HEADER_KEYS.problems, "/recordings/problems")}
+                  />
+                </View>
+              </View>
+              <View
+                accessibilityRole="radiogroup"
+                accessibilityLabel={m.recordings_view_label()}
+                style={{
+                  flexDirection: "row",
+                  gap: 0.6 * em,
+                  paddingLeft: CARD_LIFT_ROOM * em,
+                  marginTop: -1.4 * em,
+                }}
+              >
+                {libraryOrders().map((item) => (
+                  <FocusButton
+                    key={item.order}
+                    label={item.label}
+                    variant={order === item.order ? "default" : "ghost"}
+                    size={0.85}
+                    preferredFocus={target === HEADER_KEYS[item.order]}
+                    onFocus={() => spotlight.set(undefined)}
+                    onPress={() => libraryOrderStore.set(item.order)}
+                  />
+                ))}
+              </View>
+              {empty ? (
+                <View
+                  style={{ gap: 0.6 * em, paddingLeft: CARD_LIFT_ROOM * em, maxWidth: 50 * em }}
+                >
+                  <Text
+                    style={{ fontFamily: fonts.fUiSemiBold, fontSize: 2 * em, color: colors.fg }}
+                  >
+                    {filter === "unwatched" ? m.tv_library_unwatched_empty() : m.recordings_empty()}
+                  </Text>
+                  {filter === "unwatched" ? null : (
+                    <Text style={{ fontFamily: fonts.fUi, fontSize: 1.2 * em, color: colors.fg2 }}>
+                      {m.recordings_empty_hint_tv()}
+                    </Text>
+                  )}
+                </View>
+              ) : null}
+            </>
+          }
+          shelves={shelves}
+          target={target}
+          entries={entries}
+          onOpen={openCard}
+          onPlay={playCard}
+          onOpenPlace={openPlace}
+          onFocus={focusCard}
+        />
       </RailContent>
     </View>
   );
