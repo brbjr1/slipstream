@@ -74,8 +74,11 @@ export const recordingTimeline = (entry: Entry, now: number, position?: number):
   };
 };
 
-/** How the library groups: by collection path, by channel, or by the day it aired. */
-export type LibraryView = "collections" | "channel" | "date";
+/**
+ * How the library groups: collections and shows with the latest recording first or by name, by
+ * channel, or by the day it aired.
+ */
+export type LibraryView = "newest" | "collections" | "channel" | "date";
 
 /** Which recordings the library shows: all, the ones the reader has not finished, or theirs. */
 export type LibraryFilter = "all" | "unwatched" | "mine";
@@ -148,7 +151,7 @@ const dayKey = (millis: number, timeZone: string | undefined) =>
  */
 export const groupRecordings = (
   entries: readonly Entry[],
-  view: LibraryView,
+  view: Exclude<LibraryView, "newest">,
   context: LibraryContext,
 ): readonly RecordingGroup[] => {
   const groups = new Map<

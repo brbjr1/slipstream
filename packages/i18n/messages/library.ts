@@ -95,7 +95,6 @@ export const library = defineArea({
         other: `Moved # similar recordings to "${p.name}".`,
       }),
     library_tabs_label: "Recordings sections",
-    library_group_shows_short: "Shows",
     library_count: (p: { count: number }, f: F) => f.number(p.count),
     library_collections: "Collections",
     library_new_collection: "New collection",
@@ -181,6 +180,16 @@ export const library = defineArea({
     library_delete_question: (p: { size: string }) => `Delete this recording? Frees ${p.size}.`,
     library_keep: "Keep",
     library_deleted: (p: { title: string }) => `Deleted ${p.title}`,
+    // Deleting a whole show from its page
+    library_delete_show_title: (p: { name: string }) => `Delete recordings of “${p.name}”?`,
+    library_delete_show_watched: (p: { count: number; size: string }, f: F) =>
+      `Watched only (${f.number(p.count)}) · ${p.size}`,
+    library_delete_show_all: (p: { count: number; size: string }, f: F) =>
+      `All ${f.number(p.count)} · ${p.size}`,
+    library_delete_show_stays:
+      "Protected recordings stay, and so does what is recording now or still to come.",
+    library_deleted_count: (p: { count: number }, f: F) =>
+      f.plural(p.count, { one: "Deleted # recording", other: "Deleted # recordings" }),
     library_problem_failed: "Recording failed",
     library_problem_incomplete: "Recording incomplete",
     library_fact_recorded_by: "Recorded by",
@@ -281,9 +290,9 @@ export const library = defineArea({
     recordings_tab_problems: "Problems",
     recordings_count: (p: { count: number }, f: F) =>
       f.plural(p.count, { zero: "No recordings", one: "# recording", other: "# recordings" }),
-    recordings_group_collections: "Collections & shows",
     recordings_group_channel: "By channel",
     recordings_group_date: "By date",
+    recordings_order_newest: "Newest",
     recordings_order_az: "A to Z",
     recordings_order_za: "Z to A",
     recordings_filter_all: "All",
@@ -368,7 +377,6 @@ export const library = defineArea({
         other: `# ähnliche Aufnahmen in „${p.name}“ verschoben.`,
       }),
     library_tabs_label: "Bereiche der Aufnahmen",
-    library_group_shows_short: "Sendungen",
     library_count: (p, f) => f.number(p.count),
     library_collections: "Sammlungen",
     library_new_collection: "Neue Sammlung",
@@ -449,6 +457,14 @@ export const library = defineArea({
     library_delete_question: (p) => `Diese Aufnahme löschen? Gibt ${p.size} frei.`,
     library_keep: "Behalten",
     library_deleted: (p) => `${p.title} gelöscht`,
+    // Deleting a whole show from its page
+    library_delete_show_title: (p) => `Aufnahmen von „${p.name}“ löschen?`,
+    library_delete_show_watched: (p, f) => `Nur gesehene (${f.number(p.count)}) · ${p.size}`,
+    library_delete_show_all: (p, f) => `Alle ${f.number(p.count)} · ${p.size}`,
+    library_delete_show_stays:
+      "Geschützte Aufnahmen bleiben, ebenso was gerade aufnimmt oder noch kommt.",
+    library_deleted_count: (p, f) =>
+      f.plural(p.count, { one: "# Aufnahme gelöscht", other: "# Aufnahmen gelöscht" }),
     library_problem_failed: "Aufnahme fehlgeschlagen",
     library_problem_incomplete: "Aufnahme unvollständig",
     library_fact_recorded_by: "Aufgenommen von",
@@ -541,9 +557,9 @@ export const library = defineArea({
     recordings_tab_problems: "Probleme",
     recordings_count: (p, f) =>
       f.plural(p.count, { zero: "Keine Aufnahmen", one: "# Aufnahme", other: "# Aufnahmen" }),
-    recordings_group_collections: "Sammlungen & Serien",
     recordings_group_channel: "Nach Sender",
     recordings_group_date: "Nach Datum",
+    recordings_order_newest: "Neueste",
     recordings_order_az: "A bis Z",
     recordings_order_za: "Z bis A",
     recordings_filter_all: "Alle",
@@ -624,6 +640,10 @@ export const library = defineArea({
     library_session_sub: { day: "Sat 21", clock: "15:00", length: "1 h" },
     library_delete_question: { size: "7.0 GB" },
     library_deleted: { title: "Rennen" },
+    library_delete_show_title: { name: "Tatort" },
+    library_delete_show_watched: { count: 3, size: "21.0 GB" },
+    library_delete_show_all: { count: 12, size: "84.0 GB" },
+    library_deleted_count: { count: 3 },
     library_aired: { day: "Sat 21", start: sampleStart, end: sampleEnd },
     library_starts: { day: "Tue 24", start: sampleStart },
     library_length_so_far: { soFar: "42 min", of: "1 h 30 min" },

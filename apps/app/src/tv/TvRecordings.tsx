@@ -12,6 +12,7 @@ import {
   type LibraryFilter,
   libraryOrders,
   libraryOrderStore,
+  orderedPlaces,
 } from "../data/library.ts";
 import { useStore } from "../data/store.ts";
 import { householdZone } from "../data/zone.ts";
@@ -68,6 +69,7 @@ const HEADER_KEYS = {
   scheduled: "go:scheduled",
   series: "go:series",
   problems: "go:problems",
+  newest: "order:newest",
   date: "order:date",
   channel: "order:channel",
   az: "order:az",
@@ -307,12 +309,12 @@ export const TvRecordings = () => {
       ? dateShelves(shown, now, householdZone(), labels)
       : order === "channel"
         ? channelShelves(shown, library.channels, labels)
-        : (order === "za" ? library.groups.toReversed() : library.groups).map((group) => ({
+        : orderedPlaces(library.groups, order).map((group) => ({
             key: group.key,
             title: group.name,
             entries: group.entries,
           }));
-  const byName = order === "az" || order === "za";
+  const byName = order !== "date" && order !== "channel";
   // What records now leads; a place's shelf holds the rest, ending in the place when it has more.
   const shelves: readonly LibraryShelf[] = [
     ...(library.running.length === 0

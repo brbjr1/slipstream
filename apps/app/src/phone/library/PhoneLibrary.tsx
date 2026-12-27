@@ -15,6 +15,7 @@ import {
   type LibraryFilter,
   libraryOrders,
   libraryOrderStore,
+  orderedPlaces,
 } from "../../data/library.ts";
 import { useStore } from "../../data/store.ts";
 import { householdZone } from "../../data/zone.ts";
@@ -189,7 +190,7 @@ export const PhoneLibrary = () => {
           { kind: "heading", key: shelf.key, title: shelf.title },
           ...shelf.entries.map((entry): LibraryItem => ({ kind: "row", key: entry.id, entry })),
         ])
-      : (order === "za" ? library.groups.toReversed() : library.groups).map((group) => ({
+      : orderedPlaces(library.groups, order).map((group) => ({
           kind: "tile",
           key: group.key,
           group,

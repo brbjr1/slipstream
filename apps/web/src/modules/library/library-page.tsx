@@ -23,7 +23,7 @@ import { EmptyState, ErrorState } from "~/ui/states.tsx";
 import { useNow } from "~/ui/use-now.ts";
 import { cn } from "~/ui/utils.ts";
 import { tileGrid } from "./grids.ts";
-import { libraryGroups, type LibraryGroup } from "./groups.ts";
+import { libraryGroups, type LibraryGroup, newestFirst } from "./groups.ts";
 import {
   filterRecordings,
   groupRecordings,
@@ -152,14 +152,22 @@ const placeholderGroup = (index: number): LibraryGroup => ({
   newCount: 0,
 });
 
-/** Library › Collections & shows (SPEC §7.5): Recording now, Collections, Shows & films. */
-function CollectionsView({ data, shown }: { data: LibraryData; shown: LibraryData["recordings"] }) {
+/** Library › Newest and A to Z (SPEC §7.5): Recording now, Collections, Shows & films. */
+function CollectionsView({
+  data,
+  shown,
+  newest,
+}: {
+  data: LibraryData;
+  shown: LibraryData["recordings"];
+  newest: boolean;
+}) {
   // The offers answered on this page (declined or grouped), by rule, until the answers refetch.
   const [answered, setAnswered] = useState<ReadonlySet<RuleId>>(new Set());
-  const groups = useMemo(
-    () => libraryGroups(shown, data.collections, pathLabels()),
-    [shown, data.collections],
-  );
+  const groups = useMemo(() => {
+    const byName = libraryGroups(shown, data.collections, pathLabels());
+    return newest ? newestFirst(byName) : byName;
+  }, [shown, data.collections, newest]);
   // Drawn from the last answers while loading when this browser kept all of them (SPEC §6.2).
   const known = data.collectionsKnown;
   const collections = rememberedList(
@@ -289,7 +297,8 @@ export function LibraryPage({
   const showRunning = filter === "all" && query === "" && running.length > 0;
 
   // A search lists dates, not collections.
-  const flat = view === "collections" && query !== "" ? "date" : view;
+  const places = view === "newest" || view === "collections";
+  const flat = !places ? view : query === "" ? "collections" : "date";
   const grouped = useMemo(
     () =>
       flat === "collections"
@@ -387,7 +396,7 @@ export function LibraryPage({
           </Section>
         ) : null}
         {flat === "collections" ? (
-          <CollectionsView data={data} shown={shown} />
+          <CollectionsView data={data} shown={shown} newest={view === "newest"} />
         ) : (
           <SectionedGrid
             sections={grouped.map((group) => ({
@@ -434,15 +443,8 @@ export function LibraryPage({
               value={view}
               onChange={(group) => setSearch({ group })}
               segments={[
-                {
-                  value: "collections",
-                  label: (
-                    <>
-                      <span className="max-sm:hidden">{m.recordings_group_collections()}</span>
-                      <span className="sm:hidden">{m.library_group_shows_short()}</span>
-                    </>
-                  ),
-                },
+                { value: "newest", label: m.recordings_order_newest() },
+                { value: "collections", label: m.recordings_order_az() },
                 { value: "channel", label: m.recordings_group_channel() },
                 { value: "date", label: m.recordings_group_date() },
               ]}

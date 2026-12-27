@@ -9,6 +9,7 @@ import {
   type LibraryGroup,
   libraryGroups,
   localParts,
+  newestFirst,
   padRange,
   type PathLabels,
   type RecordingId,
@@ -102,14 +103,15 @@ export const libraryView = (
   };
 };
 
-/** How the library lines up: a run per day, per channel, or the shows by name. */
-export type LibraryOrder = "date" | "channel" | "az" | "za";
+/** How the library lines up: the latest recorded show first, by day, by channel or by name. */
+export type LibraryOrder = "newest" | "date" | "channel" | "az" | "za";
 
 /** How it was last set on this device. */
 export const libraryOrderStore = persistedStore<LibraryOrder>({
   key: "slipstream.library-order",
-  initial: "az",
-  parse: (raw) => (raw === "date" || raw === "channel" || raw === "za" ? raw : "az"),
+  initial: "newest",
+  parse: (raw) =>
+    raw === "date" || raw === "channel" || raw === "az" || raw === "za" ? raw : "newest",
   serialise: (order) => order,
 });
 
@@ -118,11 +120,19 @@ export const libraryOrders = (): readonly {
   readonly order: LibraryOrder;
   readonly label: string;
 }[] => [
+  { order: "newest", label: m.recordings_order_newest() },
   { order: "date", label: m.recordings_group_date() },
   { order: "channel", label: m.recordings_group_channel() },
   { order: "az", label: m.recordings_order_az() },
   { order: "za", label: m.recordings_order_za() },
 ];
+
+/** The places as `order` lines them up (by name for the orders that have no places). */
+export const orderedPlaces = (
+  groups: LibraryView["groups"],
+  order: LibraryOrder,
+): LibraryView["groups"] =>
+  order === "newest" ? newestFirst(groups) : order === "za" ? groups.toReversed() : groups;
 
 /** A titled run of recordings, newest first. */
 export interface EntryShelf {

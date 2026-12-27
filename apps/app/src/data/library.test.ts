@@ -3,7 +3,7 @@ import { HOUR, MINUTE, type PathLabels } from "@slipstream/domain";
 import { DateTime } from "effect";
 import { describe, expect, it } from "vitest";
 import { channel, recording } from "../../tests/fixtures.ts";
-import { channelShelves, dateShelves, libraryCard, libraryView } from "./library.ts";
+import { channelShelves, dateShelves, libraryCard, libraryView, orderedPlaces } from "./library.ts";
 
 const T = Date.UTC(2026, 10, 22, 5);
 const names = new Map([["f1", "Sky Sport F1"]]);
@@ -56,6 +56,17 @@ const race = recording({
 const upcoming = recording({ id: "next", channelId: "f1", start: T + HOUR, end: T + 2 * HOUR });
 const failed = recording({ id: "fail", channelId: "f1", start: T - HOUR, end: T, state: "failed" });
 const all = [practice, film, upcoming, race, failed, qualifying];
+
+describe("orderedPlaces", () => {
+  it("puts the show recorded last on top, or goes by name", () => {
+    const { groups } = libraryView([practice, film, qualifying], [], labels, "all");
+    const placesBy = (order: Parameters<typeof orderedPlaces>[1]) =>
+      orderedPlaces(groups, order).map((group) => group.name);
+    expect(placesBy("newest")).toEqual(["Formel 1", "film"]);
+    expect(placesBy("az")).toEqual(["film", "Formel 1"]);
+    expect(placesBy("za")).toEqual(["Formel 1", "film"]);
+  });
+});
 
 describe("libraryView", () => {
   it("leads with what is recording and puts everything playable in its place", () => {

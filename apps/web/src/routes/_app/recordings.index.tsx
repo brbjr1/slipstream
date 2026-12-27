@@ -4,7 +4,7 @@ import { readKept } from "~/shell/kept-choice.ts";
 import { compact, optionalEnum, optionalString } from "~/shell/search.ts";
 import { storageKeys } from "~/storage-keys.ts";
 
-const views = ["collections", "channel", "date"] as const;
+const views = ["newest", "collections", "channel", "date"] as const;
 const filters = ["all", "unwatched", "mine"] as const;
 
 /**
@@ -25,7 +25,7 @@ function Page() {
   const search = Route.useSearch();
   return (
     <LibraryPage
-      view={search.group ?? optionalEnum(readKept(storageKeys.libraryView), views) ?? "collections"}
+      view={search.group ?? optionalEnum(readKept(storageKeys.libraryView), views) ?? "newest"}
       filter={search.filter ?? optionalEnum(readKept(storageKeys.libraryFilter), filters) ?? "all"}
       query={search.q ?? ""}
     />

@@ -99,6 +99,26 @@ export const libraryGroups = <E extends ShelvedRecording>(
 const latest = (items: readonly ShelvedRecording[]) =>
   Math.max(...items.map((entry) => epochMs(entry.start)));
 
+/** The same places with the latest recording's on top, collections and shows alike. */
+export const newestFirst = <E extends ShelvedRecording>(
+  groups: readonly LibraryGroup<E>[],
+): readonly LibraryGroup<E>[] => groups.toSorted((a, b) => latest(b.entries) - latest(a.entries));
+
+/** What deleting a show removes: everything finished, or only what the viewer watched. */
+export type ShowDeletion = "watched" | "all";
+
+/**
+ * The recordings deleting a show removes. Protected ones stay, and so does whatever is still
+ * recording or to come.
+ */
+export const deletedWith = <E extends ShelvedRecording & { readonly protected: boolean }>(
+  entries: readonly E[],
+  what: ShowDeletion,
+): readonly E[] =>
+  entries.filter(
+    (entry) => isRecorded(entry) && !entry.protected && (what === "all" || entry.watched),
+  );
+
 /** One section of a group page: an event ("GP Katar") or a season, with its sessions. */
 export interface GroupSection<E extends ShelvedRecording = ShelvedRecording> {
   readonly key: string;
