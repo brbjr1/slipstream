@@ -6,7 +6,7 @@ import {
   showOrders,
 } from "@slipstream/domain";
 import { m } from "@slipstream/i18n";
-import { ScrollView, Text, View } from "react-native";
+import { Text, View } from "react-native";
 import { librarySortStore } from "../data/library.ts";
 import { useStore } from "../data/store.ts";
 import { useTheme } from "../theme/theme.ts";
@@ -47,6 +47,8 @@ export const LibrarySortBar = ({
   const sort = useStore(librarySortStore);
   const flipped = isFlipped(sort);
   const focus = onFocus === undefined ? {} : { onFocus };
+  // Large text wraps on a phone rather than run off its edge.
+  const wide = { flex: 1, flexWrap: "wrap" } as const;
   // At 0.8 the three groupings and Sort fit a phone's width.
   const size = isTV ? 0.85 : 0.8;
   const gap = (isTV ? 0.6 : 0.3) * em;
@@ -55,7 +57,7 @@ export const LibrarySortBar = ({
       <View
         accessibilityRole="radiogroup"
         accessibilityLabel={m.recordings_order_label()}
-        style={{ flexDirection: "row", alignItems: "center", gap }}
+        style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap }}
       >
         <Text style={{ fontFamily: fonts.fUi, fontSize: 0.85 * em, color: colors.fg3 }}>
           {m.recordings_order_label()}
@@ -77,14 +79,10 @@ export const LibrarySortBar = ({
   return (
     <View style={{ gap: 0.5 * em }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: isTV ? 2 * em : 0 }}>
-        <ScrollView
-          horizontal
-          scrollEnabled={!isTV}
-          showsHorizontalScrollIndicator={false}
+        <View
           accessibilityRole="radiogroup"
           accessibilityLabel={m.recordings_view_label()}
-          style={isTV ? { flexGrow: 0, overflow: "visible" } : { flex: 1 }}
-          contentContainerStyle={{ gap }}
+          style={{ flexDirection: "row", gap, ...(isTV ? {} : wide) }}
         >
           {libraryGroupings.map((by) => (
             <FocusButton
@@ -98,7 +96,7 @@ export const LibrarySortBar = ({
               onPress={() => librarySortStore.set({ ...sort, by })}
             />
           ))}
-        </ScrollView>
+        </View>
         {isTV ? shows : null}
         <FocusButton
           label={m.recordings_sort()}
