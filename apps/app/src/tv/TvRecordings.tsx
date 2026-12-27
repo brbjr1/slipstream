@@ -55,8 +55,8 @@ const SHELF_GAP = 2.4;
 /** How many more have their first card, so a held Down always finds one to land on. */
 const FIRST_CARD_REACH = 14;
 
-/** The page opens with the shelves on screen, then draws one more each way this often, in ms. */
-const GROW_MS = 200;
+/** The page opens with the shelves on screen; this long after, in ms, it draws more around them. */
+const GROW_MS = 500;
 
 /** The return-focus key of a shelf's place card, apart from recording ids. */
 const placeFocusKey = (key: string) => `place:${key}`;
@@ -199,7 +199,10 @@ const Shelves = ({
   const [grown, setGrown] = useState(1);
   useEffect(() => {
     if (grown >= FIRST_CARD_REACH) return undefined;
-    const timer = setTimeout(() => setGrown(grown + 1), GROW_MS);
+    const timer = setTimeout(
+      () => setGrown(grown < SHELF_REACH ? SHELF_REACH : FIRST_CARD_REACH),
+      GROW_MS,
+    );
     return () => clearTimeout(timer);
   }, [grown]);
   const at = Math.min(reached, shelves.length - 1);
