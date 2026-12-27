@@ -2,6 +2,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import {
   channelMark,
+  DAY,
   flipSort,
   isFlipped,
   isPlayable,
@@ -19,7 +20,7 @@ import {
   useDeclineOffer,
   useUndoSeriesCollection,
 } from "~/api/mutations.ts";
-import { dayPill, m, pathLabels } from "@slipstream/i18n";
+import { dayPill, formatters, m, pathLabels } from "@slipstream/i18n";
 import { keep, readKept } from "~/shell/kept-choice.ts";
 import { storageKeys } from "~/storage-keys.ts";
 import { announce } from "~/ui/announce-store.ts";
@@ -310,7 +311,11 @@ export function LibraryPage({
       labels: pathLabels(),
       channels: channelsOf(recordings, channel),
       collections,
-      day: (epochMs: number) => dayPill(epochMs, now, timeZone),
+      // "Sat 26" says enough for a week; before that, the whole date.
+      day: (epochMs: number) =>
+        now - epochMs < 6 * DAY
+          ? dayPill(epochMs, now, timeZone)
+          : formatters().date(new Date(epochMs)),
       timeZone,
     }),
     [recordings, channel, collections, now, timeZone],
