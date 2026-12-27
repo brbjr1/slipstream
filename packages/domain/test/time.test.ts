@@ -28,6 +28,38 @@ const range = (start: string, end: string): Range => ({ start: at(start), end: a
 const ms = (value: string) => DateTime.toEpochMillis(at(value));
 const isoOf = (instant: DateTime.Utc) => DateTime.formatIso(instant);
 
+describe("localParts", () => {
+  it("agrees with Intl at every hour round the clock changes and across years", () => {
+    for (const zone of [
+      "UTC",
+      "Europe/Berlin",
+      "America/Chicago",
+      "Asia/Kolkata",
+      "Pacific/Auckland",
+      "Australia/Lord_Howe",
+      "Africa/Casablanca",
+    ]) {
+      const read = new Intl.DateTimeFormat("en-US", {
+        timeZone: zone,
+        year: "numeric",
+        month: "numeric",
+        day: "numeric",
+        hour: "numeric",
+        minute: "numeric",
+        hourCycle: "h23",
+      });
+      // Half hours that wander through the day, over two years.
+      for (let time = ms("2025-01-01T00:00:00Z"); time < ms("2027-01-01T00:00:00Z");) {
+        const { year, month, day, hour, minute } = localParts(time, zone);
+        expect(`${month}/${day}/${year}, ${hour}:${minute}`).toBe(
+          read.format(time).replace(/, 0?(\d+):0?(\d+)$/u, ", $1:$2"),
+        );
+        time += 3.5 * 3_600_000;
+      }
+    }
+  });
+});
+
 describe("calendar days in a zone", () => {
   const berlin = "Europe/Berlin";
   const auckland = "Pacific/Auckland";

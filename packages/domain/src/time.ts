@@ -182,19 +182,48 @@ export interface LocalParts {
   readonly weekday: Weekday;
 }
 
+/** Accepts an instant or epoch milliseconds, the two ways clients carry a moment. */
+const toMillis = (instant: Instant | number): number =>
+  typeof instant === "number" ? instant : epochMs(instant);
+
+const OFFSET_SPAN = 7 * DAY;
+
+/** Per zone and week, the zone's distance from UTC when the whole week has one, else undefined. */
+const weekOffsets = new Map<string, Map<number, number | undefined>>();
+
+const readOffset = (millis: number, timeZone: string): number =>
+  DateTime.zonedOffset(DateTime.makeZonedUnsafe(millis, { timeZone }));
+
+/**
+ * A zone's distance from UTC at a moment, ms. Asking `Intl` takes a TV milliseconds and a library
+ * asks for every recording, so a week that starts and ends alike is only asked about once.
+ */
+const offsetAt = (millis: number, timeZone: string): number => {
+  const weeks = weekOffsets.get(timeZone) ?? new Map<number, number | undefined>();
+  weekOffsets.set(timeZone, weeks);
+  const week = Math.floor(millis / OFFSET_SPAN);
+  if (!weeks.has(week)) {
+    const from = readOffset(week * OFFSET_SPAN, timeZone);
+    weeks.set(week, from === readOffset((week + 1) * OFFSET_SPAN, timeZone) ? from : undefined);
+  }
+  return weeks.get(week) ?? readOffset(millis, timeZone);
+};
+
 /**
  * Reads the local calendar parts of `instant` (or epoch milliseconds) in `timeZone` (e.g.
  * "Europe/Berlin").
  */
 export const localParts = (instant: Instant | number, timeZone: string): LocalParts => {
-  const parts = DateTime.toParts(DateTime.makeZonedUnsafe(instant, { timeZone }));
+  const millis = toMillis(instant);
+  // The local clock read as if it were UTC.
+  const local = new Date(millis + offsetAt(millis, timeZone));
   return {
-    year: parts.year,
-    month: parts.month,
-    day: parts.day,
-    hour: parts.hour,
-    minute: parts.minute,
-    weekday: weekdaysFromSunday[parts.weekDay] ?? "sun",
+    year: local.getUTCFullYear(),
+    month: local.getUTCMonth() + 1,
+    day: local.getUTCDate(),
+    hour: local.getUTCHours(),
+    minute: local.getUTCMinutes(),
+    weekday: weekdaysFromSunday[local.getUTCDay()] ?? "sun",
   };
 };
 
@@ -202,16 +231,12 @@ export const localParts = (instant: Instant | number, timeZone: string): LocalPa
 export const totalMillis = (ranges: ReadonlyArray<TimeRange>): number =>
   mergeRanges(ranges).reduce((sum, range) => sum + durationMillis(range), 0);
 
-/** Accepts an instant or epoch milliseconds, the two ways clients carry a moment. */
-const toMillis = (instant: Instant | number): number =>
-  typeof instant === "number" ? instant : epochMs(instant);
-
 /**
  * The calendar date of a moment in `timeZone`, as whole days since 1970-01-01. Two moments on
  * the same local date get the same number, whatever the process time zone.
  */
 export const calendarDayNumber = (instant: Instant | number, timeZone: string): number => {
-  const parts = localParts(at(toMillis(instant)), timeZone);
+  const parts = localParts(instant, timeZone);
   return Date.UTC(parts.year, parts.month - 1, parts.day) / DAY;
 };
 
