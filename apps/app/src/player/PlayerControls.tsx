@@ -302,7 +302,12 @@ export const TimelineFocus = ({
   if (!isTV) return children;
   return (
     <TVFocusGuideView autoFocus trapFocusLeft trapFocusRight trapFocusUp>
-      <Pressable focusable accessibilityLabel={m.timeline_position_label()} onFocus={onFocus}>
+      <Pressable
+        focusable
+        accessibilityRole="adjustable"
+        accessibilityLabel={m.timeline_position_label()}
+        onFocus={onFocus}
+      >
         {children}
       </Pressable>
     </TVFocusGuideView>

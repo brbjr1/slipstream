@@ -183,6 +183,7 @@ const TvMiniGrid = ({
           if (programme !== undefined) onProgramme(programme.source);
           else if (channel !== undefined) toggleFavourite(channel);
         }}
+        accessibilityRole="button"
         accessibilityLabel={[
           info.get(channelId)?.name,
           programme === undefined ? m.guide_no_info() : cellLabel(programme),
@@ -304,6 +305,7 @@ export const MiniGuide = ({
     <>
       {isTV ? null : (
         <Pressable
+          accessibilityRole="button"
           accessibilityLabel={m.action_close()}
           onPress={onClose}
           style={StyleSheet.absoluteFill}

@@ -474,6 +474,7 @@ export const TvGuide = () => {
             else if (held !== undefined) toggleFavourite(held);
           }}
           hasTVPreferredFocus={!railOpen && !onFilter}
+          accessibilityRole="button"
           accessibilityLabel={
             programme === undefined
               ? [channel?.name, m.guide_no_info()].filter((part) => part !== undefined).join(", ")
