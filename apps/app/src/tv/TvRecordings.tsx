@@ -56,6 +56,9 @@ interface LibraryShelf {
 /** How many shelves are drawn whole above and below the one with focus; about two fit the screen. */
 const SHELF_REACH = 3;
 
+/** A day's or channel's shelf stops here, so "See all" (and its Delete…) is never far. */
+const LONG_SHELF = 12;
+
 /** The space between shelves, in em. */
 const SHELF_GAP = 2.4;
 
@@ -344,7 +347,7 @@ export const TvRecordings = () => {
         {
           key: group.key,
           title: group.title,
-          cards,
+          cards: sort.by === "title" ? cards : cards.slice(0, LONG_SHELF),
           place: sort.by === "title" && count === 1 ? undefined : { key: group.key, count },
         },
       ];

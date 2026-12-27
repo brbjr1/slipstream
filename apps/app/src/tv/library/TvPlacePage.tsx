@@ -36,6 +36,9 @@ const markKey = (index: number) => `mark:${index}`;
 /** The focus key of Delete…, beside them. */
 const DELETE_KEY = "delete";
 
+/** The one grid draws this many cards, and as many more whenever focus comes near its end. */
+const GRID_STEP = 16;
+
 /** The page while the library loads: the heading, the line under it and a row of cards. */
 const PlaceSkeleton = () => {
   const { em } = useTheme();
@@ -120,6 +123,7 @@ export const TvPlacePage = ({ groupKey }: { readonly groupKey: string }) => {
   const marking = useMarkWatched(page?.group.entries ?? [], true);
   // Focus starts on the first card; a picked season keeps it on the season's button.
   const [deleting, setDeleting] = useState(false);
+  const [drawn, setDrawn] = useState(GRID_STEP);
   const deletable = deletedWith(page?.group.entries ?? [], "all").length > 0;
   const { target, opening, focus } = useReturnFocus({
     covered: deleting,
@@ -144,7 +148,7 @@ export const TvPlacePage = ({ groupKey }: { readonly groupKey: string }) => {
 
   // A day or a channel holds many shows: its cards say which.
   const mixed = groupKey.includes(":");
-  const card = ({ entry, scheduled }: PlaceItem) => {
+  const card = ({ entry, scheduled }: PlaceItem, index = 0) => {
     const item = libraryCard(entry, library.names, labels);
     const start = epochMs(entry.start);
     return (
@@ -162,7 +166,10 @@ export const TvPlacePage = ({ groupKey }: { readonly groupKey: string }) => {
         badge={item.running ? <Chip label={m.status_recording()} tone="rec" /> : undefined}
         dim={scheduled}
         preferredFocus={target === entry.id}
-        onFocus={() => spotlight.set(entry.id)}
+        onFocus={() => {
+          spotlight.set(entry.id);
+          if (index + GRID_STEP / 2 >= drawn) setDrawn(drawn + GRID_STEP);
+        }}
         onPress={() => {
           opening(entry.id);
           router.push(recordingHref(entry.id));
@@ -291,8 +298,8 @@ export const TvPlacePage = ({ groupKey }: { readonly groupKey: string }) => {
                 padding: CARD_LIFT_ROOM * em,
               }}
             >
-              {sections[0]?.items.map((item) => (
-                <View key={item.entry.id}>{card(item)}</View>
+              {sections[0]?.items.slice(0, drawn).map((item, index) => (
+                <View key={item.entry.id}>{card(item, index)}</View>
               ))}
             </View>
           ) : (
@@ -309,7 +316,11 @@ export const TvPlacePage = ({ groupKey }: { readonly groupKey: string }) => {
                 >
                   {section.title}
                 </Text>
-                <CardRow items={section.items} keyOf={(item) => item.entry.id} renderCard={card} />
+                <CardRow
+                  items={section.items}
+                  keyOf={(item) => item.entry.id}
+                  renderCard={(item) => card(item)}
+                />
               </View>
             ))
           )}
