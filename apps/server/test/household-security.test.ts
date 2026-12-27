@@ -210,6 +210,25 @@ describe("the dev seed", () => {
   });
 });
 
+/** A sign-in attempt with a password of `bytes` bytes, from a new browser. */
+const signInWith = (bytes: number) =>
+  new Browser(server.url).request("POST", "/api/auth/login", {
+    username: "admin",
+    password: "a".repeat(bytes),
+  });
+
+describe("requests", () => {
+  it("refuses a body over the limit, also without a sign-in", async () => {
+    expect((await signInWith(6 * 1024 * 1024)).status).toBe(413);
+    expect((await signInWith(20)).status).toBe(401);
+  });
+
+  it("answers a search for a NUL character", async () => {
+    const found = await admin.request("GET", "/api/guide/search?q=a%00b");
+    expect(found.status).toBe(200);
+  });
+});
+
 describe("collection previews", () => {
   it("answer 403 to a guest", async () => {
     const { browser } = await guest("previewer", { channelIds: [news.id], mayRecord: false });

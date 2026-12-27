@@ -5,10 +5,11 @@
  */
 import { createServer } from "node:http";
 import { NodeHttpServer } from "@effect/platform-node";
-import { Cause, Clock, Effect, Layer, Option } from "effect";
+import { ByteSize, Cause, Clock, Effect, Layer, Option } from "effect";
 import {
   FetchHttpClient,
   HttpEffect,
+  HttpIncomingMessage,
   HttpMiddleware,
   HttpRouter,
   HttpServerError,
@@ -208,6 +209,16 @@ const compressResponses = HttpMiddleware.make((app) =>
   ),
 );
 
+/**
+ * The largest request body read into memory, sign-in or not; a longer one answers 413. The
+ * largest real ones are lists of ids (every channel of a big source, about 1 MB).
+ */
+const MAX_BODY = ByteSize.mebibytes(5);
+
+const limitBodies = HttpMiddleware.make((app) =>
+  Effect.provideService(app, HttpIncomingMessage.MaxBodySize, MAX_BODY),
+);
+
 /** All routes, served by an `HttpServer` from the context. */
 export const HttpLive = Layer.unwrap(
   Effect.map(ServerConfig, (config) =>
@@ -217,7 +228,9 @@ export const HttpLive = Layer.unwrap(
         logRequests(
           secureResponses(
             compressResponses(
-              HttpMiddleware.xForwardedHeaders({ trustedProxies: config.trustedProxies })(app),
+              HttpMiddleware.xForwardedHeaders({ trustedProxies: config.trustedProxies })(
+                limitBodies(app),
+              ),
             ),
           ),
         ),

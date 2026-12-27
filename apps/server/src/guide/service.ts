@@ -106,7 +106,7 @@ const NOW_NEXT_MILLIS = 86_400_000;
 export const ftsQuery = (input: string): string | undefined => {
   const terms = input
     .split(/\s+/u)
-    .map((term) => term.replaceAll(/["*^:(){}[\]]/gu, " ").trim())
+    .map((term) => term.replaceAll(/["*^:(){}[\]\0]/gu, " ").trim())
     .filter((term) => term !== "");
   return terms.length === 0 ? undefined : terms.map((term) => `"${term}"*`).join(" ");
 };
