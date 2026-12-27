@@ -1,5 +1,6 @@
 import { m } from "@slipstream/i18n";
-import { Pressable, Text } from "react-native";
+import { useEffect } from "react";
+import { AccessibilityInfo, Pressable, Text } from "react-native";
 import { useTheme } from "../theme/theme.ts";
 
 /**
@@ -30,6 +31,10 @@ export const BreakPill = ({
         : isTV
           ? m.player_break_skip_tv()
           : m.player_break_skip();
+  // It comes and goes by itself, so a screen reader has to be told.
+  useEffect(() => {
+    if (text !== undefined) AccessibilityInfo.announceForAccessibility(text);
+  }, [text]);
   if (text === undefined) return null;
   return (
     <Pressable
