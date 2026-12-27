@@ -2,6 +2,8 @@ import { m } from "@slipstream/i18n";
 import type { BottomTabBarProps } from "expo-router/tabs";
 import { Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useFrame } from "../theme/frame.ts";
+import { RAIL_EM } from "../theme/palette.ts";
 import { useTheme } from "../theme/theme.ts";
 import { Icon, type IconName } from "../ui/Icon.tsx";
 
@@ -15,21 +17,32 @@ const tabs: Readonly<Record<string, { readonly icon: IconName; readonly label: (
 /**
  * The phone's tab bar (the web's phone tab bar), drawn for the tabs layout: Home, Guide,
  * Recordings and Settings at the thumb, each an icon over its word, the current one in the
- * foreground with its icon in amber. Switching tabs swaps the screen in place; nothing stacks.
+ * foreground with its icon in amber. In a wide window it stands at the left (the web's rail).
+ * Switching tabs swaps the screen in place; nothing stacks.
  */
 export const PhoneTabBar = ({ state, navigateToTab }: BottomTabBarProps) => {
   const { colors, em, fonts } = useTheme();
   const insets = useSafeAreaInsets();
+  const { wide } = useFrame();
   return (
     <View
       accessibilityRole="tablist"
       style={{
-        flexDirection: "row",
-        height: 3.9 * em + insets.bottom,
-        paddingBottom: insets.bottom,
         backgroundColor: colors.surface,
-        borderTopWidth: 1,
-        borderTopColor: colors.line,
+        borderColor: colors.line,
+        ...(wide
+          ? {
+              width: RAIL_EM * em + insets.left,
+              paddingLeft: insets.left,
+              paddingTop: insets.top + 0.5 * em,
+              borderRightWidth: 1,
+            }
+          : {
+              flexDirection: "row",
+              height: 3.9 * em + insets.bottom,
+              paddingBottom: insets.bottom,
+              borderTopWidth: 1,
+            }),
       }}
     >
       {state.routes.map((route, index) => {
@@ -46,7 +59,12 @@ export const PhoneTabBar = ({ state, navigateToTab }: BottomTabBarProps) => {
             onPress={() => {
               if (!active) navigateToTab(route.key);
             }}
-            style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 0.25 * em }}
+            style={{
+              ...(wide ? { height: 4.4 * em } : { flex: 1 }),
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 0.25 * em,
+            }}
           >
             <Icon name={tab.icon} size={1.5 * em} color={active ? colors.brand : colors.fg3} />
             {/* Capped and on one line: larger, a long word would push its icon out of the bar. */}

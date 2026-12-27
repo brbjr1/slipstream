@@ -5,7 +5,15 @@ import {
   BottomSheetScrollView,
 } from "@gorhom/bottom-sheet";
 import { type ReactNode, use, useCallback, useEffect, useRef } from "react";
-import { BackHandler, ScrollView, StyleSheet, Text, TVFocusGuideView, View } from "react-native";
+import {
+  BackHandler,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TVFocusGuideView,
+  useWindowDimensions,
+  View,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { SchemeOverride, useTheme } from "../theme/theme.ts";
 
@@ -41,6 +49,7 @@ const Backdrop = (props: BottomSheetBackdropProps) => (
 const PhoneSheet = ({ label, onClose, children }: SheetProps) => {
   const { colors, em, radii } = useTheme();
   const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
   const scheme = use(SchemeOverride);
   const ref = useRef<BottomSheetModal>(null);
   useEffect(() => {
@@ -70,6 +79,8 @@ const PhoneSheet = ({ label, onClose, children }: SheetProps) => {
       ref={ref}
       onDismiss={dismissed}
       enableDynamicSizing
+      // Centred in a wide window, where rows as long as the screen are hard to follow.
+      style={{ marginHorizontal: Math.max(0, (width - 36 * em) / 2) }}
       topInset={insets.top + 2 * em}
       backdropComponent={Backdrop}
       accessibilityLabel={label}

@@ -10,7 +10,7 @@ import { m, pathLabels } from "@slipstream/i18n";
 import { FlashList } from "@shopify/flash-list";
 import { useRouter } from "expo-router";
 import { useState } from "react";
-import { Pressable, ScrollView, Text, useWindowDimensions, View } from "react-native";
+import { Pressable, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { pictureFor } from "../../data/artwork.ts";
 import {
@@ -24,6 +24,7 @@ import {
 } from "../../data/library.ts";
 import { useStore } from "../../data/store.ts";
 import { householdZone } from "../../data/zone.ts";
+import { useFrame } from "../../theme/frame.ts";
 import { useTheme } from "../../theme/theme.ts";
 import { Chip } from "../../ui/Chip.tsx";
 import { FocusButton } from "../../ui/FocusButton.tsx";
@@ -140,7 +141,7 @@ const GroupTile = ({
 /**
  * The phone library (the web's "Collections & shows" on a phone): the title with All and
  * Unwatched, Scheduled, Series recordings and Problems as links, what records now as a row of pictures, then
- * every place as a two-column grid of tiles, or every recording as rows under its day or channel
+ * every place as a grid of tiles (two beside each other on a phone), or every recording as rows under its day or channel
  * with Delete… beside it, in the order Sort says (remembered on this device). A place with one recording opens that recording's page;
  * one with more opens the place.
  */
@@ -148,7 +149,7 @@ export const PhoneLibrary = () => {
   const { colors, em, fonts, radii } = useTheme();
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const { width } = useWindowDimensions();
+  const { width, tiles } = useFrame();
   const [filter, setFilter] = useState<LibraryFilter>("all");
   const sort = useStore(librarySortStore);
   const flipped = isFlipped(sort);
@@ -186,6 +187,7 @@ export const PhoneLibrary = () => {
   }
   const side = em;
   const gap = 0.8 * em;
+  const tileWidth = (width - 2 * side - (tiles - 1) * gap) / tiles;
   const runningWidth = Math.min(15 * em, width * 0.7);
   const openGroup = (group: LibraryGroup<RecordingEntry>) => {
     const only = group.entries.length === 1 ? group.entries[0] : undefined;
@@ -340,11 +342,13 @@ export const PhoneLibrary = () => {
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
       <FlashList
         data={items}
-        numColumns={2}
+        // The list only reads its number of columns when it is made.
+        key={tiles}
+        numColumns={tiles}
         keyExtractor={(item) => item.key}
         getItemType={(item) => item.kind}
         overrideItemLayout={(layout, item) => {
-          layout.span = item.kind === "tile" ? 1 : 2;
+          layout.span = item.kind === "tile" ? 1 : tiles;
         }}
         contentContainerStyle={{ paddingTop: insets.top + em, paddingBottom: 1.5 * em }}
         ListHeaderComponent={header}
@@ -401,8 +405,9 @@ export const PhoneLibrary = () => {
           ) : (
             <View
               style={{
-                paddingLeft: index % 2 === 0 ? side : gap / 2,
-                paddingRight: index % 2 === 0 ? gap / 2 : side,
+                // Every column is equally wide, but the first starts at the page's edge.
+                width: tileWidth,
+                marginLeft: side + (index % tiles) * (tileWidth + gap - width / tiles),
                 paddingBottom: 1.1 * em,
               }}
             >

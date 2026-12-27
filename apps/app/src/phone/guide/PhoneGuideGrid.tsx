@@ -44,6 +44,7 @@ import Animated, {
 } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 import { blockOf, type GuideFocus, openingFocus } from "../../data/guide-data.ts";
+import { useFrame } from "../../theme/frame.ts";
 import { useTheme } from "../../theme/theme.ts";
 import { ChannelArt } from "../../ui/ChannelArt.tsx";
 import { Bone, Skeleton } from "../../ui/Skeleton.tsx";
@@ -459,7 +460,8 @@ export const PhoneGuideGrid = ({
   onHoldChannel,
 }: Props & { readonly ref?: Ref<PhoneGuideGridHandle> }) => {
   const { colors, em, fonts, radii } = useTheme();
-  const { width: screenWidth, height: screenHeight } = useWindowDimensions();
+  const { height: screenHeight } = useWindowDimensions();
+  const { width: screenWidth } = useFrame();
   const { channelWidth, rowHeight, rulerHeight, gap } = gridMetrics(em);
   const trackWidth = windowWidth(window, PHONE_PPM);
   const viewWidth = screenWidth - channelWidth;

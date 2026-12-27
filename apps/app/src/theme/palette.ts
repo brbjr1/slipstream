@@ -93,6 +93,39 @@ export const emFor = (isTV: boolean, width: number, height: number): number =>
     ? width / TV_EM_PER_WIDTH
     : Math.min(Math.min(width, height) / PHONE_EM_PER_WIDTH, PHONE_EM_MAX);
 
+/** From this width the tabs stand at the side: a tablet, an open foldable, a phone sideways. */
+const WIDE_DP = 600;
+/** The side tabs' width in em. */
+export const RAIL_EM = 5;
+/** The widest a page of rows, words or controls gets, in em; wider, lines are hard to follow. */
+const COLUMN_EM = 44;
+/** The narrowest tile of the library's grid, in em; a phone upright always gets two. */
+const TILE_EM = 12;
+
+/** How a screen inside the tabs is laid out. */
+export interface Frame {
+  /** The tabs stand at the side and wide layouts apply. */
+  readonly wide: boolean;
+  /** What the side tabs and the screen's cutouts leave, dp. */
+  readonly width: number;
+  /** The width of a page that is one column, dp. */
+  readonly column: number;
+  /** Tiles beside each other in the library. */
+  readonly tiles: number;
+}
+
+/** The frame of a window; `cutouts` is what the safe area takes at the left and right. */
+export const frameOf = (isTV: boolean, window: number, cutouts: number, em: number): Frame => {
+  const wide = !isTV && window >= WIDE_DP;
+  const width = wide ? window - cutouts - RAIL_EM * em : window;
+  return {
+    wide,
+    width,
+    column: wide ? Math.min(width, COLUMN_EM * em) : width,
+    tiles: wide ? Math.max(3, Math.floor(width / (TILE_EM * em))) : 2,
+  };
+};
+
 /** The token theme for a name. */
 export const tokenTheme = (name: ThemeName): TokenTheme => themes[name];
 
