@@ -330,14 +330,15 @@ describe.skipIf(!hasFfmpeg)("converting recordings", () => {
     expect(Math.abs(Number.parseInt(frames, 10) - seconds * 50)).toBeLessThanOrEqual(6);
   });
 
+  const segment = async (recordingId: string, index: number) => {
+    const { body, url } = await play(recordingId);
+    const answer = await fetch(
+      new URL(body.split("\n").filter((line) => line.includes("/seg/"))[index] ?? "", url),
+    );
+    return Buffer.from(await answer.arrayBuffer());
+  };
+
   it("plays each recording from its own file, also the segment both have", async () => {
-    const segment = async (recordingId: string, index: number) => {
-      const { body, url } = await play(recordingId);
-      const answer = await fetch(
-        new URL(body.split("\n").filter((line) => line.includes("/seg/"))[index] ?? "", url),
-      );
-      return Buffer.from(await answer.arrayBuffer());
-    };
     expect(codecOf(await segment(first, 0))).toBe("hevc");
     expect(codecOf(await segment(first, 2))).toBe("hevc");
     expect(codecOf(await segment(second, 0))).toBe("mpeg2video");
