@@ -27,6 +27,7 @@ import {
 } from "../db/schema.ts";
 import { EventBus } from "../events.ts";
 import { inside } from "../hls/segment-input.ts";
+import { loadLookForBreaks } from "../settings/service.ts";
 
 /** How often finished recordings are looked for. */
 const INTERVAL = Duration.minutes(1);
@@ -197,19 +198,20 @@ const makeScanner = Effect.gen(function* () {
       .orderBy(asc(recordingFileSegments.offset))
       .pipe(Effect.orDie);
 
-  /** The newest recording with a file nobody looked at yet. */
-  const next = read
-    .select({ id: recordings.id, state: recordings.state, path: recordingFiles.path })
-    .from(recordingFiles)
-    .innerJoin(recordings, eq(recordings.id, recordingFiles.recordingId))
-    .leftJoin(recordingBreaks, eq(recordingBreaks.recordingId, recordingFiles.recordingId))
-    .where(isNull(recordingBreaks.recordingId))
-    .orderBy(desc(recordings.start))
-    .limit(1)
-    .pipe(
-      Effect.map((rows) => rows[0]),
-      Effect.orDie,
-    );
+  /** The newest recording with a file nobody looked at yet; none while looking is switched off. */
+  const next = Effect.gen(function* () {
+    if (!(yield* loadLookForBreaks(read))) return undefined;
+    const rows = yield* read
+      .select({ id: recordings.id, state: recordings.state, path: recordingFiles.path })
+      .from(recordingFiles)
+      .innerJoin(recordings, eq(recordings.id, recordingFiles.recordingId))
+      .leftJoin(recordingBreaks, eq(recordingBreaks.recordingId, recordingFiles.recordingId))
+      .where(isNull(recordingBreaks.recordingId))
+      .orderBy(desc(recordings.start))
+      .limit(1)
+      .pipe(Effect.orDie);
+    return rows[0];
+  });
 
   /**
    * One pass: every recording not looked at yet. One that cannot be read is stored without

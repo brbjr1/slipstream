@@ -20,6 +20,11 @@ import { Authentication } from "../security.ts";
 export const RecordingSettings = Schema.Struct({
   extraTime: ExtraTimeDefaults,
   artworkOrder: ArtworkOrder,
+  /**
+   * Whether finished recordings are looked through for commercial breaks; on until an admin
+   * switches it off. Absent on a server without Comskip, which cannot look.
+   */
+  lookForBreaks: Schema.optionalKey(Schema.Boolean),
 }).annotate({ identifier: "RecordingSettings" });
 export type RecordingSettings = typeof RecordingSettings.Type;
 

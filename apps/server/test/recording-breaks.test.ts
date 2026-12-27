@@ -157,6 +157,23 @@ describe("findBreaks", () => {
     expect(await breaks()).toBeUndefined();
   });
 
+  /** Switches looking for commercials on or off, as Settings does. */
+  const setLooking = async (lookForBreaks: boolean) => {
+    const { json } = await admin.request("GET", "/api/settings/recording");
+    const saved = await admin.request("PUT", "/api/settings/recording", {
+      ...(json as object),
+      lookForBreaks,
+    });
+    expect(saved.status).toBe(200);
+  };
+
+  it("looks at nothing while an admin has it switched off", async () => {
+    await setLooking(false);
+    await server.findBreaks(join(server.root, "missing"));
+    expect(await breaks()).toBeUndefined();
+    await setLooking(true);
+  });
+
   it("judges a recording with both settings, decoding it once", async () => {
     const log = join(server.root, "calls");
     const comskip = standIn(

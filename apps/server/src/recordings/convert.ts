@@ -27,6 +27,7 @@ import {
   recordings,
 } from "../db/schema.ts";
 import { EventBus } from "../events.ts";
+import { loadLookForBreaks } from "../settings/service.ts";
 import { inside } from "../hls/segment-input.ts";
 import { Hardware } from "../system/hardware.ts";
 
@@ -256,36 +257,38 @@ const makeConverter = Effect.gen(function* () {
 
   /** The finished recordings to convert, newest first. */
   const waiting = (now: number) =>
-    read
-      .select({
-        id: recordings.id,
-        state: recordings.state,
-        path: recordingFiles.path,
-        bytes: recordingFiles.bytes,
-        interlaced:
-          sql`(SELECT json_extract(c.stream_info, '$.video.interlaced') FROM recording_file_segments p JOIN captures c ON c.id = p.capture_id WHERE p.recording_id = ${recordings.id} LIMIT 1)`.mapWith(
-            Boolean,
+    Effect.flatMap(loadLookForBreaks(read), (looking) =>
+      read
+        .select({
+          id: recordings.id,
+          state: recordings.state,
+          path: recordingFiles.path,
+          bytes: recordingFiles.bytes,
+          interlaced:
+            sql`(SELECT json_extract(c.stream_info, '$.video.interlaced') FROM recording_file_segments p JOIN captures c ON c.id = p.capture_id WHERE p.recording_id = ${recordings.id} LIMIT 1)`.mapWith(
+              Boolean,
+            ),
+        })
+        .from(recordingFiles)
+        .innerJoin(recordings, eq(recordings.id, recordingFiles.recordingId))
+        .where(
+          and(
+            isNull(recordingFiles.streamInfo),
+            isNull(recordings.hiddenAt),
+            sql`${recordings.state} IN ('completed', 'incomplete')`,
+            sql`EXISTS (SELECT 1 FROM channel_streams cs JOIN source_streams ss ON ss.id = cs.source_stream_id JOIN sources s ON s.id = ss.source_id WHERE cs.channel_id = ${recordings.channelId} AND ${recordings.end} < ${now} - s.convert_after_days * 86400000)`,
+            sql`(SELECT json_extract(c.stream_info, '$.video.codec') FROM recording_file_segments p JOIN captures c ON c.id = p.capture_id WHERE p.recording_id = ${recordings.id} LIMIT 1) = 'mpeg2video'`,
+            // Every segment plays from the file, and its breaks were looked for in the original.
+            sql`NOT EXISTS (SELECT 1 FROM recording_file_segments p JOIN segments s ON s.capture_id = p.capture_id AND s.sequence = p.sequence WHERE p.recording_id = ${recordings.id} AND s.evicted = 0)`,
+            config.comskipPath === undefined || !looking
+              ? undefined
+              : sql`EXISTS (SELECT 1 FROM recording_breaks b WHERE b.recording_id = ${recordings.id})`,
+            sql`NOT ${played(recordings.id)}`,
           ),
-      })
-      .from(recordingFiles)
-      .innerJoin(recordings, eq(recordings.id, recordingFiles.recordingId))
-      .where(
-        and(
-          isNull(recordingFiles.streamInfo),
-          isNull(recordings.hiddenAt),
-          sql`${recordings.state} IN ('completed', 'incomplete')`,
-          sql`EXISTS (SELECT 1 FROM channel_streams cs JOIN source_streams ss ON ss.id = cs.source_stream_id JOIN sources s ON s.id = ss.source_id WHERE cs.channel_id = ${recordings.channelId} AND ${recordings.end} < ${now} - s.convert_after_days * 86400000)`,
-          sql`(SELECT json_extract(c.stream_info, '$.video.codec') FROM recording_file_segments p JOIN captures c ON c.id = p.capture_id WHERE p.recording_id = ${recordings.id} LIMIT 1) = 'mpeg2video'`,
-          // Every segment plays from the file, and its breaks were looked for in the original.
-          sql`NOT EXISTS (SELECT 1 FROM recording_file_segments p JOIN segments s ON s.capture_id = p.capture_id AND s.sequence = p.sequence WHERE p.recording_id = ${recordings.id} AND s.evicted = 0)`,
-          config.comskipPath === undefined
-            ? undefined
-            : sql`EXISTS (SELECT 1 FROM recording_breaks b WHERE b.recording_id = ${recordings.id})`,
-          sql`NOT ${played(recordings.id)}`,
-        ),
-      )
-      .orderBy(sql`${recordings.start} DESC`)
-      .pipe(Effect.orDie);
+        )
+        .orderBy(sql`${recordings.start} DESC`)
+        .pipe(Effect.orDie),
+    );
 
   /** Reads through a file whose segments start at `offsets`. */
   const contentsOf = (file: string, offsets: ReadonlyArray<number>) =>

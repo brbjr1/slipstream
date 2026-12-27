@@ -12,7 +12,8 @@ import {
 import { m } from "@slipstream/i18n";
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
-import { Alert, Pressable } from "react-native";
+import * as Haptics from "expo-haptics";
+import { Alert, Pressable, Switch } from "react-native";
 import { readProblem } from "../../../api/failure.ts";
 import { AdminOnly, PageStatus } from "../../ui/PageStatus.tsx";
 import { MinutesStepper } from "../../ui/settings.tsx";
@@ -116,6 +117,7 @@ const RecordingBody = ({
   readonly onChange: (next: RecordingSettings) => void;
   readonly onLiveChange: (next: LiveKeep) => void;
 }) => {
+  const { colors } = useTheme();
   const [adding, setAdding] = useState(false);
   const defaults = value.extraTime;
   const setDefaults = (extraTime: ExtraTimeDefaults) => onChange({ ...value, extraTime });
@@ -170,6 +172,25 @@ const RecordingBody = ({
           onPress={() => setAdding(true)}
         />
       </Group>
+      {value.lookForBreaks === undefined ? null : (
+        <Group title={m.rec_breaks_title()} footer={m.rec_breaks_note()}>
+          <Row
+            title={m.rec_breaks_look()}
+            end={
+              <Switch
+                accessibilityLabel={m.rec_breaks_look()}
+                value={value.lookForBreaks}
+                onValueChange={(lookForBreaks) => {
+                  void Haptics.selectionAsync();
+                  onChange({ ...value, lookForBreaks });
+                }}
+                trackColor={{ true: colors.brand, false: colors.raised }}
+                thumbColor={colors.fg}
+              />
+            }
+          />
+        </Group>
+      )}
       {live === undefined ? null : <LiveGroup value={live} onChange={onLiveChange} />}
       {tmdb === undefined ? null : <PicturesGroup connected={tmdb} />}
       {adding ? (

@@ -27,6 +27,7 @@ import {
   type User,
 } from "@slipstream/domain";
 import { requireAdmin } from "../auth/service.ts";
+import { ServerConfig } from "../config.ts";
 import { type Database, Db } from "../db/client.ts";
 import { toInstant } from "../db/codec.ts";
 import { channels, settings } from "../db/schema.ts";
@@ -138,6 +139,10 @@ export const checkStoredSettings = (db: Database) =>
  */
 export const loadLiveKeep = (db: Database): Effect.Effect<LiveKeep> => readShaped(db, LIVE_KEY);
 
+/** Whether recordings are looked through for commercials; on until an admin switches it off. */
+export const loadLookForBreaks = (db: Database): Effect.Effect<boolean> =>
+  Effect.map(readShaped(db, RECORDING_KEY), (saved) => saved.lookForBreaks !== false);
+
 /** The problems of a recording settings payload, paths as the form shows them. */
 export const recordingSettingsProblems = (input: RecordingSettings): Array<InputProblem> => [
   ...extraTimeDefaultsProblems(input.extraTime).map((problem) => ({
@@ -152,6 +157,7 @@ export const recordingSettingsProblems = (input: RecordingSettings): Array<Input
 const makeSettings = Effect.gen(function* () {
   const { write, read } = yield* Db;
   const hardware = yield* Hardware;
+  const { comskipPath } = yield* ServerConfig;
   yield* checkStoredSettings(read);
 
   const stored = (key: string) => storedValue(read, key);
@@ -164,7 +170,11 @@ const makeSettings = Effect.gen(function* () {
       .pipe(Effect.asVoid, Effect.orDie);
 
   /** The saved recording settings, or the defaults while nothing is saved. */
-  const recording: Effect.Effect<RecordingSettings> = readShaped(read, RECORDING_KEY);
+  const recording: Effect.Effect<RecordingSettings> = Effect.map(
+    readShaped(read, RECORDING_KEY),
+    ({ lookForBreaks = true, ...saved }) =>
+      comskipPath === undefined ? saved : { ...saved, lookForBreaks },
+  );
 
   const saveRecording = Effect.fn("Settings.saveRecording")(function* (
     actor: User,

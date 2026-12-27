@@ -21,6 +21,10 @@ export const settings = defineArea({
     rec_tmdb_key: "TMDB key",
     rec_tmdb: "TMDB",
     rec_pictures_title: "Pictures",
+    rec_breaks_title: "Commercials",
+    rec_breaks_look: "Look for commercials in recordings",
+    rec_breaks_note:
+      "Finished recordings are looked through once, and nothing is cut out. Whether a device asks, skips or does nothing is chosen in its player’s Options.",
     rec_live_title: "Live TV",
     rec_keep_running: "Keep a channel running after the last viewer leaves",
     rec_keep_buffer: "Keep the rewind buffer after it stops",
@@ -277,6 +281,10 @@ export const settings = defineArea({
     rec_tmdb_key: "TMDB-Schlüssel",
     rec_tmdb: "TMDB",
     rec_pictures_title: "Bilder",
+    rec_breaks_title: "Werbung",
+    rec_breaks_look: "In Aufnahmen nach Werbung suchen",
+    rec_breaks_note:
+      "Fertige Aufnahmen werden einmal durchsucht, herausgeschnitten wird nichts. Ob ein Gerät fragt, überspringt oder nichts tut, steht in den Optionen seines Players.",
     rec_live_title: "Live-TV",
     rec_keep_running: "Sender nach dem letzten Zuschauer weiterlaufen lassen",
     rec_keep_buffer: "Zurückspul-Puffer nach dem Stopp behalten",

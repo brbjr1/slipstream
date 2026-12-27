@@ -25,6 +25,7 @@ import { Input } from "~/ui/primitives/input.tsx";
 import { LoadingScope, Sk } from "~/ui/skeleton.tsx";
 import { rememberedList } from "~/ui/skeleton-state.ts";
 import { Select } from "~/ui/primitives/select.tsx";
+import { Switch } from "~/ui/primitives/switch.tsx";
 import { MinutesSelect } from "~/ui/minutes-select.tsx";
 import { LiveSection } from "./live-section.tsx";
 import { ListPanel, ListRow, SettingsSection } from "./parts.tsx";
@@ -421,6 +422,23 @@ export function RecordingSection() {
           </ListPanel>
         )}
       </SettingsSection>
+      {value.lookForBreaks === undefined ? null : (
+        <SettingsSection title={m.rec_breaks_title()}>
+          <ListPanel>
+            <ListRow
+              title={m.rec_breaks_look()}
+              sub={m.rec_breaks_note()}
+              end={
+                <Switch
+                  aria-label={m.rec_breaks_look()}
+                  checked={value.lookForBreaks}
+                  onCheckedChange={(lookForBreaks) => draft.change({ ...value, lookForBreaks })}
+                />
+              }
+            />
+          </ListPanel>
+        </SettingsSection>
+      )}
       <LiveSection />
       <PicturesSection />
       {loading ? null : (
