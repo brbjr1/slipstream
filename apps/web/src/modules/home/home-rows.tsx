@@ -29,7 +29,6 @@ export function HomeRow({
 }) {
   return (
     <Section
-      aria-label={row.title}
       title={row.title}
       {...(row.more === undefined ? {} : { more: row.more })}
       data-home-row={row.key}
