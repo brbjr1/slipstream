@@ -46,6 +46,24 @@ describe("pickHero", () => {
     });
   });
 
+  it("leads with the running one you started, to resume it, over one that began earlier", () => {
+    const started = recording({
+      id: "started",
+      channelId: "f1",
+      start: T + 10 * MINUTE,
+      end: T + 2 * HOUR,
+      state: "recording",
+      positionMillis: 20 * MINUTE,
+    });
+    expect(pickHero([race, started], names, T + HOUR)).toMatchObject({
+      recordingId: "started",
+      resumeAt: T + 30 * MINUTE,
+    });
+    // Also when it was left at the live edge a moment ago.
+    expect(pickHero([race, started], names, T + 30 * MINUTE)?.recordingId).toBe("started");
+    expect(pickHero([race], names, T + HOUR)?.resumeAt).toBeUndefined();
+  });
+
   it("falls back to the next scheduled one, then the latest finished one", () => {
     expect(pickHero([later, old], names, T)?.kind).toBe("next");
     expect(pickHero([old], names, T)?.recordingId).toBe("old");

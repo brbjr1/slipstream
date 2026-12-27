@@ -14,6 +14,7 @@ import {
   type LibrarySort,
   localParts,
   padRange,
+  positionOrigin,
   type PathLabels,
   readLibrarySort,
   type RecordingId,
@@ -54,10 +55,8 @@ export const libraryCard = (
   names: ReadonlyMap<string, string>,
   labels: PathLabels,
 ): LibraryCard => {
-  const padded = padRange(entry, entry.padding);
-  const from = epochMs(padded.start);
-  const until = epochMs(padded.end);
-  const length = Math.max(1, until - from);
+  const until = epochMs(padRange(entry, entry.padding).end);
+  const length = Math.max(1, until - positionOrigin(entry));
   const position = Math.min(entry.positionMillis, length);
   const resumable = !entry.watched && position > 0;
   return {

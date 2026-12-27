@@ -182,11 +182,28 @@ export const PhoneHome = () => {
               ) : null}
               {/* Long labels (German) wrap the second button under the first, never off screen. */}
               <View style={[styles.row, { flexWrap: "wrap", gap: 0.6 * em }]}>
+                {hero.resumeAt === undefined ? null : (
+                  <FocusButton
+                    label={m.home_resume_at({ start: new Date(hero.resumeAt) })}
+                    icon="play"
+                    variant="primary"
+                    size={0.95}
+                    onPress={() =>
+                      play(
+                        playerParams({
+                          _tag: "Recording",
+                          recordingId: hero.recordingId,
+                          from: "resume",
+                        }),
+                      )
+                    }
+                  />
+                )}
                 {hero.kind === "next" ? null : (
                   <FocusButton
                     label={m.player_from_start()}
                     icon="start"
-                    variant="primary"
+                    {...(hero.resumeAt === undefined ? { variant: "primary" as const } : {})}
                     size={0.95}
                     onPress={() =>
                       play(

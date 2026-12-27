@@ -1,10 +1,11 @@
-import type { NowNext } from "@slipstream/api";
+import type { NowNext, RecordingEntry } from "@slipstream/api";
 import {
   type Channel,
   epochMs,
   isRecorded,
   onAirNow,
   padRange,
+  positionOrigin,
   type PlaybackState,
   type Programme,
   type Recording,
@@ -29,6 +30,8 @@ export interface Hero {
   readonly capturedFrom: number;
   /** When recording stops: the end plus "keep after". */
   readonly recordingUntil: number;
+  /** While it records: when what this profile left at was on air, to resume there. */
+  readonly resumeAt: number | undefined;
 }
 
 /** A row in "Continue watching". */
@@ -73,7 +76,17 @@ const paddedRange = (recording: Recording) => {
   return { from: epochMs(padded.start), until: epochMs(padded.end) };
 };
 
-const heroOf = (kind: HeroKind, recording: Recording, names: ReadonlyMap<string, string>): Hero => {
+/** When what this profile left at was on air, if it started the recording. */
+const resumeAt = (recording: RecordingEntry): number | undefined =>
+  recording.watched || recording.positionMillis <= 0
+    ? undefined
+    : positionOrigin(recording) + recording.positionMillis;
+
+const heroOf = (
+  kind: HeroKind,
+  recording: RecordingEntry,
+  names: ReadonlyMap<string, string>,
+): Hero => {
   const { from, until } = paddedRange(recording);
   return {
     kind,
@@ -86,21 +99,23 @@ const heroOf = (kind: HeroKind, recording: Recording, names: ReadonlyMap<string,
     end: epochMs(recording.end),
     capturedFrom: from,
     recordingUntil: until,
+    resumeAt: kind === "recording" ? resumeAt(recording) : undefined,
   };
 };
 
 /**
- * The hero: the running recording that started first, otherwise the next scheduled one,
- * otherwise the latest finished one; nothing when the library is empty.
+ * The hero: the running recording this profile started watching, else the one that started
+ * first (the web's `initialTab`), otherwise the next scheduled one, otherwise the latest finished one; nothing when the library is empty.
  */
 export const pickHero = (
-  recordings: readonly Recording[],
+  recordings: readonly RecordingEntry[],
   names: ReadonlyMap<string, string>,
   now: number,
 ): Hero | undefined => {
   const byStart = recordings.toSorted((a, b) => epochMs(a.start) - epochMs(b.start));
-  const running = byStart.find((recording) => recording.state === "recording");
-  if (running !== undefined) return heroOf("recording", running, names);
+  const running = byStart.filter((recording) => recording.state === "recording");
+  const lead = running.find((recording) => resumeAt(recording) !== undefined) ?? running[0];
+  if (lead !== undefined) return heroOf("recording", lead, names);
   const next = byStart.find(
     (recording) => recording.state === "scheduled" && paddedRange(recording).until > now,
   );
@@ -111,11 +126,11 @@ export const pickHero = (
 
 /**
  * "Continue watching": recordings with a saved position that are not watched yet, most
- * recently watched first, with how much is left of the recorded (padded) length.
+ * recently watched first, with how much is left from the first picture to the padded end.
  */
 export const continueItems = (
   states: readonly PlaybackState[],
-  recordings: readonly Recording[],
+  recordings: readonly RecordingEntry[],
   names: ReadonlyMap<string, string>,
 ): readonly ContinueItem[] => {
   const byId = new Map(recordings.map((recording) => [recording.id as string, recording]));
@@ -126,8 +141,7 @@ export const continueItems = (
       const recording =
         state.target._tag === "Recording" ? byId.get(state.target.recordingId) : undefined;
       if (recording === undefined) return [];
-      const { from, until } = paddedRange(recording);
-      const length = Math.max(1, until - from);
+      const length = Math.max(1, paddedRange(recording).until - positionOrigin(recording));
       const position = Math.min(state.positionMillis, length);
       return [
         {
@@ -163,7 +177,7 @@ export const channelNames = (channels: readonly Channel[]): ReadonlyMap<string, 
 
 /** The whole home model. */
 export const homeModel = (
-  recordings: readonly Recording[],
+  recordings: readonly RecordingEntry[],
   channels: readonly Channel[],
   states: readonly PlaybackState[],
   nowNext: readonly NowNext[],

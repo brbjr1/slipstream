@@ -62,6 +62,7 @@ const HERO_MIN_EM = 16.5;
 const HERO_TEXT_EM = 52;
 
 /** Focus keys of the hero's own buttons, apart from recording ids. */
+const RESUME_KEY = "hero:resume";
 const START_KEY = "hero:start";
 const LIVE_KEY = "hero:live";
 const GUIDE_KEY = "hero:guide";
@@ -266,6 +267,25 @@ const HomeHero = ({
             <CaptureTimeline width={34 * em} marks={heroMarks} />
           ) : null}
           <View style={[styles.row, { gap: em }]}>
+            {hero.resumeAt === undefined ? null : (
+              <FocusButton
+                label={m.home_resume_at({ start: new Date(hero.resumeAt) })}
+                icon="play"
+                size={1.2}
+                preferredFocus={target === RESUME_KEY}
+                onFocus={() => spotlight.set(undefined)}
+                onPress={() =>
+                  play(
+                    RESUME_KEY,
+                    playerParams({
+                      _tag: "Recording",
+                      recordingId: hero.recordingId,
+                      from: "resume",
+                    }),
+                  )
+                }
+              />
+            )}
             {hero.kind === "next" ? null : (
               <FocusButton
                 label={m.player_watch_from_start()}
@@ -349,6 +369,7 @@ export const TvHome = () => {
     hero === undefined
       ? [GUIDE_KEY]
       : [
+          ...(hero.resumeAt === undefined ? [] : [RESUME_KEY]),
           ...(hero.kind === "next" ? [] : [START_KEY]),
           ...(hero.kind === "recording" ? [LIVE_KEY] : []),
         ];
