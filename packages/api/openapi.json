@@ -10024,7 +10024,8 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/TitleCondition"
-            }
+            },
+            "maxItems": 50
           },
           "categories": {
             "type": "array",

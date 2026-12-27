@@ -168,11 +168,8 @@ const branchesOverlap = (branches: ReadonlyArray<string>): boolean =>
 const isAmbiguous = (frame: GroupFrame): boolean =>
   frame.alternation && (!frame.literal || branchesOverlap(frame.branches));
 
-/** One character as a pattern that ignores case compares it ("\u017f" is an s, too). */
-const foldCase = (char: string): string => char.toUpperCase().toLowerCase();
-
 const quantifierPattern = /^(?:[*+?]|\{(\d+)(,(\d*))?\})/u;
-const groupOpenPattern = /^\((?:\?(?:[ims]*(?:-[ims]+)?:|=|!|<=|<!|<[A-Za-z_$][\w$]*>))?/u;
+const groupOpenPattern = /^\((?:\?(?:[ims]*(?:-[ims]*)?:|=|!|<=|<!|<[A-Za-z_$][\w$]*>))?/u;
 /** Escapes that stand for one literal character (`\.`, `\(`), as opposed to classes (`\d`). */
 const literalEscape = /^[\\/.^$|?*+()[\]{}-]$/u;
 
@@ -231,7 +228,7 @@ export const regexHazard = (pattern: string): RegexHazard | undefined => {
     if (char === "\\") {
       const next = pattern[index + 1] ?? "";
       if (/^[1-9k]$/u.test(next)) return "backreference";
-      if (literalEscape.test(next)) top().branch += foldCase(next);
+      if (literalEscape.test(next)) top().branch += next.toLowerCase();
       else top().literal = false;
       index += 2;
       last = "atom";
@@ -247,7 +244,10 @@ export const regexHazard = (pattern: string): RegexHazard | undefined => {
       last = "atom";
     } else if (char === "(") {
       stack.push(newFrame());
-      index += groupOpenPattern.exec(rest)?.[0].length ?? 1;
+      const opened = groupOpenPattern.exec(rest)?.[0].length ?? 1;
+      // A kind of group this check can't read is refused rather than misread.
+      if (rest[opened] === "?") return "nestedQuantifier";
+      index += opened;
       last = undefined;
     } else if (char === ")") {
       const closed = stack.length > 1 ? stack.pop() : undefined;
@@ -275,8 +275,9 @@ export const regexHazard = (pattern: string): RegexHazard | undefined => {
       index += 1;
       last = undefined;
     } else {
-      if (char === ".") top().literal = false;
-      else top().branch += foldCase(char ?? "");
+      // Other letters may equal a plain one when case is ignored ("\u017f" is an s, too).
+      if (char === "." || (char ?? "") > "\u007f") top().literal = false;
+      else top().branch += (char ?? "").toLowerCase();
       index += 1;
       last = "atom";
     }
@@ -286,33 +287,44 @@ export const regexHazard = (pattern: string): RegexHazard | undefined => {
 };
 
 /** A match that takes longer than this counts as slow; an ordinary one takes microseconds. */
-const SLOW_MATCH_MILLIS = 0.5;
-/** How much slow matching a pattern may do within a window before it rests for one. */
+const SLOW_MATCH_MILLIS = 0.05;
+/** How much slow matching all patterns together may do within a window. */
 const SLOW_BUDGET_MILLIS = 500;
+/** A pattern with less slow matching than this never rests: a busy machine explains it. */
+const SLOW_SHARE_MILLIS = 20;
 const SLOW_WINDOW_MILLIS = 60_000;
+const SLOW_PATTERNS_MAX = 500;
 
-/** What each slow pattern spent since when, and until when it rests. */
-const slowPatterns = new WeakMap<RegExp, { since: number; spent: number; restsUntil: number }>();
+let slowWindow = { since: 0, spent: 0 };
+/** What each slow pattern spent in the window, and until when it rests, by flags and source. */
+const slowPatterns = new Map<string, { spent: number; restsUntil: number }>();
 
 /**
- * Runs a pattern on one text, within a budget: a rule runs on every title of the guide, so one
- * that passes {@link regexHazard} and still takes milliseconds each would hold everyone up.
+ * Runs a pattern on one text, within a budget: a rule runs on every title of the guide, so
+ * patterns that pass {@link regexHazard} and are still slow would hold everyone up. Once the
+ * budget is spent, the slow ones rest for a window; the others go on.
  */
 const execWithinBudget = (regex: RegExp, text: string): RegExpExecArray | null => {
+  const key = `${regex.flags}:${regex.source}`;
   const start = performance.now();
-  const known = slowPatterns.get(regex);
-  if (known !== undefined && start < known.restsUntil) return null;
+  if ((slowPatterns.get(key)?.restsUntil ?? 0) > start) return null;
   const match = regex.exec(text);
   const end = performance.now();
-  if (end - start > SLOW_MATCH_MILLIS) {
-    const entry =
-      known === undefined || start - known.since > SLOW_WINDOW_MILLIS
-        ? { since: start, spent: 0, restsUntil: 0 }
-        : known;
-    entry.spent += end - start;
-    if (entry.spent > SLOW_BUDGET_MILLIS) entry.restsUntil = end + SLOW_WINDOW_MILLIS;
-    slowPatterns.set(regex, entry);
+  if (end - start <= SLOW_MATCH_MILLIS) return match;
+  if (start - slowWindow.since > SLOW_WINDOW_MILLIS) {
+    slowWindow = { since: start, spent: 0 };
+    for (const [other, entry] of slowPatterns) {
+      if (entry.restsUntil <= start) slowPatterns.delete(other);
+    }
   }
+  const entry = slowPatterns.get(key) ?? { spent: 0, restsUntil: 0 };
+  slowWindow.spent += end - start;
+  entry.spent += end - start;
+  if (slowWindow.spent > SLOW_BUDGET_MILLIS && entry.spent > SLOW_SHARE_MILLIS) {
+    entry.restsUntil = end + SLOW_WINDOW_MILLIS;
+    entry.spent = 0;
+  }
+  if (slowPatterns.size < SLOW_PATTERNS_MAX || slowPatterns.has(key)) slowPatterns.set(key, entry);
   return match;
 };
 

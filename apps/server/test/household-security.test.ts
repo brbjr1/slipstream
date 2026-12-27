@@ -277,6 +277,14 @@ const rule = () => {
 };
 
 describe("rule previews", () => {
+  it("refuse more title conditions than one rule needs", async () => {
+    const draft = rule();
+    const [condition] = draft.matcher.title;
+    const title = Array.from({ length: 51 }, () => condition);
+    const sent = { rule: { ...draft, matcher: { ...draft.matcher, title } } };
+    expect((await admin.request("POST", "/api/rules/preview", sent)).status).toBe(400);
+  });
+
   it("refuse profiles that may not record", async () => {
     const { browser } = await guest("watcher", { channelIds: [news.id], mayRecord: false });
     expect((await browser.request("POST", "/api/rules/preview", { rule: rule() })).status).toBe(

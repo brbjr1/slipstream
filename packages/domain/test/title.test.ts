@@ -93,11 +93,24 @@ describe("regex safety", () => {
       "^(?i:a|a){40}x",
       "^(s|\u017f){40}x",
       "([^]*)*[x]",
+      "^(?i-:a|a){40}x",
+      "^(?<\u00fc>a|a){40}x",
       ".*.*.*x",
       "^a|.*.*.*x",
     ]) {
       expect([pattern, regexHazard(pattern)]).not.toEqual([pattern, undefined]);
     }
+  });
+
+  it("shares the budget between many slow patterns", () => {
+    const title = "a".repeat(300);
+    const start = performance.now();
+    for (let run = 0; run < 20_000; run += 1) {
+      const pattern = `^.*.*\\u0001${"y".repeat(run % 20)}`;
+      matchTitleCondition({ _tag: "Regex", pattern }, { title });
+    }
+    expect(performance.now() - start).toBeLessThan(5000);
+    expect(matchTitleCondition({ _tag: "Regex", pattern: "^F1" }, { title: "F1" })).toBeDefined();
   });
 
   it("lets a slow pattern rest instead of holding up the guide", () => {

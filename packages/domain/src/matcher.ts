@@ -21,7 +21,7 @@ const Minutes = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
  */
 export const Matcher = Schema.Struct({
   channels: Schema.Array(ChannelId),
-  title: Schema.Array(TitleCondition),
+  title: Schema.Array(TitleCondition).check(Schema.isMaxLength(titleValuesMax)),
   /** Guide categories, compared case-insensitively ("Spielfilm"). */
   categories: Schema.Array(Schema.String.check(Schema.isMaxLength(titleValueMaxLength))).check(
     Schema.isMaxLength(titleValuesMax),
