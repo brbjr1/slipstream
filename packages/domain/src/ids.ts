@@ -43,3 +43,7 @@ export type PlaybackSessionId = typeof PlaybackSessionId.Type;
 
 export const InviteId = Schema.NonEmptyString.pipe(Schema.brand("InviteId"));
 export type InviteId = typeof InviteId.Type;
+
+/** A paused show kept to be finished later. */
+export const KeptShowId = Schema.NonEmptyString.pipe(Schema.brand("KeptShowId"));
+export type KeptShowId = typeof KeptShowId.Type;

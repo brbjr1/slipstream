@@ -22,6 +22,7 @@ export * from "./lineup-review.ts";
 export * from "./lineup.ts";
 export * from "./live-keep.ts";
 export * from "./ids.ts";
+export * from "./kept-show.ts";
 export * from "./library-groups.ts";
 export * from "./library-sort.ts";
 export * from "./marks.ts";

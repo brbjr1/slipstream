@@ -29,6 +29,7 @@ import {
   initialLiveKeep,
   keepRunningUntil,
   MINUTE,
+  REWIND_WINDOW_MS,
   type SourceId,
   type SourceStreamId,
 } from "@slipstream/domain";
@@ -328,7 +329,7 @@ const makeCaptureManager = Effect.fnUntraced(function* (options: CaptureManagerO
   const closing = new Set<Session>();
   const cooldowns = new Map<SourceStreamId, Cooldown>();
   const streamFreed = yield* PubSub.unbounded<void>();
-  const dvrWindow = yield* Ref.make(options.dvrWindowMs ?? 4 * 3_600_000);
+  const dvrWindow = yield* Ref.make(options.dvrWindowMs ?? REWIND_WINDOW_MS);
   /** The kept buffer of each channel whose watched capture stopped. */
   const buffers = new Map<ChannelId, KeptBuffer>();
   let captureCounter = 0;
