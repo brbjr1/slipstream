@@ -35,6 +35,7 @@ export const useHome = (now: number) => {
   const channels = useQuery(queries.channels());
   const positions = useQuery(queries.continueWatching());
   const nowNext = useQuery(queries.nowNext());
+  const kept = useQuery(queries.kept());
   const model = useMemo(
     () =>
       homeModel(
@@ -42,9 +43,10 @@ export const useHome = (now: number) => {
         channels.data ?? [],
         positions.data ?? [],
         nowNext.data ?? [],
+        kept.data ?? [],
         now,
       ),
-    [recordings.data, channels.data, positions.data, nowNext.data, now],
+    [recordings.data, channels.data, positions.data, nowNext.data, kept.data, now],
   );
   return {
     model,

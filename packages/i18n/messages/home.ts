@@ -98,6 +98,7 @@ export const home = defineArea({
     home_card_series: (p: { channel: string; name: string }) =>
       `${p.channel} · Series recording: ${p.name}`,
     home_card_by_hand: (p: { channel: string }) => `${p.channel} · Recorded by hand`,
+    home_paused_at: (p: { start: Date }, f: F) => `Paused ${f.weekdayTime(p.start)}`,
     home_card_live_label: (p: { channel: string; title: string }) =>
       `Watch live: ${p.channel}, ${p.title}`,
     home_card_recording_label: (p: { channel: string; title: string }) =>
@@ -179,6 +180,7 @@ export const home = defineArea({
     home_card_day: (p, f) => `${p.channel} · ${f.day(p.start)}`,
     home_card_series: (p) => `${p.channel} · Serienaufnahme: ${p.name}`,
     home_card_by_hand: (p) => `${p.channel} · Von Hand aufgenommen`,
+    home_paused_at: (p, f) => `Pausiert ${f.weekdayTime(p.start)}`,
     home_card_live_label: (p) => `Live ansehen: ${p.channel}, ${p.title}`,
     home_card_recording_label: (p) => `Nimmt gerade auf: ${p.channel}, ${p.title}`,
     home_card_scheduled_label: (p) => `Geplant: ${p.title}, ${p.when}`,
@@ -242,6 +244,7 @@ export const home = defineArea({
     home_card_series: { channel: "ZDF", name: "Terra X" },
 
     home_card_by_hand: { channel: "arte" },
+    home_paused_at: { start: sampleStart },
     home_card_live_label: { channel: "Das Erste", title: "Sportschau" },
     home_card_recording_label: { channel: "Sky Sport F1", title: "Qualifying" },
     home_card_scheduled_label: { title: "Terra X", when: "Today 19:25" },

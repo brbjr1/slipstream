@@ -7,9 +7,10 @@ import { BackHandler, ScrollView, StyleSheet, Text, View } from "react-native";
 import type { ArtworkSubject } from "../data/artwork.ts";
 import { tvGuideDays, useHome, useWarmGuide } from "../data/hooks.ts";
 import { windowMarks } from "../data/capture-marks.ts";
-import type { Hero, OnNowItem } from "../data/home.ts";
-import { channelPlayTarget, playerParams } from "../player/playback.ts";
+import type { Hero, KeptItem, OnNowItem } from "../data/home.ts";
+import { channelPlayTarget, keptTarget, playerParams } from "../player/playback.ts";
 import { TodoRow } from "../recordings/TodoRow.tsx";
+import { useKeptSheet } from "../recordings/use-kept-sheet.tsx";
 import { useTodoSheet } from "../recordings/use-todo-sheet.tsx";
 import { useTheme } from "../theme/theme.ts";
 import { CaptureTimeline } from "../ui/CaptureTimeline.tsx";
@@ -70,26 +71,41 @@ const GUIDE_KEY = "hero:guide";
 /** The focus key of an On now card: its channel's, apart from recording ids. */
 const nowKey = (item: OnNowItem) => `now:${item.channel.id}`;
 
-/** A focused card: a recording (Continue watching) or a channel on air (On now). */
+/** The focus key of a kept show's card. */
+const keptKey = (item: KeptItem) => `kept:${item.show.id}`;
+
+/** When it was paused, the quiet line of a kept show. */
+const pausedText = ({ show }: KeptItem) =>
+  m.home_paused_at({ start: new Date(epochMs(show.pausedAt)) });
+
+/** A focused card: a recording or a kept show (Continue watching) or a channel on air (On now). */
 type Focused =
   | { readonly kind: "recording"; readonly entry: RecordingEntry }
+  | { readonly kind: "kept"; readonly item: KeptItem }
   | { readonly kind: "now"; readonly item: OnNowItem };
 
 /** What the focused card's picture is. */
 const subjectOf = (focused: Focused): ArtworkSubject =>
-  focused.kind === "recording" ? focused.entry : focused.item.programme;
+  focused.kind === "recording"
+    ? focused.entry
+    : focused.kind === "kept"
+      ? { channelId: focused.item.show.channelId }
+      : focused.item.programme;
 
 /** The card in focus, unless it is the hero's own recording (that keeps the hero as it is). */
 const useFocusedCard = (
   spotlight: Spotlight,
   hero: Hero | undefined,
   entries: readonly RecordingEntry[],
+  kept: readonly KeptItem[],
   onNow: readonly OnNowItem[],
 ): Focused | undefined => {
   const spotlit = useSpotlit(spotlight);
   if (spotlit === undefined || spotlit === hero?.recordingId) return undefined;
   const entry = entries.find((candidate) => candidate.id === spotlit);
   if (entry !== undefined) return { kind: "recording", entry };
+  const paused = kept.find((candidate) => keptKey(candidate) === spotlit);
+  if (paused !== undefined) return { kind: "kept", item: paused };
   const item = onNow.find((candidate) => nowKey(candidate) === spotlit);
   return item === undefined ? undefined : { kind: "now", item };
 };
@@ -99,14 +115,16 @@ const HomeBackdrop = ({
   spotlight,
   hero,
   entries,
+  kept,
   onNow,
 }: {
   readonly spotlight: Spotlight;
   readonly hero: Hero | undefined;
   readonly entries: readonly RecordingEntry[];
+  readonly kept: readonly KeptItem[];
   readonly onNow: readonly OnNowItem[];
 }) => {
-  const focused = useFocusedCard(spotlight, hero, entries, onNow);
+  const focused = useFocusedCard(spotlight, hero, entries, kept, onNow);
   return (
     <Backdrop
       subject={
@@ -135,6 +153,15 @@ const focusedWords = (focused: Focused, channelNames: ReadonlyMap<string, string
       }),
     };
   }
+  if (focused.kind === "kept") {
+    const { show, title, channelName } = focused.item;
+    return {
+      chip: undefined,
+      eyebrow: channelName,
+      title: show.subtitle === undefined ? title : `${title} · ${show.subtitle}`,
+      meta: pausedText(focused.item),
+    };
+  }
   const { entry } = focused;
   return {
     chip: entry.state === "recording" ? "rec" : undefined,
@@ -155,6 +182,7 @@ const HomeHero = ({
   spotlight,
   hero,
   entries,
+  kept,
   onNow,
   channelNames,
   now,
@@ -164,6 +192,7 @@ const HomeHero = ({
   readonly spotlight: Spotlight;
   readonly hero: Hero | undefined;
   readonly entries: readonly RecordingEntry[];
+  readonly kept: readonly KeptItem[];
   readonly onNow: readonly OnNowItem[];
   /** Channel names of the recordings in Continue watching, by recording. */
   readonly channelNames: ReadonlyMap<string, string>;
@@ -174,7 +203,7 @@ const HomeHero = ({
 }) => {
   const { colors, em, fonts } = useTheme();
   const router = useRouter();
-  const focused = useFocusedCard(spotlight, hero, entries, onNow);
+  const focused = useFocusedCard(spotlight, hero, entries, kept, onNow);
   // Nothing recorded, running or coming: the hero says so and leads to the guide.
   const words: Words =
     focused !== undefined
@@ -373,13 +402,17 @@ export const TvHome = () => {
           ...(hero.kind === "next" ? [] : [START_KEY]),
           ...(hero.kind === "recording" ? [LIVE_KEY] : []),
         ];
-  const cardKeys = model.continueWatching.map((item) => item.recordingId);
+  const keptSheet = useKeptSheet(model.kept);
+  const cardKeys = [
+    ...model.kept.map(keptKey),
+    ...model.continueWatching.map((item) => item.recordingId),
+  ];
   const nowKeys = model.onNow.map(nowKey);
   const todoKeys = todo.items.map((item) => item.id);
   const { target, opening } = useReturnFocus({
     keys: [...heroKeys, ...cardKeys, ...nowKeys, ...todoKeys],
     first: loading ? undefined : (heroKeys[0] ?? cardKeys[0] ?? nowKeys[0] ?? todoKeys[0]),
-    covered: todo.sheet !== null,
+    covered: todo.sheet !== null || keptSheet.sheet !== null,
   });
 
   // Back opens the menu; from there it leaves (`homeBack`).
@@ -429,7 +462,13 @@ export const TvHome = () => {
 
   return (
     <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.bg }]}>
-      <HomeBackdrop spotlight={spotlight} hero={hero} entries={recordings} onNow={model.onNow} />
+      <HomeBackdrop
+        spotlight={spotlight}
+        hero={hero}
+        entries={recordings}
+        kept={model.kept}
+        onNow={model.onNow}
+      />
       <Rail current="home" takeFocus={toMenu} onOpen={onMenu} />
       <RailContent>
         {/* The hero stays put; only the rows under it scroll, so its title is never cut. */}
@@ -449,6 +488,7 @@ export const TvHome = () => {
             spotlight={spotlight}
             hero={hero}
             entries={recordings}
+            kept={model.kept}
             onNow={model.onNow}
             channelNames={channelNames}
             now={now}
@@ -460,7 +500,7 @@ export const TvHome = () => {
             contentContainerStyle={{ gap: 1.6 * em, paddingBottom: 3 * em, paddingRight: 4 * em }}
             showsVerticalScrollIndicator={false}
           >
-            {model.continueWatching.length === 0 ? null : (
+            {cardKeys.length === 0 ? null : (
               <View style={{ gap: 0.4 * em }}>
                 <Text
                   numberOfLines={1}
@@ -474,37 +514,57 @@ export const TvHome = () => {
                   {m.player_continue_watching()}
                 </Text>
                 <CardRow
-                  items={model.continueWatching}
-                  keyOf={(item) => item.recordingId}
-                  renderCard={(item) => (
-                    <RecordingCard
-                      subject={
-                        recordings.find((entry) => entry.id === item.recordingId) ?? {
-                          channelId: item.channelId,
+                  items={[...model.kept, ...model.continueWatching]}
+                  keyOf={(item) => ("show" in item ? keptKey(item) : item.recordingId)}
+                  renderCard={(item) =>
+                    "show" in item ? (
+                      <RecordingCard
+                        subject={{ channelId: item.show.channelId }}
+                        title={item.title}
+                        meta={pausedText(item)}
+                        progress={item.progress}
+                        preferredFocus={target === keptKey(item)}
+                        onFocus={() => spotlight.set(keptKey(item))}
+                        onPress={() => {
+                          opening(keptKey(item));
+                          play(playerParams(keptTarget(item.show)));
+                        }}
+                        // Held: it can be removed.
+                        onLongPress={() => {
+                          opening(keptKey(item));
+                          keptSheet.open(item.show.id);
+                        }}
+                      />
+                    ) : (
+                      <RecordingCard
+                        subject={
+                          recordings.find((entry) => entry.id === item.recordingId) ?? {
+                            channelId: item.channelId,
+                          }
                         }
-                      }
-                      title={item.title}
-                      meta={`${m.recordings_time_left({ seconds: item.secondsLeft })} · ${f.day(new Date(item.start))}`}
-                      progress={item.progress}
-                      preferredFocus={target === item.recordingId}
-                      onFocus={() => spotlight.set(item.recordingId)}
-                      onPress={() => {
-                        opening(item.recordingId);
-                        router.push(recordingHref(item.recordingId));
-                      }}
-                      // A long press resumes straight away.
-                      onLongPress={() => {
-                        opening(item.recordingId);
-                        play(
-                          playerParams({
-                            _tag: "Recording",
-                            recordingId: item.recordingId,
-                            from: "resume",
-                          }),
-                        );
-                      }}
-                    />
-                  )}
+                        title={item.title}
+                        meta={`${m.recordings_time_left({ seconds: item.secondsLeft })} · ${f.day(new Date(item.start))}`}
+                        progress={item.progress}
+                        preferredFocus={target === item.recordingId}
+                        onFocus={() => spotlight.set(item.recordingId)}
+                        onPress={() => {
+                          opening(item.recordingId);
+                          router.push(recordingHref(item.recordingId));
+                        }}
+                        // A long press resumes straight away.
+                        onLongPress={() => {
+                          opening(item.recordingId);
+                          play(
+                            playerParams({
+                              _tag: "Recording",
+                              recordingId: item.recordingId,
+                              from: "resume",
+                            }),
+                          );
+                        }}
+                      />
+                    )
+                  }
                 />
               </View>
             )}
@@ -568,6 +628,7 @@ export const TvHome = () => {
         </View>
       </RailContent>
       {todo.sheet}
+      {keptSheet.sheet}
     </View>
   );
 };

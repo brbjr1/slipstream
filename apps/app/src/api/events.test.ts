@@ -93,6 +93,7 @@ describe("invalidationsFor", () => {
       queryKeys.recordingsAll,
       queryKeys.conflictsAll,
       queryKeys.continueWatching,
+      queryKeys.kept,
       queryKeys.guideAll,
     ]) {
       expect(keys).toContain(key);

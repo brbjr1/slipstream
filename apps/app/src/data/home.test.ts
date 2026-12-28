@@ -1,9 +1,16 @@
-import { HOUR, MINUTE, PlaybackState } from "@slipstream/domain";
+import {
+  type ChannelId,
+  HOUR,
+  type KeptShow,
+  type KeptShowId,
+  MINUTE,
+  PlaybackState,
+} from "@slipstream/domain";
 
-import { Schema } from "effect";
+import { DateTime, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { channel, programme, recording } from "../../tests/fixtures.ts";
-import { channelStripItems, homeModel, onNowItems, pickHero } from "./home.ts";
+import { channelStripItems, homeModel, keptItems, onNowItems, pickHero } from "./home.ts";
 
 const T = Date.UTC(2026, 10, 22, 5);
 const names = new Map([["f1", "Sky Sport F1"]]);
@@ -104,13 +111,39 @@ describe("homeModel", () => {
         state("gone", 5, T),
       ],
       [],
+      [],
       T,
     );
+    expect(model.kept).toEqual([]);
     expect(
       model.continueWatching.map((item) => [item.recordingId, item.secondsLeft, item.progress]),
     ).toEqual([
       ["quali", 45 * 60, 0.25],
       ["pate", 90 * 60, 0.25],
+    ]);
+  });
+});
+
+describe("keptItems", () => {
+  const at = DateTime.makeUnsafe;
+  const show = (id: string, channelId: string, pausedAt: number): KeptShow => ({
+    id: id as KeptShowId,
+    channelId: channelId as ChannelId,
+    title: "Tatort",
+    from: at(T),
+    to: at(T + 2 * HOUR),
+    spot: at(T + 30 * MINUTE),
+    pausedAt: at(pausedAt),
+    keepUntil: at(T + 200 * HOUR),
+  });
+
+  it("lists the newest pause first with its channel and how far it was watched", () => {
+    const old = show("old", "f1", T);
+    // Without a guide it is called by its channel.
+    const { title: _, ...untitled } = show("new", "f1", T + HOUR);
+    expect(keptItems([old, untitled], names)).toEqual([
+      { show: untitled, title: "Sky Sport F1", channelName: "Sky Sport F1", progress: 0.25 },
+      { show: old, title: "Tatort", channelName: "Sky Sport F1", progress: 0.25 },
     ]);
   });
 });

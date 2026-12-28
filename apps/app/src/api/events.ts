@@ -117,6 +117,7 @@ const liveQueries: readonly QueryKey[] = [
   queryKeys.recordOptionsAll,
   queryKeys.conflictsAll,
   queryKeys.continueWatching,
+  queryKeys.kept,
   queryKeys.guideAll,
   queryKeys.channels,
   queryKeys.collections,

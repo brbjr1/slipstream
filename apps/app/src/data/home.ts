@@ -3,6 +3,7 @@ import {
   type Channel,
   epochMs,
   isRecorded,
+  type KeptShow,
   onAirNow,
   padRange,
   positionOrigin,
@@ -46,6 +47,16 @@ export interface ContinueItem {
   readonly progress: number;
 }
 
+/** A paused show the house kept, the first cards of "Continue watching". */
+export interface KeptItem {
+  readonly show: KeptShow;
+  /** The programme's, else the channel's name. */
+  readonly title: string;
+  readonly channelName: string;
+  /** Where it was paused, as a share of what was kept, 0 to 1. */
+  readonly progress: number;
+}
+
 /** A card in "On now": a channel and what it airs right now. */
 export interface OnNowItem {
   readonly channel: Channel;
@@ -66,6 +77,7 @@ export interface ChannelStripItem {
 /** Everything the home screens show. */
 export interface HomeModel {
   readonly hero: Hero | undefined;
+  readonly kept: readonly KeptItem[];
   readonly continueWatching: readonly ContinueItem[];
   readonly onNow: readonly OnNowItem[];
 }
@@ -157,6 +169,24 @@ export const continueItems = (
     });
 };
 
+/** The profile's kept shows, the newest pause first. */
+export const keptItems = (
+  shows: readonly KeptShow[],
+  names: ReadonlyMap<string, string>,
+): readonly KeptItem[] =>
+  shows
+    .toSorted((a, b) => epochMs(b.pausedAt) - epochMs(a.pausedAt))
+    .map((show) => {
+      const channelName = names.get(show.channelId) ?? "";
+      const from = epochMs(show.from);
+      return {
+        show,
+        title: show.title ?? channelName,
+        channelName,
+        progress: (epochMs(show.spot) - from) / Math.max(1, epochMs(show.to) - from),
+      };
+    });
+
 /**
  * "On now", as the web's Home has it: what airs now on each visible channel, in channel order;
  * a channel with nothing on air right now is left out.
@@ -181,11 +211,13 @@ export const homeModel = (
   channels: readonly Channel[],
   states: readonly PlaybackState[],
   nowNext: readonly NowNext[],
+  kept: readonly KeptShow[],
   now: number,
 ): HomeModel => {
   const names = channelNames(channels);
   return {
     hero: pickHero(recordings, names, now),
+    kept: keptItems(kept, names),
     continueWatching: continueItems(states, recordings, names),
     onNow: onNowItems(channels, nowNext, now),
   };

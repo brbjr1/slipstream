@@ -6,8 +6,9 @@ import { FlatList, Pressable, ScrollView, StyleSheet, Text, View } from "react-n
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useHome, useWarmGuide } from "../data/hooks.ts";
 import { windowMarks } from "../data/capture-marks.ts";
-import { channelPlayTarget, playerParams } from "../player/playback.ts";
+import { channelPlayTarget, keptTarget, playerParams } from "../player/playback.ts";
 import { TodoRow } from "../recordings/TodoRow.tsx";
+import { useKeptSheet } from "../recordings/use-kept-sheet.tsx";
 import { useTodoSheet } from "../recordings/use-todo-sheet.tsx";
 import { useFrame } from "../theme/frame.ts";
 import { useTheme } from "../theme/theme.ts";
@@ -35,6 +36,7 @@ export const PhoneHome = () => {
   const now = useNow(30_000);
   const { model, recordings, loading, onNowLoading, error, retry } = useHome(now);
   const todo = useTodoSheet(now);
+  const keptSheet = useKeptSheet(model.kept);
   // The guide's first day loads while Home shows, so the Guide tab opens with its programmes.
   useWarmGuide(now, guideDays, !loading && !onNowLoading);
 
@@ -232,7 +234,7 @@ export const PhoneHome = () => {
             </View>
           </View>
         )}
-        {model.continueWatching.length === 0 ? null : (
+        {model.kept.length + model.continueWatching.length === 0 ? null : (
           <View style={{ gap: 0.7 * em }}>
             <Text
               style={{
@@ -249,6 +251,35 @@ export const PhoneHome = () => {
               showsHorizontalScrollIndicator={false}
               contentContainerStyle={{ gap: 0.8 * em, paddingHorizontal: side }}
             >
+              {model.kept.map((item) => (
+                <Pressable
+                  key={item.show.id}
+                  accessibilityRole="button"
+                  accessibilityLabel={item.title}
+                  onPress={() => play(playerParams(keptTarget(item.show)))}
+                  // Held: it can be removed.
+                  onLongPress={() => keptSheet.open(item.show.id)}
+                  style={{ width: 13 * em, gap: 0.4 * em }}
+                >
+                  <Thumb
+                    subject={{ channelId: item.show.channelId }}
+                    progress={item.progress}
+                    width={13 * em}
+                  />
+                  <Text
+                    numberOfLines={1}
+                    style={{ fontFamily: fonts.fUiSemiBold, fontSize: 0.9 * em, color: colors.fg }}
+                  >
+                    {item.title}
+                  </Text>
+                  <Text
+                    numberOfLines={1}
+                    style={{ fontFamily: fonts.fUi, fontSize: 0.8 * em, color: colors.fg3 }}
+                  >
+                    {m.home_paused_at({ start: new Date(epochMs(item.show.pausedAt)) })}
+                  </Text>
+                </Pressable>
+              ))}
               {model.continueWatching.map((item) => (
                 <Pressable
                   key={item.recordingId}
@@ -356,6 +387,7 @@ export const PhoneHome = () => {
         </View>
       </ScrollView>
       {todo.sheet}
+      {keptSheet.sheet}
     </View>
   );
 };
