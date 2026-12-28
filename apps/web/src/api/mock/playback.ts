@@ -129,6 +129,12 @@ export const playbackGroup = (ctx: MockContext) => {
           const user = yield* CurrentUser;
           return data.playback.filter((state) => state.userId === user.id && !state.watched);
         }),
-      ),
+      )
+      // The mock's household keeps no paused shows.
+      .handle("keepPaused", () => Effect.succeed(null))
+      .handle("kept", () => Effect.succeed([]))
+      .handle("continueKept", ({ params }) => notFound("keptShow", params.keptShowId))
+      .handle("saveKeptSpot", ({ params }) => notFound("keptShow", params.keptShowId))
+      .handle("removeKept", ({ params }) => notFound("keptShow", params.keptShowId)),
   );
 };

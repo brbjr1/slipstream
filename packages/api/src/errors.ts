@@ -20,6 +20,7 @@ export const EntityKind = Schema.Literals([
   "playbackSession",
   "invite",
   "frame",
+  "keptShow",
 ]);
 export type EntityKind = typeof EntityKind.Type;
 

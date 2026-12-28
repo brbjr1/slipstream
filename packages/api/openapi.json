@@ -7469,6 +7469,292 @@
         }
       }
     },
+    "/api/playback/kept": {
+      "post": {
+        "tags": [
+          "Playback"
+        ],
+        "operationId": "playback.keepPaused",
+        "parameters": [],
+        "security": [
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/KeptShow"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NotFound | RangeNotCaptured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NotFoundEncoded"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RangeNotCapturedEncoded"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KeepPaused"
+              }
+            }
+          },
+          "required": true
+        }
+      },
+      "get": {
+        "tags": [
+          "Playback"
+        ],
+        "operationId": "playback.kept",
+        "parameters": [],
+        "security": [
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/KeptShow"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedEncoded"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/playback/kept/{keptShowId}/continue": {
+      "post": {
+        "tags": [
+          "Playback"
+        ],
+        "operationId": "playback.continueKept",
+        "parameters": [
+          {
+            "name": "keptShowId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "ContinueKept",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContinueKept"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundEncoded"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/playback/kept/{keptShowId}/spot": {
+      "put": {
+        "tags": [
+          "Playback"
+        ],
+        "operationId": "playback.saveKeptSpot",
+        "parameters": [
+          {
+            "name": "keptShowId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "<No Content>"
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundEncoded"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KeptSpot"
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    },
+    "/api/playback/kept/{keptShowId}": {
+      "delete": {
+        "tags": [
+          "Playback"
+        ],
+        "operationId": "playback.removeKept",
+        "parameters": [
+          {
+            "name": "keptShowId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "<No Content>"
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundEncoded"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/streams": {
       "get": {
         "tags": [
@@ -8106,7 +8392,8 @@
               "user",
               "playbackSession",
               "invite",
-              "frame"
+              "frame",
+              "keptShow"
             ]
           },
           "id": {
@@ -8597,6 +8884,157 @@
           "keptForRecordings",
           "recording",
           "watching"
+        ],
+        "additionalProperties": false
+      },
+      "KeptSpot": {
+        "type": "object",
+        "properties": {
+          "spot": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "spot"
+        ],
+        "additionalProperties": false
+      },
+      "ContinueKept": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "_tag": {
+                "type": "string",
+                "enum": [
+                  "Live"
+                ]
+              }
+            },
+            "required": [
+              "_tag"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "_tag": {
+                "type": "string",
+                "enum": [
+                  "Kept"
+                ]
+              },
+              "show": {
+                "$ref": "#/components/schemas/KeptShow"
+              }
+            },
+            "required": [
+              "_tag",
+              "show"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "KeptShow": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "channelId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "title": {
+            "type": "string"
+          },
+          "subtitle": {
+            "type": "string"
+          },
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
+          "spot": {
+            "type": "string"
+          },
+          "pausedAt": {
+            "type": "string"
+          },
+          "keepUntil": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "channelId",
+          "from",
+          "to",
+          "spot",
+          "pausedAt",
+          "keepUntil"
+        ],
+        "additionalProperties": false
+      },
+      "RangeNotCapturedEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": [
+              "RangeNotCaptured"
+            ]
+          },
+          "channelId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "range": {
+            "$ref": "#/components/schemas/TimeRange"
+          }
+        },
+        "required": [
+          "_tag",
+          "channelId",
+          "range"
+        ],
+        "additionalProperties": false
+      },
+      "TimeRange": {
+        "type": "object",
+        "properties": {
+          "start": {
+            "type": "string"
+          },
+          "end": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "start",
+          "end"
+        ],
+        "additionalProperties": false
+      },
+      "KeepPaused": {
+        "type": "object",
+        "properties": {
+          "channelId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "spot": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "channelId",
+          "spot"
         ],
         "additionalProperties": false
       },
@@ -9162,46 +9600,6 @@
         "required": [
           "_tag",
           "reason"
-        ],
-        "additionalProperties": false
-      },
-      "RangeNotCapturedEncoded": {
-        "type": "object",
-        "properties": {
-          "_tag": {
-            "type": "string",
-            "enum": [
-              "RangeNotCaptured"
-            ]
-          },
-          "channelId": {
-            "type": "string",
-            "minLength": 1
-          },
-          "range": {
-            "$ref": "#/components/schemas/TimeRange"
-          }
-        },
-        "required": [
-          "_tag",
-          "channelId",
-          "range"
-        ],
-        "additionalProperties": false
-      },
-      "TimeRange": {
-        "type": "object",
-        "properties": {
-          "start": {
-            "type": "string"
-          },
-          "end": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "start",
-          "end"
         ],
         "additionalProperties": false
       },

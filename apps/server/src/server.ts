@@ -42,6 +42,7 @@ import { Hls } from "./hls/service.ts";
 import { AuthenticationLive } from "./http/authentication.ts";
 import { ApiHandlers } from "./http/handlers.ts";
 import { HlsRoutes } from "./http/hls.ts";
+import { KeptShows } from "./kept/service.ts";
 import { Planning } from "./planning/service.ts";
 import { Playback } from "./playback/service.ts";
 import { Profiles } from "./profiles/service.ts";
@@ -66,6 +67,7 @@ export const ServicesLive = Layer.mergeAll(Streams.layer, Programmes.layer, Reco
       Rules.layer,
       Collections.layer,
       Playback.layer,
+      KeptShows.layer,
       Captures.layer,
       Hls.layer,
       SystemInfoService.layer,

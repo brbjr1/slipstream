@@ -6,6 +6,8 @@
  *   recording on another channel keep theirs; a viewer that comes back holds a capture again;
  * - a capture the source refuses at once still gets its `captures` row (failed) and keeps
  *   ffmpeg's own log lines in `capture_logs`;
+ * - a paused show's channel runs on without its viewer until the show has ended, also after a
+ *   restart;
  * - a live session survives a restart (the player's next fetch holds a capture again), and one
  *   nobody used for a day is ended, letting go of its hold.
  */
@@ -266,6 +268,62 @@ describe.skipIf(!hasFfmpeg)("live viewers and capture rows with real ffmpeg", ()
           .poll(() => activeOn(client, channelId!), { timeout: 20_000, interval: 500 })
           .toBe(0);
         expect((await fetch(new URL(session.playlistUrl, server.url))).status).toBe(404);
+      } finally {
+        await server.close();
+        await fake.close();
+      }
+      expect(await ffmpegChildren()).toEqual([]);
+    },
+  );
+
+  it(
+    "keeps a paused show's channel running without its viewer, also after a restart",
+    { timeout: 120_000 },
+    async () => {
+      const fake = await startFakeSource();
+      const settings = {
+        recorder: { segmentSeconds: 2, endGraceMs: 3000, keepRunningMs: 1000 },
+      };
+      const first = await startTestServer(settings);
+      let server = first;
+      const holders = async () =>
+        (await server.run(server.service(Recorder).streams)).flatMap((stream) =>
+          stream.consumers.map((consumer) => consumer.id),
+        );
+      try {
+        const { admin, channelIds } = await withSource(server, fake.url);
+        const channelId = channelIds[0]!;
+        const live = { keepRunning: 1, keepBufferMinutes: 0, keepPausedDays: 1 };
+        expect((await admin.request("PUT", "/api/settings/live", live)).status).toBe(200);
+        const session = await liveSession(admin, channelId);
+        expect((await fetchMedia(session.playlistUrl, server.url)).status).toBe(200);
+
+        const answer = await admin.request("POST", "/api/playback/kept", {
+          channelId,
+          spot: new Date().toISOString(),
+        });
+        expect(answer.status).toBe(200);
+        const { id } = answer.json as { id: string };
+        const holder = `kept:${id}`;
+        await admin.request("DELETE", `/api/playback/sessions/${session.id}`);
+        await new Promise((resolve) => setTimeout(resolve, 3000));
+        expect(await holders()).toEqual([holder]);
+        expect(await activeOn(admin, channelId)).toBe(1);
+        // Nobody watches: the overview still answers and counts the stream.
+        const streams = await admin.request("GET", "/api/streams");
+        expect(streams.status).toBe(200);
+        expect(streams.json).toMatchObject([{ counts: { watching: 1 }, uses: [] }]);
+
+        await server.stop();
+        server = await startTestServer(settings, { root: first.root });
+        const client = new Browser(server.url);
+        for (const [name, value] of admin.cookies) client.cookies.set(name, value);
+        await expect.poll(holders, { timeout: 20_000, interval: 250 }).toEqual([holder]);
+
+        expect((await client.request("DELETE", `/api/playback/kept/${id}`)).status).toBe(204);
+        await expect
+          .poll(() => activeOn(client, channelId), { timeout: 20_000, interval: 250 })
+          .toBe(0);
       } finally {
         await server.close();
         await fake.close();

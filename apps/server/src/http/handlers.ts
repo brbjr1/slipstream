@@ -18,6 +18,7 @@ import { EventBus } from "../events.ts";
 import { sessionEvents } from "../household/events.ts";
 import { Guests } from "../guests/service.ts";
 import { Guide } from "../guide/service.ts";
+import { KeptShows } from "../kept/service.ts";
 import { Planning } from "../planning/service.ts";
 import { Playback } from "../playback/service.ts";
 import { Profiles } from "../profiles/service.ts";
@@ -336,6 +337,7 @@ const CapturesHandlers = HttpApiBuilder.group(SlipstreamApi, "captures", (handle
 const PlaybackHandlers = HttpApiBuilder.group(SlipstreamApi, "playback", (handlers) =>
   Effect.gen(function* () {
     const playback = yield* Playback;
+    const keptShows = yield* KeptShows;
     const auth = yield* Auth;
     const withUser = CurrentUser;
     /**
@@ -374,6 +376,17 @@ const PlaybackHandlers = HttpApiBuilder.group(SlipstreamApi, "playback", (handle
       markRecordings: ({ payload }) =>
         Effect.flatMap(withUser, (user) => playback.markRecordings(user, payload)),
       continueWatching: () => Effect.flatMap(withUser, playback.continueWatching),
+      keepPaused: ({ payload }) =>
+        Effect.flatMap(withUser, (user) => keptShows.keep(user, payload)),
+      kept: () => Effect.flatMap(withUser, keptShows.list),
+      continueKept: ({ params }) =>
+        Effect.flatMap(withUser, (user) => keptShows.goOn(user, params.keptShowId)),
+      saveKeptSpot: ({ params, payload }) =>
+        Effect.flatMap(withUser, (user) =>
+          keptShows.saveSpot(user, params.keptShowId, payload.spot),
+        ),
+      removeKept: ({ params }) =>
+        Effect.flatMap(withUser, (user) => keptShows.remove(user, params.keptShowId)),
     });
   }),
 );

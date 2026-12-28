@@ -2,11 +2,12 @@
  * Kept shows: a show paused for long stays in the live cache past the rewind window, so its
  * profile can finish it later (Settings › Recording › Live TV › "Keep a paused show").
  */
-import { DAY, HOUR } from "@slipstream/domain";
+import { DAY, HOUR, MINUTE } from "@slipstream/domain";
 import { KeptStretches } from "@slipstream/recorder";
 import { Context, Effect, Layer } from "effect";
+import { eq } from "drizzle-orm";
 import { afterEach, describe, expect, it } from "vitest";
-import { channels, users } from "../src/db/schema.ts";
+import { captures, channels, programmes, segments, sources, users } from "../src/db/schema.ts";
 import {
   deleteKept,
   keptById,
@@ -16,7 +17,7 @@ import {
   putKept,
 } from "../src/kept/store.ts";
 import { Db } from "../src/db/client.ts";
-import { startTestServer, type TestServer } from "./harness.ts";
+import { Browser, startTestServer, type TestServer } from "./harness.ts";
 
 const servers: TestServer[] = [];
 afterEach(async () => {
@@ -105,5 +106,267 @@ describe("the kept shows' rows", () => {
     expect(await server.run(keptById(read, "new"))).toBeDefined();
     expect(await server.run(stretches.dropOldest)).toBe(true);
     expect(await server.run(stretches.dropOldest)).toBe(false);
+  });
+});
+
+interface Kept {
+  readonly id: string;
+  readonly channelId: string;
+  readonly title?: string;
+  readonly from: string;
+  readonly to: string;
+  readonly spot: string;
+  readonly keepUntil: string;
+}
+
+const password = "correct horse battery staple";
+const iso = (ms: number) => new Date(ms).toISOString();
+
+/**
+ * A server that keeps paused shows, with a channel whose cache holds the last six hours in
+ * one-minute pieces, and two shows in its guide: one that ended half an hour ago and the one on
+ * air. A second channel has no guide.
+ */
+const setUp = async (keepPausedDays = 7) => {
+  const server = await startTestServer();
+  servers.push(server);
+  const admin = new Browser(server.url);
+  await admin.request("POST", "/api/auth/setup", {
+    username: "admin",
+    displayName: "Admin",
+    password,
+  });
+  await admin.request("PUT", "/api/settings/live", {
+    keepRunning: 1,
+    keepBufferMinutes: 60,
+    keepPausedDays,
+  });
+  const now = Date.now();
+  const add = async (name: string) => {
+    const made = await admin.request("POST", "/api/channels", {
+      name,
+      favourite: false,
+      hidden: false,
+    });
+    const channelId = (made.json as { id: string }).id;
+    await server.run(
+      Effect.gen(function* () {
+        const { write } = server.db;
+        yield* write.insert(captures).values({
+          id: `capture-${channelId}`,
+          channelId,
+          sourceStreamId: `stream-${channelId}`,
+          startedAt: now - 6 * HOUR,
+          endedAt: now,
+          state: "stopped",
+          stats: { bytes: 1, segments: 360, reconnects: 0 },
+          directory: "/nowhere",
+        });
+        yield* write.insert(segments).values(
+          Array.from({ length: 360 }, (_, sequence) => ({
+            captureId: `capture-${channelId}`,
+            sequence,
+            runId: "run",
+            startMs: now - 6 * HOUR + sequence * MINUTE,
+            durationMs: MINUTE,
+            bytes: 1,
+            path: `${sequence}.ts`,
+          })),
+        );
+      }).pipe(Effect.orDie),
+    );
+    return channelId;
+  };
+  const channelId = await add("Sport");
+  const noGuide = await add("Camera");
+  await server.run(
+    Effect.gen(function* () {
+      const { write } = server.db;
+      yield* write.insert(sources).values({
+        id: "s1",
+        name: "Test",
+        config: "{}",
+        refreshIntervalMinutes: 60,
+        headers: {},
+        guideCleanup: { removeDuplicates: true, rewrites: [] },
+        enabled: false,
+        health: "unknown",
+      });
+      yield* write
+        .update(channels)
+        .set({ guideChannelId: "sport" })
+        .where(eq(channels.id, channelId));
+      const show = {
+        sourceId: "s1",
+        guideChannelId: "sport",
+        categories: [],
+        repeat: false,
+        live: false,
+      };
+      yield* write.insert(programmes).values([
+        { ...show, id: "p1", start: now - 90 * MINUTE, end: now - 30 * MINUTE, title: "The match" },
+        { ...show, id: "p2", start: now - 30 * MINUTE, end: now + 30 * MINUTE, title: "The talk" },
+      ]);
+    }).pipe(Effect.orDie),
+  );
+  const pause = async (client: Browser, spotMs: number, on = channelId) => {
+    const answer = await client.request("POST", "/api/playback/kept", {
+      channelId: on,
+      spot: iso(spotMs),
+    });
+    return { status: answer.status, kept: answer.json as Kept };
+  };
+  const list = async (client: Browser) =>
+    ((await client.request("GET", "/api/playback/kept")).json as Kept[]).map((kept) => kept.id);
+  /** Another profile, signed in on its own device. */
+  const profile = async (access: Record<string, unknown> = {}) => {
+    const made = await admin.request("POST", "/api/profiles", {
+      displayName: "Mia",
+      avatarTone: "rose",
+      access: { mayRecord: true, ...access },
+    });
+    expect(made.status).toBe(200);
+    const client = new Browser(server.url);
+    await client.request("POST", "/api/auth/login", { username: "admin", password });
+    const id = (made.json as { id: string }).id;
+    expect((await client.request("POST", `/api/profiles/${id}/switch`, {})).status).toBe(200);
+    return { id, client };
+  };
+  return { server, admin, now, channelId, noGuide, pause, list, profile };
+};
+
+describe("keeping a paused show", () => {
+  it("does nothing while the setting is off", async () => {
+    const { admin, now, pause, list } = await setUp(0);
+    const answer = await pause(admin, now - 40 * MINUTE);
+    expect(answer).toEqual({ status: 200, kept: null });
+    expect(await list(admin)).toEqual([]);
+  });
+
+  it("keeps the show at the spot, not the one on air, with the house's extra time", async () => {
+    const { admin, now, channelId, pause } = await setUp();
+    const { status, kept } = await pause(admin, now - 40 * MINUTE);
+    expect(status).toBe(200);
+    expect(kept).toMatchObject({
+      channelId,
+      title: "The match",
+      from: iso(now - 90 * MINUTE),
+      // Ten minutes after the end is what a house starts with.
+      to: iso(now - 20 * MINUTE),
+      spot: iso(now - 40 * MINUTE),
+    });
+    expect(Math.abs(Date.parse(kept.keepUntil) - now - 7 * DAY)).toBeLessThan(MINUTE);
+  });
+
+  it("keeps an hour before and three after without a guide", async () => {
+    const { admin, now, noGuide, pause } = await setUp();
+    const { kept } = await pause(admin, now - 40 * MINUTE, noGuide);
+    expect(kept.title).toBeUndefined();
+    expect(kept.from).toBe(iso(now - 100 * MINUTE));
+    expect(kept.to).toBe(iso(now + 140 * MINUTE));
+  });
+
+  it("refuses a spot without a picture and a channel the profile doesn't see", async () => {
+    const { admin, now, channelId, noGuide, pause, profile } = await setUp();
+    const missing = await pause(admin, now - 7 * HOUR);
+    expect(missing).toMatchObject({ status: 404, kept: { _tag: "RangeNotCaptured" } });
+    const { client } = await profile({ channelIds: [noGuide] });
+    expect((await pause(client, now - HOUR, channelId)).kept).toMatchObject({ _tag: "NotFound" });
+    expect((await pause(client, now - HOUR, noGuide)).status).toBe(200);
+  });
+
+  it("holds one per profile and channel, and shows each only its own", async () => {
+    const { admin, now, pause, list, profile } = await setUp();
+    const { client } = await profile();
+    const first = (await pause(admin, now - 50 * MINUTE)).kept;
+    const other = (await pause(client, now - 50 * MINUTE)).kept;
+    const second = (await pause(admin, now - 20 * MINUTE)).kept;
+    expect(await list(admin)).toEqual([second.id]);
+    expect(await list(client)).toEqual([other.id]);
+    for (const [browser, id] of [
+      [admin, first.id],
+      [admin, other.id],
+      [client, second.id],
+    ] as const) {
+      const path = `/api/playback/kept/${id}`;
+      for (const answer of [
+        await browser.request("POST", `${path}/continue`),
+        await browser.request("PUT", `${path}/spot`, { spot: iso(now) }),
+        await browser.request("DELETE", path),
+      ]) {
+        expect(answer.status).toBe(404);
+        expect(answer.json).toMatchObject({ _tag: "NotFound", entity: "keptShow" });
+      }
+    }
+    expect(await list(client)).toEqual([other.id]);
+  });
+
+  it("leaves out a channel the profile no longer sees", async () => {
+    const { admin, now, noGuide, pause, list, profile } = await setUp();
+    const { id, client } = await profile();
+    const { kept } = await pause(client, now - 50 * MINUTE);
+    const narrowed = await admin.request("PATCH", `/api/profiles/${id}`, {
+      access: { mayRecord: true, channelIds: [noGuide] },
+    });
+    expect(narrowed.status).toBe(200);
+    expect(await list(client)).toEqual([]);
+    const answer = await client.request("POST", `/api/playback/kept/${kept.id}/continue`);
+    expect(answer.status).toBe(404);
+  });
+});
+
+describe("going on with a kept show", () => {
+  it("goes on live while the spot is well inside the rewind window", async () => {
+    const { server, admin, now, pause, list } = await setUp();
+    const { kept } = await pause(admin, now - 40 * MINUTE);
+    server.advance(3 * HOUR);
+    const answer = await admin.request("POST", `/api/playback/kept/${kept.id}/continue`);
+    expect(answer.json).toEqual({ _tag: "Live" });
+    expect(await list(admin)).toEqual([]);
+  });
+
+  it("plays the kept show from five minutes before the window ends", async () => {
+    const { server, admin, now, pause, list } = await setUp();
+    const { kept } = await pause(admin, now - 40 * MINUTE);
+    server.advance(3 * HOUR + 16 * MINUTE);
+    const answer = await admin.request("POST", `/api/playback/kept/${kept.id}/continue`);
+    expect(answer.json).toEqual({ _tag: "Kept", show: kept });
+    expect(await list(admin)).toEqual([kept.id]);
+  });
+
+  it("saves the place and starts the days again, unless the setting is off by then", async () => {
+    const { server, admin, now, pause } = await setUp();
+    const { kept } = await pause(admin, now - 40 * MINUTE);
+    const save = async (spotMs: number) => {
+      const path = `/api/playback/kept/${kept.id}/spot`;
+      expect((await admin.request("PUT", path, { spot: iso(spotMs) })).status).toBe(204);
+      const [saved] = (await admin.request("GET", "/api/playback/kept")).json as Kept[];
+      return saved!;
+    };
+    server.advance(2 * DAY);
+    const moved = await save(now - 35 * MINUTE);
+    expect(moved.spot).toBe(iso(now - 35 * MINUTE));
+    expect(Date.parse(moved.keepUntil) - Date.parse(kept.keepUntil)).toBeGreaterThan(DAY);
+    // A place outside the show is its nearest end.
+    expect((await save(now + 5 * HOUR)).spot).toBe(kept.to);
+    await admin.request("PUT", "/api/settings/live", {
+      keepRunning: 1,
+      keepBufferMinutes: 60,
+      keepPausedDays: 0,
+    });
+    server.advance(DAY);
+    const off = await save(now - 34 * MINUTE);
+    expect(off.spot).toBe(iso(now - 34 * MINUTE));
+    expect(Date.parse(off.keepUntil) - Date.parse(moved.keepUntil)).toBeLessThan(MINUTE);
+  });
+
+  it("forgets a removed one, and one whose days are over", async () => {
+    const { server, admin, now, noGuide, pause, list } = await setUp();
+    const { kept } = await pause(admin, now - 40 * MINUTE);
+    const later = (await pause(admin, now - 40 * MINUTE, noGuide)).kept;
+    expect((await admin.request("DELETE", `/api/playback/kept/${kept.id}`)).status).toBe(204);
+    expect(await list(admin)).toEqual([later.id]);
+    server.advance(8 * DAY);
+    expect(await list(admin)).toEqual([]);
   });
 });

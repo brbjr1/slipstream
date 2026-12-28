@@ -1,7 +1,10 @@
 import { Schema } from "effect";
 import { HttpApiEndpoint, HttpApiGroup, OpenApi } from "effect/http-api";
 import {
+  ChannelId,
   Instant,
+  KeptShow,
+  KeptShowId,
   MediaCapabilities,
   NetworkKind,
   PlaybackSessionId,
@@ -118,6 +121,28 @@ export const WatchedMarking = Schema.Struct({
 }).annotate({ identifier: "WatchedMarking" });
 export type WatchedMarking = typeof WatchedMarking.Type;
 
+/** A player reports that live TV has been paused for long, and where (`shouldKeepPause`). */
+export const KeepPaused = Schema.Struct({
+  channelId: ChannelId,
+  /** When the paused picture was on air. */
+  spot: Instant,
+}).annotate({ identifier: "KeepPaused" });
+export type KeepPaused = typeof KeepPaused.Type;
+
+/** A player's place in a kept show. */
+export const KeptSpot = Schema.Struct({ spot: Instant }).annotate({ identifier: "KeptSpot" });
+export type KeptSpot = typeof KeptSpot.Type;
+
+/**
+ * How a paused player goes on: live, its place still being in the rewind window (the show is
+ * then no longer kept), or with the kept show.
+ */
+export const ContinueKept = Schema.TaggedUnion({
+  Live: {},
+  Kept: { show: KeptShow },
+}).annotate({ identifier: "ContinueKept" });
+export type ContinueKept = typeof ContinueKept.Type;
+
 /**
  * Playback: sessions with their adaptive ladder (`decideLadder` in the domain), decided again
  * when the speed, quality or audio language changes, plus resume positions and continue watching. A live or
@@ -162,6 +187,32 @@ export class PlaybackGroup extends HttpApiGroup.make("playback")
     }),
     HttpApiEndpoint.get("continueWatching", "/continue", {
       success: Schema.Array(PlaybackState),
+    }),
+    /**
+     * Keeps the show at a paused spot, in place of the profile's earlier one on that channel;
+     * `null` while the household keeps none, `RangeNotCaptured` without a picture there.
+     */
+    HttpApiEndpoint.post("keepPaused", "/kept", {
+      payload: KeepPaused,
+      success: Schema.NullOr(KeptShow),
+      error: [NotFound, RangeNotCaptured],
+    }),
+    /** The profile's own kept shows, the newest pause first. */
+    HttpApiEndpoint.get("kept", "/kept", { success: Schema.Array(KeptShow) }),
+    HttpApiEndpoint.post("continueKept", "/kept/:keptShowId/continue", {
+      params: { keptShowId: KeptShowId },
+      success: ContinueKept,
+      error: NotFound,
+    }),
+    /** Saves the place, and counts the days it is kept from now. */
+    HttpApiEndpoint.put("saveKeptSpot", "/kept/:keptShowId/spot", {
+      params: { keptShowId: KeptShowId },
+      payload: KeptSpot,
+      error: NotFound,
+    }),
+    HttpApiEndpoint.delete("removeKept", "/kept/:keptShowId", {
+      params: { keptShowId: KeptShowId },
+      error: NotFound,
     }),
   )
   .middleware(Authentication)
