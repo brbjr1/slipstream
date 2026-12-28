@@ -7,7 +7,7 @@
  */
 import { asc, eq } from "drizzle-orm";
 import { Clock, Context, DateTime, Effect, FiberMap, Layer } from "effect";
-import { type ContinueKept, type KeepPaused, NotFound, RangeNotCaptured } from "@slipstream/api";
+import { type ContinueKept, type KeepPaused, RangeNotCaptured } from "@slipstream/api";
 import {
   ChannelId,
   DAY,
@@ -28,7 +28,7 @@ import { loadViewer, requireChannel, seesAllOnChannels, seesChannel } from "../h
 import { newId } from "../ids.ts";
 import { Recorder } from "../recorder/engine.ts";
 import { loadLiveKeep, Settings } from "../settings/service.ts";
-import { deleteKept, keptById, type KeptRow, loadKept, putKept } from "./store.ts";
+import { deleteKept, keptById, type KeptRow, loadKept, ownKept, putKept } from "./store.ts";
 
 /** Live playback goes on by itself only with this much of the rewind window left. */
 const LIVE_MARGIN_MS = 5 * MINUTE;
@@ -103,21 +103,8 @@ const makeKeptShows = Effect.gen(function* () {
 
   const letGo = (id: string) => Effect.andThen(deleteKept(write, id), FiberMap.remove(holds, id));
 
-  /** The actor's own kept show on a channel it still sees, its days not over; else `NotFound`. */
   const own = (actor: User, id: string) =>
-    Effect.gen(function* () {
-      const row = yield* keptById(read, id);
-      const viewer = yield* loadViewer(read, actor);
-      if (
-        row === undefined ||
-        row.userId !== actor.id ||
-        row.keepUntil <= (yield* Clock.currentTimeMillis) ||
-        !seesChannel(viewer, row.channelId)
-      ) {
-        return yield* new NotFound({ entity: "keptShow", id });
-      }
-      return row;
-    });
+    Effect.flatMap(loadViewer(read, actor), (viewer) => ownKept(read, viewer, id));
 
   /** The start of the oldest piece of a channel inside `[fromMs, toMs)`; undefined without one. */
   const capturedFrom = (channelId: string, fromMs: number, toMs: number) =>

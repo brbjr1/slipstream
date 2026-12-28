@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { ChannelId, RecordingId } from "./ids.ts";
+import { ChannelId, KeptShowId, RecordingId } from "./ids.ts";
 import { isActive, isRecorded, type Recording, type RecordingState } from "./recording.ts";
 import { type Airing, type AiringRecording, recordingsOfAiring } from "./airing.ts";
 import { epochMs, MINUTE, TimeRange } from "./time.ts";
@@ -110,11 +110,15 @@ export const recordingProgress = (input: {
   return { positionMillis, watched: isWatched({ finished, leftMs }) };
 };
 
-/** What to play: live with a DVR window, a recording, or any captured range (start over). */
+/**
+ * What to play: live with a DVR window, a recording, any captured range (start over), or a paused
+ * show the house keeps (`KeptShow`).
+ */
 export const PlaybackSource = Schema.TaggedUnion({
   Live: { channelId: ChannelId },
   Recording: { recordingId: RecordingId },
   Range: { channelId: ChannelId, range: TimeRange },
+  Kept: { keptId: KeptShowId },
 }).annotate({ identifier: "PlaybackSource" });
 export type PlaybackSource = typeof PlaybackSource.Type;
 
@@ -123,7 +127,7 @@ export type PlaybackSource = typeof PlaybackSource.Type;
  * one, or at the viewer's resume point of a finished one.
  */
 export type PlayTarget =
-  | Exclude<PlaybackSource, { readonly _tag: "Recording" }>
+  | Exclude<PlaybackSource, { readonly _tag: "Recording" | "Kept" }>
   | (Extract<PlaybackSource, { readonly _tag: "Recording" }> & {
       readonly from: "live" | "resume";
     });

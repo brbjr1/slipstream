@@ -38,7 +38,9 @@ const sourceKey = (source: PlaybackSource): string =>
     ? `live:${source.channelId}`
     : source._tag === "Recording"
       ? `recording:${source.recordingId}`
-      : `range:${source.channelId}:${DateTime.toEpochMillis(source.range.start)}`;
+      : source._tag === "Kept"
+        ? `kept:${source.keptId}`
+        : `range:${source.channelId}:${DateTime.toEpochMillis(source.range.start)}`;
 
 /** How this browser is connected, for the "Auto" quality: cellular where the browser says so. */
 export const networkKind = (): NetworkKind => {

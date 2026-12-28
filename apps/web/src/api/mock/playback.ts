@@ -36,12 +36,14 @@ export const playbackGroup = (ctx: MockContext) => {
         Effect.gen(function* () {
           const user = yield* CurrentUser;
           const source = payload.source;
-          if (source._tag !== "Recording" && source.channelId === fullChannel) {
+          if ("channelId" in source && source.channelId === fullChannel) {
             return yield* new StreamLimitReached({
               reason: fullChannelReason,
               sourceId: SourceId.make("tvproxy"),
             });
           }
+          // The mock keeps no paused shows (its list is empty).
+          if (source._tag === "Kept") return yield* notFound("keptShow", source.keptId);
           if (
             source._tag === "Range" &&
             epochMs(source.range.start) < Date.now() - mockBufferMillis

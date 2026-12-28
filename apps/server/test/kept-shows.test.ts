@@ -5,7 +5,7 @@
 import { DAY, HOUR, MINUTE } from "@slipstream/domain";
 import { KeptStretches } from "@slipstream/recorder";
 import { Context, Effect, Layer } from "effect";
-import { eq } from "drizzle-orm";
+import { and, eq, gte, lt } from "drizzle-orm";
 import { afterEach, describe, expect, it } from "vitest";
 import { captures, channels, programmes, segments, sources, users } from "../src/db/schema.ts";
 import {
@@ -18,6 +18,7 @@ import {
 } from "../src/kept/store.ts";
 import { Db } from "../src/db/client.ts";
 import { Browser, startTestServer, type TestServer } from "./harness.ts";
+import { fetchMedia } from "./support.ts";
 
 const servers: TestServer[] = [];
 afterEach(async () => {
@@ -121,6 +122,8 @@ interface Kept {
 
 const password = "correct horse battery staple";
 const iso = (ms: number) => new Date(ms).toISOString();
+const list = async (client: Browser) =>
+  ((await client.request("GET", "/api/playback/kept")).json as Kept[]).map((kept) => kept.id);
 
 /**
  * A server that keeps paused shows, with a channel whose cache holds the last six hours in
@@ -216,8 +219,6 @@ const setUp = async (keepPausedDays = 7) => {
     });
     return { status: answer.status, kept: answer.json as Kept };
   };
-  const list = async (client: Browser) =>
-    ((await client.request("GET", "/api/playback/kept")).json as Kept[]).map((kept) => kept.id);
   /** Another profile, signed in on its own device. */
   const profile = async (access: Record<string, unknown> = {}) => {
     const made = await admin.request("POST", "/api/profiles", {
@@ -232,12 +233,12 @@ const setUp = async (keepPausedDays = 7) => {
     expect((await client.request("POST", `/api/profiles/${id}/switch`, {})).status).toBe(200);
     return { id, client };
   };
-  return { server, admin, now, channelId, noGuide, pause, list, profile };
+  return { server, admin, now, channelId, noGuide, pause, profile };
 };
 
 describe("keeping a paused show", () => {
   it("does nothing while the setting is off", async () => {
-    const { admin, now, pause, list } = await setUp(0);
+    const { admin, now, pause } = await setUp(0);
     const answer = await pause(admin, now - 40 * MINUTE);
     expect(answer).toEqual({ status: 200, kept: null });
     expect(await list(admin)).toEqual([]);
@@ -276,7 +277,7 @@ describe("keeping a paused show", () => {
   });
 
   it("holds one per profile and channel, and shows each only its own", async () => {
-    const { admin, now, pause, list, profile } = await setUp();
+    const { admin, now, pause, profile } = await setUp();
     const { client } = await profile();
     const first = (await pause(admin, now - 50 * MINUTE)).kept;
     const other = (await pause(client, now - 50 * MINUTE)).kept;
@@ -302,7 +303,7 @@ describe("keeping a paused show", () => {
   });
 
   it("leaves out a channel the profile no longer sees", async () => {
-    const { admin, now, noGuide, pause, list, profile } = await setUp();
+    const { admin, now, noGuide, pause, profile } = await setUp();
     const { id, client } = await profile();
     const { kept } = await pause(client, now - 50 * MINUTE);
     const narrowed = await admin.request("PATCH", `/api/profiles/${id}`, {
@@ -317,7 +318,7 @@ describe("keeping a paused show", () => {
 
 describe("going on with a kept show", () => {
   it("goes on live while the spot is well inside the rewind window", async () => {
-    const { server, admin, now, pause, list } = await setUp();
+    const { server, admin, now, pause } = await setUp();
     const { kept } = await pause(admin, now - 40 * MINUTE);
     server.advance(3 * HOUR);
     const answer = await admin.request("POST", `/api/playback/kept/${kept.id}/continue`);
@@ -326,7 +327,7 @@ describe("going on with a kept show", () => {
   });
 
   it("plays the kept show from five minutes before the window ends", async () => {
-    const { server, admin, now, pause, list } = await setUp();
+    const { server, admin, now, pause } = await setUp();
     const { kept } = await pause(admin, now - 40 * MINUTE);
     server.advance(3 * HOUR + 16 * MINUTE);
     const answer = await admin.request("POST", `/api/playback/kept/${kept.id}/continue`);
@@ -361,12 +362,115 @@ describe("going on with a kept show", () => {
   });
 
   it("forgets a removed one, and one whose days are over", async () => {
-    const { server, admin, now, noGuide, pause, list } = await setUp();
+    const { server, admin, now, noGuide, pause } = await setUp();
     const { kept } = await pause(admin, now - 40 * MINUTE);
     const later = (await pause(admin, now - 40 * MINUTE, noGuide)).kept;
     expect((await admin.request("DELETE", `/api/playback/kept/${kept.id}`)).status).toBe(204);
     expect(await list(admin)).toEqual([later.id]);
     server.advance(8 * DAY);
     expect(await list(admin)).toEqual([]);
+  });
+});
+
+/** Starts playing a kept show on a device that takes sound as it is. */
+const play = (client: Browser, keptId: string) =>
+  client.request("POST", "/api/playback/sessions", {
+    source: { _tag: "Kept", keptId },
+    capabilities: {
+      video: [],
+      audio: ["aac"],
+      audioPassthrough: [],
+      hdr: false,
+      canDeinterlace: true,
+    },
+    quality: { _tag: "Auto" },
+  });
+interface Session {
+  readonly id: string;
+  readonly playlistUrl: string;
+  readonly startAt?: string;
+}
+const pieces = (body: string) =>
+  body.split("\n").filter((line) => line.startsWith("../../seg/")).length;
+
+describe("playing a kept show", () => {
+  it("lists the show's pieces past the rewind window, from the saved spot, and ends", async () => {
+    const { server, admin, now, pause } = await setUp();
+    const { kept } = await pause(admin, now - 40 * MINUTE);
+    server.advance(DAY);
+    const first = await play(admin, kept.id);
+    expect(first.status).toBe(200);
+    const session = first.json as Session;
+    expect(session.startAt).toBe(kept.spot);
+    const media = await fetchMedia(session.playlistUrl, server.url);
+    expect(media.status).toBe(200);
+    // From 90 to 20 minutes ago, in one-minute pieces.
+    expect(pieces(media.body)).toBe(70);
+    expect(media.body).toContain("#EXT-X-ENDLIST");
+
+    const spot = iso(now - 30 * MINUTE);
+    await admin.request("PUT", `/api/playback/kept/${kept.id}/spot`, { spot });
+    expect(((await play(admin, kept.id)).json as Session).startAt).toBe(spot);
+  });
+
+  it("stays open while the show still runs, though no stream can be held", async () => {
+    // The channel has no stream at all, as when every stream is in use.
+    const { server, admin, now, noGuide, pause } = await setUp();
+    const { kept } = await pause(admin, now - 40 * MINUTE, noGuide);
+    const answer = await play(admin, kept.id);
+    expect(answer.status).toBe(200);
+    const media = await fetchMedia((answer.json as Session).playlistUrl, server.url);
+    expect(pieces(media.body)).toBe(100);
+    expect(media.body).not.toContain("#EXT-X-ENDLIST");
+  });
+
+  it("plays on over a stretch that is missing", async () => {
+    const { server, admin, now, channelId, pause } = await setUp();
+    const { kept } = await pause(admin, now - 60 * MINUTE);
+    await server.run(
+      server.db.write
+        .delete(segments)
+        .where(
+          and(
+            eq(segments.captureId, `capture-${channelId}`),
+            gte(segments.startMs, now - 45 * MINUTE),
+            lt(segments.startMs, now - 40 * MINUTE),
+          ),
+        )
+        .pipe(Effect.orDie),
+    );
+    const session = (await play(admin, kept.id)).json as Session;
+    const { body } = await fetchMedia(session.playlistUrl, server.url);
+    expect(pieces(body)).toBe(65);
+    expect(body.match(/#EXT-X-DISCONTINUITY\n/g)).toHaveLength(1);
+  });
+
+  it("plays for a profile limited to its own recordings, and only for its owner", async () => {
+    const { server, admin, now, pause, profile } = await setUp();
+    const { client } = await profile({ ownRecordingsOnly: true });
+    const { kept } = await pause(client, now - 40 * MINUTE);
+    server.advance(DAY);
+    const session = await play(client, kept.id);
+    expect(session.status).toBe(200);
+    const { body } = await fetchMedia((session.json as Session).playlistUrl, server.url);
+    expect(pieces(body)).toBe(70);
+    const other = await play(admin, kept.id);
+    expect(other.status).toBe(404);
+    expect(other.json).toMatchObject({ _tag: "NotFound", entity: "keptShow" });
+  });
+
+  it("plays on after a restart, until the show is no longer kept", async () => {
+    const { server, admin, now, pause } = await setUp();
+    const { kept } = await pause(admin, now - 40 * MINUTE);
+    const session = (await play(admin, kept.id)).json as Session;
+    await server.stop();
+    const restarted = await startTestServer({}, { root: server.root });
+    servers.splice(servers.indexOf(server), 1, restarted);
+    expect(pieces((await fetchMedia(session.playlistUrl, restarted.url)).body)).toBe(70);
+    await restarted.run(deleteKept(restarted.db.write, kept.id));
+    const client = new Browser(restarted.url);
+    for (const [name, value] of admin.cookies) client.cookies.set(name, value);
+    const updated = await client.request("PATCH", `/api/playback/sessions/${session.id}`, {});
+    expect(updated.status).toBe(404);
   });
 });

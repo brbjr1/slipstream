@@ -72,15 +72,17 @@ const withSource = async (server: TestServer, fakeUrl: string) => {
   return { admin, channelIds: channels.map((channel) => channel.id) };
 };
 
-const liveSession = async (admin: Browser, channelId: string) => {
+const openSession = async (admin: Browser, source: unknown) => {
   const created = await admin.request("POST", "/api/playback/sessions", {
-    source: { _tag: "Live", channelId },
+    source,
     capabilities,
     quality: { _tag: "Auto" },
   });
   expect(created.status).toBe(200);
   return created.json as { id: string; playlistUrl: string };
 };
+const liveSession = (admin: Browser, channelId: string) =>
+  openSession(admin, { _tag: "Live", channelId });
 
 const captures = async (admin: Browser, active = false) =>
   (await admin.request("GET", `/api/captures${active ? "?active=true" : ""}`))
@@ -313,6 +315,13 @@ describe.skipIf(!hasFfmpeg)("live viewers and capture rows with real ffmpeg", ()
         const streams = await admin.request("GET", "/api/streams");
         expect(streams.status).toBe(200);
         expect(streams.json).toMatchObject([{ counts: { watching: 1 }, uses: [] }]);
+
+        // Playing it is watching: it holds the channel, so what follows the show is there too.
+        const playing = await openSession(admin, { _tag: "Kept", keptId: id });
+        expect((await fetchMedia(playing.playlistUrl, server.url)).status).toBe(200);
+        expect(await holders()).toEqual([holder, playing.id]);
+        await admin.request("DELETE", `/api/playback/sessions/${playing.id}`);
+        expect(await holders()).toEqual([holder]);
 
         await server.stop();
         server = await startTestServer(settings, { root: first.root });

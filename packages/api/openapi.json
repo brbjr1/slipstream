@@ -9785,6 +9785,26 @@
               "range"
             ],
             "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "_tag": {
+                "type": "string",
+                "enum": [
+                  "Kept"
+                ]
+              },
+              "keptId": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "_tag",
+              "keptId"
+            ],
+            "additionalProperties": false
           }
         ]
       },

@@ -73,6 +73,7 @@ import {
   softwareOnly,
   SourceId,
   type SourceRate,
+  type PlaybackSource,
   type TimeRange,
   watchingVerdict,
   type TranscodePlan,
@@ -128,6 +129,7 @@ import {
 } from "../recordings/store.ts";
 import { scopes } from "../hls/service.ts";
 import { newId } from "../ids.ts";
+import { ownKept } from "../kept/store.ts";
 import { Recorder } from "../recorder/engine.ts";
 import { Settings } from "../settings/service.ts";
 import { Hardware } from "../system/hardware.ts";
@@ -157,8 +159,13 @@ const MISSING_MILLIS = 30_000;
 /** How often sessions unused for {@link SESSION_IDLE_MILLIS} are ended. */
 const PRUNE_EVERY = "10 minutes";
 
+/** What a session's playlists are made of: a kept show is a range of its channel. */
+type StreamSource = Exclude<PlaybackSource, { readonly _tag: "Kept" }>;
+
 /** What a session was asked to do, kept so updates can decide again. */
 interface OpenSession {
+  /** The channel it keeps running like a live viewer: live, and a kept show that got a stream. */
+  readonly holds: string | undefined;
   readonly userId: string;
   /** The sign-in it was created or last updated under (its row dies with it). */
   readonly signInId: string;
@@ -495,7 +502,7 @@ const makePlayback = Effect.gen(function* () {
    * (stored for next time); for live without a segment yet, what its starting capture reported.
    * `undefined` before anything was captured.
    */
-  const streamInfoFor = (source: PlaybackSessionRequest["source"]) =>
+  const streamInfoFor = (source: StreamSource) =>
     Effect.gen(function* () {
       let sample: Effect.Success<ReturnType<typeof sampleSegment>>;
       switch (source._tag) {
@@ -540,7 +547,7 @@ const makePlayback = Effect.gen(function* () {
     });
 
   /** The measured bitrate of the stored segments a session plays (`segmentRate`). */
-  const sourceRateFor = (source: PlaybackSessionRequest["source"]) =>
+  const sourceRateFor = (source: StreamSource) =>
     Effect.gen(function* () {
       let window: { channelId: string; fromMs: number; toMs: number } | undefined;
       switch (source._tag) {
@@ -612,7 +619,7 @@ const makePlayback = Effect.gen(function* () {
    * reports its input or writes its first segment (announced, or found in the index, whichever
    * comes first). Without a capture there is nothing to wait for.
    */
-  const firstStreamInfo = (source: PlaybackSessionRequest["source"], capturing: boolean) =>
+  const firstStreamInfo = (source: StreamSource, capturing: boolean) =>
     source._tag !== "Live" || !capturing
       ? streamInfoFor(source)
       : Effect.scoped(
@@ -642,6 +649,7 @@ const makePlayback = Effect.gen(function* () {
    */
   const decide = (
     channelId: string | undefined,
+    source: StreamSource,
     sessionId: string,
     request: PlaybackSessionRequest,
     origin: RequestOrigin,
@@ -651,7 +659,7 @@ const makePlayback = Effect.gen(function* () {
       if (stream === undefined) return {} satisfies Decision;
       const languages = audioLanguagesOf(stream.audio.map((track) => track.language));
       const known: Decision = languages === undefined ? {} : { audioLanguages: languages };
-      const sourceRate = yield* sourceRateFor(request.source);
+      const sourceRate = yield* sourceRateFor(source);
       let rungs = decideLadder({
         stream,
         capabilities: request.capabilities,
@@ -755,8 +763,7 @@ const makePlayback = Effect.gen(function* () {
         streams.flatMap((stream) => stream.consumers.map((consumer) => consumer.id)),
       );
       const mine = [...(yield* Ref.get(sessions))].filter(
-        ([id, open]) =>
-          open.userId === viewer.user.id && open.request.source._tag === "Live" && held.has(id),
+        ([id, open]) => open.userId === viewer.user.id && open.holds !== undefined && held.has(id),
       ).length;
       const verdict = liveVerdict({
         channelId,
@@ -804,8 +811,11 @@ const makePlayback = Effect.gen(function* () {
         : Effect.succeed(stored),
     );
 
-  /** Checks the viewer may play `source` now; a recording comes back with its stored row. */
-  const requireSource = (viewer: Viewer, source: PlaybackSessionRequest["source"]) =>
+  /**
+   * Checks the viewer may play `source` now. `plays` is what its playlists are made of, `stored`
+   * a recording's row, `startAt` a kept show's saved place.
+   */
+  const requireSource = (viewer: Viewer, source: PlaybackSource) =>
     Effect.gen(function* () {
       switch (source._tag) {
         case "Live":
@@ -820,9 +830,18 @@ const makePlayback = Effect.gen(function* () {
           ) {
             return yield* new NotFound({ entity: "channel", id: source.channelId });
           }
-          return undefined;
+          return { plays: source, stored: undefined };
         case "Recording":
-          return yield* requireRecording(viewer, source.recordingId);
+          return { plays: source, stored: yield* requireRecording(viewer, source.recordingId) };
+        case "Kept": {
+          const row = yield* ownKept(read, viewer, source.keptId);
+          const plays: StreamSource = {
+            _tag: "Range",
+            channelId: ChannelId.make(row.channelId),
+            range: { start: toInstant(row.fromMs), end: toInstant(row.toMs) },
+          };
+          return { plays, stored: undefined, startAt: row.spotMs };
+        }
       }
     });
 
@@ -854,19 +873,19 @@ const makePlayback = Effect.gen(function* () {
   /**
    * The earliest moment a viewer may play of a channel outside recordings: a profile limited to
    * some recordings (its collections, or its own) only within the live DVR window, since older
-   * stretches belong to recordings; everyone else has no floor.
+   * stretches belong to recordings; everyone else has no floor, nor has a show kept for them.
    */
-  const rangeFloor = (viewer: Viewer) =>
+  const rangeFloor = (viewer: Viewer, source: PlaybackSource) =>
     Effect.gen(function* () {
-      if (seesAllOnChannels(viewer)) return undefined;
+      if (seesAllOnChannels(viewer) || source._tag === "Kept") return undefined;
       const now = yield* Clock.currentTimeMillis;
       return now - (yield* recorder.dvrWindowMs);
     });
 
   /** The channel a source plays: its own, or the recording's. */
   const channelOf = (
-    source: PlaybackSessionRequest["source"],
-    stored: Effect.Success<ReturnType<typeof requireSource>>,
+    source: StreamSource,
+    stored: Effect.Success<ReturnType<typeof requireSource>>["stored"],
   ): string | undefined =>
     source._tag === "Recording" ? stored?.recording.channelId : source.channelId;
 
@@ -880,8 +899,8 @@ const makePlayback = Effect.gen(function* () {
    */
   const playlistLinks = (
     actor: User,
-    source: PlaybackSessionRequest["source"],
-    stored: Effect.Success<ReturnType<typeof requireSource>>,
+    source: StreamSource,
+    stored: Effect.Success<ReturnType<typeof requireSource>>["stored"],
     sessionId: string,
     client: PlaybackClient,
     floor: number | undefined,
@@ -955,11 +974,11 @@ const makePlayback = Effect.gen(function* () {
   ) {
     const now = yield* Clock.currentTimeMillis;
     const viewer = yield* loadViewer(read, actor);
-    const { source } = request;
-    const stored = yield* requireSource(viewer, source);
+    const found = yield* requireSource(viewer, request.source);
+    const { plays: source, stored } = found;
     // A collection-limited profile may start over only within the live DVR window; older
     // stretches of a channel belong to recordings, which it may only see in its collections.
-    const floor = yield* rangeFloor(viewer);
+    const floor = yield* rangeFloor(viewer, request.source);
     if (
       source._tag === "Range" &&
       floor !== undefined &&
@@ -987,10 +1006,12 @@ const makePlayback = Effect.gen(function* () {
     return yield* Effect.onError(
       Effect.gen(function* () {
         let startAt: number | undefined;
+        let holds: string | undefined;
         let holding = false;
         switch (source._tag) {
           case "Live":
             yield* checkStreams(viewer, source.channelId);
+            holds = source.channelId;
             holding = yield* holdLive(source.channelId, id);
             break;
           case "Recording": {
@@ -1013,11 +1034,21 @@ const makePlayback = Effect.gen(function* () {
             break;
           }
           case "Range":
-            startAt = DateTime.toEpochMillis(source.range.start);
+            startAt = found.startAt ?? DateTime.toEpochMillis(source.range.start);
+            // What follows a kept show is watched next, so its channel runs on meanwhile; with
+            // every stream in use the show plays all the same.
+            if (request.source._tag === "Kept") {
+              holding = yield* checkStreams(viewer, source.channelId).pipe(
+                Effect.andThen(holdLive(source.channelId, id)),
+                Effect.catchTag("StreamLimitReached", () => Effect.succeed(false)),
+              );
+              if (holding) holds = source.channelId;
+            }
             break;
         }
         const decision = yield* decide(
           channelOf(source, stored),
+          source,
           id,
           request,
           client.origin,
@@ -1028,6 +1059,7 @@ const makePlayback = Effect.gen(function* () {
           userId: actor.id,
           signInId: client.sessionId,
           request,
+          holds,
           playlistUrl: link(links.path),
           ladder: links.ladder,
           startAt: startAt === undefined ? undefined : toInstant(startAt),
@@ -1065,16 +1097,17 @@ const makePlayback = Effect.gen(function* () {
       const actor = yield* auth.sessionUser(row.signInId);
       if (request === undefined || actor === undefined || actor.id !== userId) return undefined;
       const viewer = yield* loadViewer(read, actor);
-      const { source } = request;
-      const found = yield* Effect.option(requireSource(viewer, source));
+      const found = yield* Effect.option(requireSource(viewer, request.source));
       if (Option.isNone(found)) return undefined;
+      const { plays: source, stored } = found.value;
       const client: PlaybackClient = {
         sessionId: row.signInId,
         deviceName: row.deviceName ?? undefined,
         origin: row.origin,
       };
       const decision = yield* decide(
-        channelOf(source, found.value),
+        channelOf(source, stored),
+        source,
         sessionId,
         request,
         client.origin,
@@ -1083,16 +1116,20 @@ const makePlayback = Effect.gen(function* () {
       const links = playlistLinks(
         actor,
         source,
-        found.value,
+        stored,
         sessionId,
         client,
-        yield* rangeFloor(viewer),
+        yield* rangeFloor(viewer, request.source),
         decision,
       );
       const session: OpenSession = {
         userId,
         signInId: row.signInId,
         request,
+        holds:
+          request.source._tag === "Live" || request.source._tag === "Kept"
+            ? channelOf(source, stored)
+            : undefined,
         playlistUrl: link(links.path),
         ladder: links.ladder,
         startAt: undefined,
@@ -1105,7 +1142,7 @@ const makePlayback = Effect.gen(function* () {
       };
       yield* Ref.update(sessions, (map) => new Map(map).set(sessionId, session));
       yield* Effect.logInfo("Loaded a stored playback session").pipe(
-        Effect.annotateLogs({ sessionId, source: source._tag }),
+        Effect.annotateLogs({ sessionId, source: request.source._tag }),
       );
       return session;
     });
@@ -1169,10 +1206,8 @@ const makePlayback = Effect.gen(function* () {
           .where(eq(playbackSessions.id, sessionId))
           .pipe(Effect.orDie);
       }
-      const source = session.request.source;
-      if (source._tag !== "Live") return;
-      if (yield* recorder.touchLive(sessionId)) return;
-      yield* holdLive(source.channelId, sessionId);
+      if (session.holds === undefined || (yield* recorder.touchLive(sessionId))) return;
+      yield* holdLive(session.holds, sessionId);
     });
 
   /**
@@ -1188,9 +1223,8 @@ const makePlayback = Effect.gen(function* () {
     Effect.gen(function* () {
       const session = yield* ownSession(actor, sessionId);
       const viewer = yield* loadViewer(read, actor);
-      const { source } = session.request;
-      const stored = yield* requireSource(viewer, source);
-      const floor = yield* rangeFloor(viewer);
+      const { plays: source, stored } = yield* requireSource(viewer, session.request.source);
+      const floor = yield* rangeFloor(viewer, session.request.source);
       const { audioLanguage, ...changes } = update;
       const { audioLanguage: previous, ...kept } = session.request;
       // `null` asks for the first track again; absent keeps the language asked for before.
@@ -1202,6 +1236,7 @@ const makePlayback = Effect.gen(function* () {
       };
       const decision = yield* decide(
         channelOf(source, stored),
+        source,
         sessionId,
         request,
         client.origin,
@@ -1263,7 +1298,7 @@ const makePlayback = Effect.gen(function* () {
           .where(eq(playbackSessions.id, sessionId))
           .pipe(Effect.orDie);
         yield* transcoder.release(sessionId);
-        if (session?.request.source._tag === "Live") yield* recorder.releaseLive(sessionId);
+        if (session?.holds !== undefined) yield* recorder.releaseLive(sessionId);
       }),
     );
 
@@ -1325,15 +1360,15 @@ const makePlayback = Effect.gen(function* () {
     Effect.forkScoped,
   );
 
-  /** Live sessions still kept, for the streams overview (it shows those the recorder holds). */
+  /** Sessions holding a channel, for the streams overview (it shows those the recorder holds). */
   const liveSessions = Effect.gen(function* () {
     return [...(yield* Ref.get(sessions))].flatMap(([id, open]): Array<LiveSession> =>
-      open.request.source._tag === "Live"
+      open.holds !== undefined
         ? [
             {
               id,
               userId: open.userId,
-              channelId: open.request.source.channelId,
+              channelId: open.holds,
               createdAt: open.createdAt,
               deviceName: open.deviceName,
             },
@@ -1349,7 +1384,7 @@ const makePlayback = Effect.gen(function* () {
   const stopLive = (sessionId: string) =>
     Effect.gen(function* () {
       const session = (yield* Ref.get(sessions)).get(sessionId);
-      if (session === undefined || session.request.source._tag !== "Live") return false;
+      if (session?.holds === undefined) return false;
       yield* close(sessionId);
       return true;
     });
