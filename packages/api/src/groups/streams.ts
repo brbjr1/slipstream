@@ -17,7 +17,10 @@ export const StreamUse = Schema.TaggedUnion({
   Recording: { channelId: ChannelId, recordingId: RecordingId, since: Instant },
   Watching: {
     channelId: ChannelId,
-    /** The playback session to stop ("Stop arte on Kitchen Shield"). */
+    /**
+     * The playback session to stop ("Stop arte on Kitchen Shield"), or what stands for a paused
+     * show whose channel keeps running (`LiveKeep.keepPausedDays`): stopping it lets the show go.
+     */
     playbackSessionId: PlaybackSessionId,
     since: Instant,
     /** Absent for other people when the caller is a guest. */

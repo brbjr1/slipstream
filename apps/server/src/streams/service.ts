@@ -20,6 +20,7 @@ import {
 import { Db } from "../db/client.ts";
 import { toInstant } from "../db/codec.ts";
 import { recordings, sources, users } from "../db/schema.ts";
+import { KeptShows } from "../kept/service.ts";
 import { loadViewer, seesChannel } from "../household/viewer.ts";
 import { type LiveSession, Playback } from "../playback/service.ts";
 import { type UpstreamStream, Recorder } from "../recorder/engine.ts";
@@ -103,6 +104,12 @@ const makeStreams = Effect.gen(function* () {
   const { read } = yield* Db;
   const recorder = yield* Recorder;
   const playback = yield* Playback;
+  const keptShows = yield* KeptShows;
+  // A paused show that is kept holds its channel for someone, though nobody watches right now.
+  const holding = Effect.zipWith(playback.liveSessions, keptShows.holders, (live, kept) => [
+    ...live,
+    ...kept,
+  ]);
 
   const list = (actor: User) =>
     Effect.gen(function* () {
@@ -118,7 +125,7 @@ const makeStreams = Effect.gen(function* () {
         .orderBy(sources.name)
         .pipe(Effect.orDie);
       const streams = yield* recorder.streams;
-      const live = new Map((yield* playback.liveSessions).map((session) => [session.id, session]));
+      const live = new Map((yield* holding).map((session) => [session.id, session]));
       const recordingIds = streams.flatMap((stream) =>
         stream.consumers.flatMap((consumer) =>
           consumer.kind === "recording" ? [consumer.id] : [],
@@ -150,13 +157,11 @@ const makeStreams = Effect.gen(function* () {
 
   /**
    * Stops a live stream: your own, or as a household profile a household viewer's; admins stop
-   * anyone's. Guests stop only their own.
+   * anyone's. Guests stop only their own. A stream held for a paused show lets the show go.
    */
   const stopWatching = (actor: User, sessionId: string) =>
     Effect.gen(function* () {
-      const session = (yield* playback.liveSessions).find(
-        (candidate) => candidate.id === sessionId,
-      );
+      const session = (yield* holding).find((candidate) => candidate.id === sessionId);
       if (session === undefined) {
         return yield* new NotFound({ entity: "playbackSession", id: sessionId });
       }
@@ -171,7 +176,7 @@ const makeStreams = Effect.gen(function* () {
           return yield* new Forbidden();
         }
       }
-      yield* playback.stopLive(sessionId);
+      if (!(yield* playback.stopLive(sessionId))) yield* keptShows.stopHolder(sessionId);
       yield* Effect.logInfo("Stopped a live stream").pipe(
         Effect.annotateLogs({ sessionId, by: actor.id }),
       );

@@ -300,21 +300,32 @@ describe.skipIf(!hasFfmpeg)("live viewers and capture rows with real ffmpeg", ()
         const session = await liveSession(admin, channelId);
         expect((await fetchMedia(session.playlistUrl, server.url)).status).toBe(200);
 
-        const answer = await admin.request("POST", "/api/playback/kept", {
-          channelId,
-          spot: new Date().toISOString(),
-        });
-        expect(answer.status).toBe(200);
-        const { id } = answer.json as { id: string };
+        const pause = async () => {
+          const answer = await admin.request("POST", "/api/playback/kept", {
+            channelId,
+            spot: new Date().toISOString(),
+          });
+          expect(answer.status).toBe(200);
+          return (answer.json as { id: string }).id;
+        };
+        // The channel runs and has the spot: Play goes on live.
+        const short = await admin.request("POST", `/api/playback/kept/${await pause()}/continue`);
+        expect(short.json).toEqual({ _tag: "Live" });
+        const id = await pause();
         const holder = `kept:${id}`;
         await admin.request("DELETE", `/api/playback/sessions/${session.id}`);
         await new Promise((resolve) => setTimeout(resolve, 3000));
         expect(await holders()).toEqual([holder]);
         expect(await activeOn(admin, channelId)).toBe(1);
-        // Nobody watches: the overview still answers and counts the stream.
+        // Nobody watches: the overview says for whom the stream is held.
         const streams = await admin.request("GET", "/api/streams");
         expect(streams.status).toBe(200);
-        expect(streams.json).toMatchObject([{ counts: { watching: 1 }, uses: [] }]);
+        expect(streams.json).toMatchObject([
+          {
+            counts: { watching: 1 },
+            uses: [{ _tag: "Watching", channelId, playbackSessionId: holder }],
+          },
+        ]);
 
         // Playing it is watching: it holds the channel, so what follows the show is there too.
         const playing = await openSession(admin, { _tag: "Kept", keptId: id });
@@ -329,7 +340,13 @@ describe.skipIf(!hasFfmpeg)("live viewers and capture rows with real ffmpeg", ()
         for (const [name, value] of admin.cookies) client.cookies.set(name, value);
         await expect.poll(holders, { timeout: 20_000, interval: 250 }).toEqual([holder]);
 
-        expect((await client.request("DELETE", `/api/playback/kept/${id}`)).status).toBe(204);
+        // What the channel can rewind to began with the restart: the kept show has the spot.
+        const later = await client.request("POST", `/api/playback/kept/${id}/continue`);
+        expect(later.json).toMatchObject({ _tag: "Kept", show: { id } });
+        // Stopping that stream lets the show go, so it isn't taken again.
+        const stopped = await client.request("POST", `/api/streams/watching/${holder}/stop`);
+        expect(stopped.status).toBe(204);
+        expect((await client.request("GET", "/api/playback/kept")).json).toEqual([]);
         await expect
           .poll(() => activeOn(client, channelId), { timeout: 20_000, interval: 250 })
           .toBe(0);

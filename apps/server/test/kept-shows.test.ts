@@ -17,6 +17,7 @@ import {
   putKept,
 } from "../src/kept/store.ts";
 import { Db } from "../src/db/client.ts";
+import { Recorder } from "../src/recorder/engine.ts";
 import { Browser, startTestServer, type TestServer } from "./harness.ts";
 import { fetchMedia } from "./support.ts";
 
@@ -98,10 +99,10 @@ describe("the kept shows' rows", () => {
     expect(await server.run(keptById(read, "a"))).toBeUndefined();
   });
 
-  it("lets go of the one paused longest ago", async () => {
+  it("lets go of the one left alone the longest, not of an older one being watched", async () => {
     const { server, now, row, stretches, write, read } = await setUpRows();
-    await server.run(putKept(write, row("new", { pausedAt: now })));
-    await server.run(putKept(write, row("old", { userId: "tom" })));
+    await server.run(putKept(write, row("new", { keepUntil: now + 7 * DAY })));
+    await server.run(putKept(write, row("old", { userId: "tom", pausedAt: now })));
     expect(await server.run(stretches.dropOldest)).toBe(true);
     expect(await server.run(keptById(read, "old"))).toBeUndefined();
     expect(await server.run(keptById(read, "new"))).toBeDefined();
@@ -124,6 +125,21 @@ const password = "correct horse battery staple";
 const iso = (ms: number) => new Date(ms).toISOString();
 const list = async (client: Browser) =>
   ((await client.request("GET", "/api/playback/kept")).json as Kept[]).map((kept) => kept.id);
+
+/** Takes a stretch out of a channel's cache, as when nobody watched it then. */
+const cut = (server: TestServer, channelId: string, fromMs: number, toMs: number) =>
+  server.run(
+    server.db.write
+      .delete(segments)
+      .where(
+        and(
+          eq(segments.captureId, `capture-${channelId}`),
+          gte(segments.startMs, fromMs),
+          lt(segments.startMs, toMs),
+        ),
+      )
+      .pipe(Effect.orDie),
+  );
 
 /**
  * A server that keeps paused shows, with a channel whose cache holds the last six hours in
@@ -267,6 +283,15 @@ describe("keeping a paused show", () => {
     expect(kept.to).toBe(iso(now + 140 * MINUTE));
   });
 
+  it("counts the spot in what there is to play when a stretch before it is missing", async () => {
+    const { server, admin, now, channelId, pause } = await setUp();
+    await cut(server, channelId, now - 80 * MINUTE, now - 60 * MINUTE);
+    const { kept } = await pause(admin, now - 40 * MINUTE);
+    expect(kept.from).toBe(iso(now - 90 * MINUTE));
+    // 50 minutes after the start, 20 of them missing: 30 minutes into what plays.
+    expect(kept.spot).toBe(iso(now - 60 * MINUTE));
+  });
+
   it("refuses a spot without a picture and a channel the profile doesn't see", async () => {
     const { admin, now, channelId, noGuide, pause, profile } = await setUp();
     const missing = await pause(admin, now - 7 * HOUR);
@@ -317,18 +342,40 @@ describe("keeping a paused show", () => {
 });
 
 describe("going on with a kept show", () => {
-  it("goes on live while the spot is well inside the rewind window", async () => {
-    const { server, admin, now, pause } = await setUp();
+  it("goes on live while the channel runs and can rewind to the spot", async () => {
+    const { server, admin, now, channelId, pause } = await setUp();
     const { kept } = await pause(admin, now - 40 * MINUTE);
+    Object.assign(server.service(Recorder), {
+      liveWindows: Effect.succeed([{ channelId, fromMs: now - HOUR }]),
+    });
     server.advance(3 * HOUR);
     const answer = await admin.request("POST", `/api/playback/kept/${kept.id}/continue`);
     expect(answer.json).toEqual({ _tag: "Live" });
     expect(await list(admin)).toEqual([]);
   });
 
-  it("plays the kept show from five minutes before the window ends", async () => {
-    const { server, admin, now, pause } = await setUp();
+  it("plays the kept show when the channel stopped, or began again after the spot", async () => {
+    const { server, admin, now, channelId, pause } = await setUp();
     const { kept } = await pause(admin, now - 40 * MINUTE);
+    const goOn = async () =>
+      (await admin.request("POST", `/api/playback/kept/${kept.id}/continue`)).json;
+    expect(await goOn()).toEqual({ _tag: "Kept", show: kept });
+    Object.assign(server.service(Recorder), {
+      liveWindows: Effect.succeed([
+        { channelId, fromMs: now - 10 * MINUTE },
+        { channelId, fromMs: now - 6 * HOUR, toMs: now },
+      ]),
+    });
+    expect(await goOn()).toEqual({ _tag: "Kept", show: kept });
+    expect(await list(admin)).toEqual([kept.id]);
+  });
+
+  it("plays the kept show from five minutes before the window ends", async () => {
+    const { server, admin, now, channelId, pause } = await setUp();
+    const { kept } = await pause(admin, now - 40 * MINUTE);
+    Object.assign(server.service(Recorder), {
+      liveWindows: Effect.succeed([{ channelId, fromMs: now - HOUR }]),
+    });
     server.advance(3 * HOUR + 16 * MINUTE);
     const answer = await admin.request("POST", `/api/playback/kept/${kept.id}/continue`);
     expect(answer.json).toEqual({ _tag: "Kept", show: kept });
@@ -427,18 +474,7 @@ describe("playing a kept show", () => {
   it("plays on over a stretch that is missing", async () => {
     const { server, admin, now, channelId, pause } = await setUp();
     const { kept } = await pause(admin, now - 60 * MINUTE);
-    await server.run(
-      server.db.write
-        .delete(segments)
-        .where(
-          and(
-            eq(segments.captureId, `capture-${channelId}`),
-            gte(segments.startMs, now - 45 * MINUTE),
-            lt(segments.startMs, now - 40 * MINUTE),
-          ),
-        )
-        .pipe(Effect.orDie),
-    );
+    await cut(server, channelId, now - 45 * MINUTE, now - 40 * MINUTE);
     const session = (await play(admin, kept.id)).json as Session;
     const { body } = await fetchMedia(session.playlistUrl, server.url);
     expect(pieces(body)).toBe(65);

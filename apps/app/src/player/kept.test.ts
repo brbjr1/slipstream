@@ -1,7 +1,7 @@
 import type { ContinueKept } from "@slipstream/api";
 import { type ChannelId, HOUR, type KeptShow, type KeptShowId, MINUTE } from "@slipstream/domain";
 import { DateTime } from "effect";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { makePauseKeeper, programmeStartTarget } from "./kept.ts";
 
 const at = DateTime.makeUnsafe;
@@ -29,6 +29,17 @@ const setUp = (
 };
 const refused = () => Promise.reject(new Error("offline"));
 
+/** What Play after a pause of 15 minutes comes to with this answer. */
+const playedLate = (goOn: () => Promise<ContinueKept>) => {
+  const { keeper } = setUp(undefined, goOn);
+  keeper.paused(NOW, NOW);
+  keeper.tick(NOW + 15 * MINUTE);
+  return keeper.played();
+};
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+const never = () => new Promise<never>(() => undefined);
+afterEach(() => vi.useRealTimers());
+
 describe("makePauseKeeper", () => {
   it("keeps a pause of 15 minutes, once, at the spot it was paused at", () => {
     const { io, keeper } = setUp();
@@ -54,11 +65,33 @@ describe("makePauseKeeper", () => {
 
   it("keeps the place moved to while paused, until it is kept", () => {
     const { io, keeper } = setUp();
-    keeper.moved(NOW - 5 * MINUTE);
+    keeper.moved(NOW - 5 * MINUTE, NOW);
     keeper.paused(NOW, NOW);
-    keeper.moved(NOW - 10 * MINUTE);
+    keeper.moved(NOW - 10 * MINUTE, NOW + MINUTE);
     keeper.tick(NOW + 15 * MINUTE);
     expect(io.keep.mock.calls).toEqual([[NOW - 10 * MINUTE]]);
+  });
+
+  it("keeps another place picked in the kept show", async () => {
+    const { io, keeper } = setUp();
+    keeper.paused(HOUR, HOUR);
+    keeper.tick(1.25 * HOUR);
+    await settle();
+    keeper.moved(0.5 * HOUR, 1.5 * HOUR);
+    expect(io.keep.mock.calls).toEqual([[HOUR], [0.5 * HOUR]]);
+    expect(await keeper.played()).toBe(show);
+  });
+
+  it("plays on from a place picked outside the kept show, which stays kept", async () => {
+    const { io, keeper } = setUp();
+    keeper.paused(HOUR, HOUR);
+    keeper.tick(1.25 * HOUR);
+    await settle();
+    keeper.moved(12 * HOUR, 12 * HOUR);
+    keeper.tick(12 * HOUR + 14 * MINUTE);
+    expect(await keeper.played()).toBe("live");
+    expect(io.keep).toHaveBeenCalledOnce();
+    expect(io.continue).not.toHaveBeenCalled();
   });
 
   it("does nothing when played before, and starts afresh with the next pause", async () => {
@@ -85,12 +118,11 @@ describe("makePauseKeeper", () => {
     expect(io.continue.mock.calls).toEqual([["k1"]]);
   });
 
-  it("plays on live where the house keeps none, or the server says so or can't", async () => {
+  it("plays on live where the house keeps none, or the server says so", async () => {
     const answers: [Parameters<typeof setUp>, number][] = [
       [[() => Promise.resolve(null)], 0],
       [[refused], 0],
       [[undefined, () => Promise.resolve({ _tag: "Live" })], 1],
-      [[undefined, refused], 1],
     ];
     for (const [server, asked] of answers) {
       const { io, keeper } = setUp(...server);
@@ -101,12 +133,35 @@ describe("makePauseKeeper", () => {
     }
   });
 
+  it("asks again for a while until the server answers, then plays on live", async () => {
+    vi.useFakeTimers();
+    // The network is back a moment after the TV woke up; one request never gets an answer.
+    const answers = [refused, never, refused];
+    const waking = playedLate(() => (answers.shift() ?? (() => Promise.resolve(kept)))());
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(await waking).toBe(show);
+    for (const goOn of [refused, never]) {
+      const played = playedLate(goOn);
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(await played).toBe("live");
+    }
+  });
+
+  it("doesn't wait for ever for a report without an answer", async () => {
+    vi.useFakeTimers();
+    const { keeper } = setUp(never);
+    keeper.paused(NOW, NOW);
+    keeper.tick(NOW + 15 * MINUTE);
+    const played = keeper.played();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(await played).toBe("live");
+  });
+
   it("tries again a minute after the server could not be reached", async () => {
     const { io, keeper } = setUp(refused);
     keeper.paused(NOW, NOW);
     keeper.tick(NOW + 15 * MINUTE);
-    await Promise.resolve();
-    await Promise.resolve();
+    await settle();
     keeper.tick(NOW + 15.5 * MINUTE);
     expect(io.keep).toHaveBeenCalledTimes(1);
     keeper.tick(NOW + 16 * MINUTE);

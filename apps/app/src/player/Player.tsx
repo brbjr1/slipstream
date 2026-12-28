@@ -506,13 +506,16 @@ const PlayerBody = ({ onRetry }: { readonly onRetry: () => void }) => {
       setPaused(false);
       return;
     }
+    // The server may take a while to answer.
+    onBuffering(true);
     void asked.played().then((next) => {
       // Left, or on another channel by now.
       if (keeper.current !== asked) return;
+      onBuffering(false);
       if (next === "live") setPaused(false);
       else router.setParams(playerParams(keptTarget(next)));
     });
-  }, [router]);
+  }, [router, onBuffering]);
   const togglePause = useCallback(() => {
     if (pausedRef.current) resume();
     else setPaused(true);
@@ -547,7 +550,7 @@ const PlayerBody = ({ onRetry }: { readonly onRetry: () => void }) => {
       pendingSeekRef.current = position;
       video.current?.seek(position);
       setPendingSeek({ target: position, at: Date.now() });
-      keeper.current?.moved(spotAt(position));
+      keeper.current?.moved(spotAt(position), Date.now());
     },
     [spotAt],
   );

@@ -79,11 +79,14 @@ export const KeptStretchesLive = Layer.effect(
         }));
       }).pipe(Effect.orDie),
       dropOldest: Effect.gen(function* () {
-        const [oldest] = yield* read
-          .select({ id: keptShows.id })
-          .from(keptShows)
-          .orderBy(asc(keptShows.pausedAt))
-          .limit(1);
+        const [oldest] = yield* (
+          read
+            .select({ id: keptShows.id })
+            .from(keptShows)
+            // Every place saved moves the end of its days on.
+            .orderBy(asc(keptShows.keepUntil))
+            .limit(1)
+        );
         if (oldest === undefined) return false;
         yield* write.delete(keptShows).where(eq(keptShows.id, oldest.id));
         yield* Effect.logWarning("Little disk space: a paused show is no longer kept");

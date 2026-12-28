@@ -440,9 +440,11 @@ export const apiActions = {
     Effect.flatMap(Api, (api) =>
       api.playback.keepPaused({ payload: { channelId, spot: DateTime.makeUnsafe(spotMs) } }),
     ),
-  /** Asks how to go on after a kept pause: live, or with the kept show. */
+  /** Asks how to go on after a kept pause: live, also once the show is gone, or the kept show. */
   continueKept: (keptShowId: KeptShowId) =>
-    Effect.flatMap(Api, (api) => api.playback.continueKept({ params: { keptShowId } })),
+    Effect.flatMap(Api, (api) => api.playback.continueKept({ params: { keptShowId } })).pipe(
+      Effect.catchTag("NotFound", () => Effect.succeed({ _tag: "Live" } as const)),
+    ),
   saveKeptSpot: (keptShowId: KeptShowId, spotMs: number) =>
     Effect.flatMap(Api, (api) =>
       api.playback.saveKeptSpot({

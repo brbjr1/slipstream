@@ -5,7 +5,7 @@
  * its channel keeps running until the show has ended, whoever watches. It is no recording: it
  * is the profile's own, and goes when it is watched, removed or its days are over.
  */
-import { asc, eq } from "drizzle-orm";
+import { asc, eq, sql } from "drizzle-orm";
 import { Clock, Context, DateTime, Effect, FiberMap, Layer } from "effect";
 import { type ContinueKept, type KeepPaused, RangeNotCaptured } from "@slipstream/api";
 import {
@@ -28,6 +28,7 @@ import { loadViewer, requireChannel, seesAllOnChannels, seesChannel } from "../h
 import { newId } from "../ids.ts";
 import { Recorder } from "../recorder/engine.ts";
 import { loadLiveKeep, Settings } from "../settings/service.ts";
+import type { LiveSession } from "../playback/service.ts";
 import { deleteKept, keptById, type KeptRow, loadKept, ownKept, putKept } from "./store.ts";
 
 /** Live playback goes on by itself only with this much of the rewind window left. */
@@ -39,6 +40,9 @@ const TOUCH_EVERY_MS = 20_000;
 /** How soon a hold is tried again after a recording took the stream. */
 const RETRY_EVERY_MS = 30_000;
 
+/** The name a kept show holds its channel under. */
+const holderOf = (id: string) => `kept:${id}`;
+
 /**
  * Holds a kept show's channel like a live viewer until the show has ended or `stillKept` says it
  * is gone. A recording may take the stream, as from any viewer; the hold tries again until then.
@@ -48,7 +52,7 @@ export const holdUntilEnded = (
   stillKept: Effect.Effect<boolean>,
   show: { readonly id: string; readonly channelId: string; readonly toMs: number },
 ): Effect.Effect<void> => {
-  const holder = `kept:${show.id}`;
+  const holder = holderOf(show.id);
   return Effect.gen(function* () {
     while (yield* stillKept) {
       const held =
@@ -120,6 +124,22 @@ const makeKeptShows = Effect.gen(function* () {
         Effect.orDie,
       );
 
+  /** How much of a channel there is to play inside `[fromMs, toMs)`, in ms. */
+  const capturedMs = (channelId: string, fromMs: number, toMs: number) =>
+    read
+      .select({
+        ms: sql<number>`coalesce(sum(min(${segments.startMs} + ${segments.durationMs}, ${toMs}) - ${segments.startMs}), 0)`.mapWith(
+          Number,
+        ),
+      })
+      .from(segments)
+      .innerJoin(captures, eq(captures.id, segments.captureId))
+      .where(overlapping(channelId, fromMs, toMs))
+      .pipe(
+        Effect.map((rows) => rows[0]?.ms ?? 0),
+        Effect.orDie,
+      );
+
   const keep = Effect.fn("KeptShows.keep")(function* (actor: User, request: KeepPaused) {
     const days = yield* keepDays;
     if (days === 0) return null;
@@ -158,18 +178,20 @@ const makeKeptShows = Effect.gen(function* () {
           ? undefined
           : { startMs: epochMs(programme.start), endMs: epochMs(programme.end) },
     });
+    const fromMs = Math.max(
+      stretch.fromMs,
+      (yield* capturedFrom(channelId, stretch.fromMs, spotMs + SPOT_TOLERANCE_MS)) ?? near,
+    );
     const row: KeptRow = {
       id: newId(),
       userId: actor.id,
       channelId,
       title: programme?.title ?? null,
       subtitle: programme?.subtitle ?? null,
-      fromMs: Math.max(
-        stretch.fromMs,
-        (yield* capturedFrom(channelId, stretch.fromMs, spotMs + SPOT_TOLERANCE_MS)) ?? near,
-      ),
+      fromMs,
       toMs: stretch.toMs,
-      spotMs,
+      // Players count a place from the start in what there is to play, without what is missing.
+      spotMs: fromMs + (yield* capturedMs(channelId, fromMs, spotMs)),
       pausedAt: now,
       keepUntil: now + days * DAY,
     };
@@ -192,7 +214,16 @@ const makeKeptShows = Effect.gen(function* () {
     Effect.gen(function* () {
       const row = yield* own(actor, id);
       const now = yield* Clock.currentTimeMillis;
-      if (row.spotMs < now - (yield* recorder.dvrWindowMs) + LIVE_MARGIN_MS) {
+      const oldestMs = now - (yield* recorder.dvrWindowMs) + LIVE_MARGIN_MS;
+      // Only a running channel surely still has the spot: a stopped one's buffer goes soon, and
+      // after a restart of the server it begins anew.
+      const inWindow = (yield* recorder.liveWindows).some(
+        (window) =>
+          window.channelId === row.channelId &&
+          window.toMs === undefined &&
+          row.spotMs >= Math.max(window.fromMs, oldestMs),
+      );
+      if (!inWindow) {
         return { _tag: "Kept", show: toKept(row) } satisfies ContinueKept;
       }
       yield* letGo(id);
@@ -230,6 +261,24 @@ const makeKeptShows = Effect.gen(function* () {
     /** Whether a paused player goes on live (the show is then no longer kept) or plays the kept show. */
     goOn,
     saveSpot,
+    /** The kept shows as the streams overview lists them, under the name they hold a channel by. */
+    holders: read
+      .select()
+      .from(keptShows)
+      .pipe(
+        Effect.map((kept) =>
+          kept.map((row): LiveSession => ({
+            id: holderOf(row.id),
+            userId: row.userId,
+            channelId: row.channelId,
+            createdAt: row.pausedAt,
+            deviceName: undefined,
+          })),
+        ),
+        Effect.orDie,
+      ),
+    /** Lets go of the show holding a channel under this name; the caller checked who may. */
+    stopHolder: (holder: string) => letGo(holder.slice(holderOf("").length)),
     remove: (actor: User, id: string) => Effect.andThen(own(actor, id), Effect.asVoid(letGo(id))),
   };
 });

@@ -42,6 +42,13 @@ describe("keptStretch", () => {
     ).toEqual({ fromMs: min(60), toMs: min(300) });
   });
 
+  it("ends six hours after the spot in a longer programme", () => {
+    const allDay = { startMs: 0, endMs: min(1440) };
+    expect(
+      keptStretch({ spotMs: min(60), capturedFromMs: 0, afterMs: 0, programme: allDay }),
+    ).toEqual({ fromMs: 0, toMs: min(420) });
+  });
+
   it("always leaves at least a minute to play after the spot", () => {
     expect(keptStretch({ spotMs: min(90), capturedFromMs: 0, afterMs: 0, programme }).toMs).toBe(
       min(91),

@@ -17,6 +17,8 @@ export const KEEP_WINDOW_MARGIN_MS = 30 * MINUTE;
 /** Without a programme in the guide, this much before the spot and after it is kept. */
 const NO_GUIDE_BEFORE_MS = HOUR;
 const NO_GUIDE_AFTER_MS = 3 * HOUR;
+/** A longer programme (a camera's "all day") isn't held any further than this after the spot. */
+const MAX_LEFT_MS = 6 * HOUR;
 /** A kept show always has at least this much to play after the spot. */
 const MIN_LEFT_MS = MINUTE;
 
@@ -49,7 +51,7 @@ export const shouldKeepPause = (pause: {
 
 /**
  * What is kept for a spot: its programme from the start, or the earliest part there is, to the
- * end plus the extra time.
+ * end plus the extra time, six hours after the spot at most.
  */
 export const keptStretch = (input: {
   readonly spotMs: number;
@@ -64,6 +66,6 @@ export const keptStretch = (input: {
     programme === undefined ? spotMs + NO_GUIDE_AFTER_MS : programme.endMs + input.afterMs;
   return {
     fromMs: Math.max(startMs, input.capturedFromMs),
-    toMs: Math.max(endMs, spotMs + MIN_LEFT_MS),
+    toMs: Math.max(Math.min(endMs, spotMs + MAX_LEFT_MS), spotMs + MIN_LEFT_MS),
   };
 };
