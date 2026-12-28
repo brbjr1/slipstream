@@ -28,6 +28,7 @@ import { CaptureManager, type LiveWindow } from "./capture-manager.ts";
 import { RecorderEvents } from "./events.ts";
 import {
   HistoryRepo,
+  KeptStretches,
   PlanningContextRepo,
   RecordingRepo,
   RuleRepo,
@@ -191,7 +192,7 @@ const covered = (into: ReadonlyMap<ChannelId, ReadonlyArray<MsRange>>, segment: 
 
 /**
  * Sorts segments by what still needs them. A live DVR window (a running one, or the kept buffer
- * of a watched capture that stopped) and a recording without its own file yet keep them in the
+ * of a watched capture that stopped), a paused show's stretch and a recording without its own file yet keep them in the
  * cache; a recording with its own file keeps only their index entry, when its file holds them.
  * Cancelled recordings and anchors (deleted by a person, the row only holding their chain's
  * search) retain nothing; a copy a repeat replaced keeps its segments while its row lasts, for
@@ -280,6 +281,7 @@ const makeSweeper = Effect.fnUntraced(function* (options: RetentionSweeperOption
   const segments = yield* SegmentRepo;
   const storage = yield* Storage;
   const manager = yield* CaptureManager;
+  const kept = yield* KeptStretches;
   const policies = yield* RetentionPolicies;
   const rules = yield* RuleRepo;
   const history = yield* HistoryRepo;
@@ -346,11 +348,10 @@ const makeSweeper = Effect.fnUntraced(function* (options: RetentionSweeperOption
       const doomedRecordings = new Set([...expired, ...purgedHidden(recordings, now)]);
       yield* Effect.forEach(doomedRecordings, (id) => repo.remove(id), { discard: true });
       const remaining = recordings.filter((recording) => !doomedRecordings.has(recording.id));
-      const { doomed, evictable } = segmentFates(
-        yield* segments.list,
-        remaining,
-        yield* manager.liveWindows,
-      );
+      const { doomed, evictable } = segmentFates(yield* segments.list, remaining, [
+        ...(yield* manager.liveWindows),
+        ...(yield* kept.ranges),
+      ]);
       const deleted = yield* Effect.filter(doomed, removed);
       yield* segments.remove(deleted);
       const evicted = yield* Effect.filter(evictable, removed);

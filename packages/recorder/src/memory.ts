@@ -15,6 +15,7 @@ import { RecorderEvents, type RecorderEvent } from "./events.ts";
 import {
   GuideRepo,
   HistoryRepo,
+  KeptStretches,
   LiveKeepPolicy,
   type LiveKeepRules,
   type PlanningAccess,
@@ -290,6 +291,7 @@ export const memoryLayer = (
   } = {},
 ) =>
   Layer.mergeAll(
+    KeptStretches.none,
     options.liveKeep === undefined ? LiveKeepPolicy.none : LiveKeepPolicy.fixed(options.liveKeep),
     Layer.effect(RecordingRepo, makeMemoryRecordingRepo(options.recordings)),
     Layer.effect(HistoryRepo, makeMemoryHistoryRepo()),

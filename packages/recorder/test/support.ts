@@ -20,9 +20,13 @@ import {
   SourceStreamId,
   UserId,
 } from "@slipstream/domain";
-import { DateTime, Effect, Layer, Queue, Stream } from "effect";
+import { DateTime, Effect, Layer, Queue, Ref, Stream } from "effect";
 import { TestClock } from "effect/testing";
-import { CaptureManager, type CaptureManagerOptions } from "../src/capture-manager.ts";
+import {
+  CaptureManager,
+  type CaptureManagerOptions,
+  type LiveWindow,
+} from "../src/capture-manager.ts";
 
 import {
   makeMemoryGuideRepo,
@@ -44,6 +48,7 @@ import {
   GuideRepo,
   HistoryRepo,
   Lineup,
+  KeptStretches,
   LiveKeepPolicy,
   type LiveKeepRules,
   PlanningContextRepo,
@@ -346,6 +351,12 @@ const yielding = (repo: RecordingRepo["Service"]): RecordingRepo["Service"] => {
   });
 };
 
+const keptIn = (kept: Ref.Ref<ReadonlyArray<LiveWindow>>) =>
+  Layer.succeed(KeptStretches, {
+    ranges: Ref.get(kept),
+    dropOldest: Ref.modify(kept, (all) => [all.length > 0, all.slice(1)]),
+  });
+
 /** In-memory ports plus handles to drive them. */
 export interface Harness {
   readonly guide: MemoryGuideRepo;
@@ -374,6 +385,8 @@ export const makeHarness = Effect.fnUntraced(function* (setup: {
   readonly planning?: MemoryPlanningOptions;
   /** What live TV keeps after its viewers leave; nothing by default. */
   readonly liveKeep?: LiveKeepRules;
+  /** Stretches kept past the rewind window, oldest first; none by default. */
+  readonly kept?: Ref.Ref<ReadonlyArray<LiveWindow>>;
   /** The keep rules cannot be read (the database is in trouble). */
   readonly liveKeepFails?: boolean;
   /** A channel's programme on air cannot be read. */
@@ -414,6 +427,7 @@ export const makeHarness = Effect.fnUntraced(function* (setup: {
       : setup.liveKeep === undefined
         ? LiveKeepPolicy.none
         : LiveKeepPolicy.fixed(setup.liveKeep),
+    setup.kept === undefined ? KeptStretches.none : keptIn(setup.kept),
     publishedEventsLayer,
     fakeCapture(setup.behaviours ?? {}, harness.log),
   );

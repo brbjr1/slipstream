@@ -1,7 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { applyRetention, MINUTE, type Recording, RecordingId, RuleId } from "@slipstream/domain";
-import { Effect, Scope } from "effect";
-import { CaptureManager } from "../src/capture-manager.ts";
+import { Effect, Ref, Scope } from "effect";
+import { CaptureManager, type LiveWindow } from "../src/capture-manager.ts";
 import { DiskGuard } from "../src/disk-guard.ts";
 import { RecordingRepo, SegmentRepo, type StoredSegment } from "../src/ports.ts";
 import {
@@ -227,6 +227,13 @@ describe("segmentFates", () => {
   });
 });
 
+/** A paused show of one hour, kept `daysAgo` days back. */
+const stretch = (daysAgo: number): LiveWindow => ({
+  channelId: skyF1,
+  fromMs: T0 - daysAgo * DAY * MINUTE,
+  toMs: T0 - (daysAgo * DAY - 60) * MINUTE,
+});
+
 describe("RetentionSweeper and DiskGuard", () => {
   const keepNewestOne = rule("f1", {}, { retention: { _tag: "KeepNewest", count: 1 } });
 
@@ -364,6 +371,99 @@ describe("RetentionSweeper and DiskGuard", () => {
         Effect.provide(DiskGuard.layer({ floorBytes: 1_000_000, intervalMs: 3_600_000 })),
         Effect.provide(layer),
       );
+    }),
+  );
+
+  it.effect("keeps a paused show's stretch past the rewind window, and nothing around it", () =>
+    Effect.gen(function* () {
+      const kept = yield* Ref.make<ReadonlyArray<LiveWindow>>([stretch(1)]);
+      const { layer } = yield* makeHarness({ kept });
+      yield* Effect.gen(function* () {
+        const segments = yield* SegmentRepo;
+        const sweeper = yield* RetentionSweeper;
+        yield* segments.add(segment(skyF1, -DAY - 5, 1));
+        yield* segments.add(segment(skyF1, -DAY + 30, 2));
+        yield* segments.add(segment(skyF1, -DAY + 65, 3));
+        yield* segments.add(segment(daserste, -DAY + 30, 4));
+        yield* sweeper.sweep;
+        const sequences = Effect.map(segments.list, (all) => all.map((item) => item.sequence));
+        assert.deepStrictEqual(yield* sequences, [2]);
+        yield* Ref.set(kept, []);
+        yield* sweeper.sweep;
+        assert.deepStrictEqual(yield* sequences, []);
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  /** An hour of live TV, a running recording and two paused shows of ten segments each. */
+  const crowded = Effect.gen(function* () {
+    const kept = yield* Ref.make<ReadonlyArray<LiveWindow>>([stretch(3), stretch(2)]);
+    const made = yield* makeHarness({
+      freeBytes: 10_000_000,
+      manager: { dvrWindowMs: 60 * MINUTE },
+      kept,
+      recordings: [finished("race", 5)],
+    });
+    const start = Effect.gen(function* () {
+      const manager = yield* CaptureManager;
+      const scope = yield* Scope.make();
+      yield* manager.acquire(daserste, { id: "sofa", kind: "live" }).pipe(Scope.provide(scope));
+      const segments = yield* SegmentRepo;
+      for (let index = 0; index < 10; index += 1) {
+        yield* segments.add(segment(skyF1, -3 * DAY + index, 100 + index));
+        yield* segments.add(segment(skyF1, -2 * DAY + index, 200 + index));
+      }
+      yield* segments.add(segment(skyF1, -5 * DAY + 1, 300));
+      yield* advance(60, 30);
+    });
+    const left = Effect.gen(function* () {
+      const all = yield* (yield* SegmentRepo).list;
+      const on = (from: number) =>
+        all.filter((item) => item.channelId === skyF1 && Math.floor(item.sequence / 100) === from)
+          .length;
+      return { oldest: on(1), newest: on(2), recorded: on(3) };
+    });
+    return { ...made, kept, start, left };
+  });
+  const guardLayer = DiskGuard.layer({ floorBytes: 1_000_000, intervalMs: 24 * 3_600_000 });
+
+  it.effect("lets the oldest paused show go only when a smaller window is not enough", () =>
+    Effect.gen(function* () {
+      const { harness, layer, kept, start, left } = yield* crowded;
+      yield* Effect.gen(function* () {
+        yield* start;
+        // Dropping the window to five minutes frees about 550 files of 1000 bytes; the floor
+        // needs those and a few more, which one paused show has.
+        const manager = yield* CaptureManager;
+        const live = (yield* (yield* SegmentRepo).list).filter(
+          (item) => item.channelId === daserste,
+        ).length;
+        const keptLive = 51;
+        yield* harness.storage.setFreeBytes(1_000_000 - (live - keptLive + 5) * 1000);
+        const status = yield* (yield* DiskGuard).check;
+        assert.strictEqual(status._tag, "Ok");
+        assert.strictEqual(yield* manager.dvrWindowMs, 5 * MINUTE);
+        assert.strictEqual((yield* Ref.get(kept)).length, 1);
+        assert.deepStrictEqual(yield* left, { oldest: 0, newest: 10, recorded: 1 });
+
+        // Hopeless: both paused shows go, the recording stays.
+        yield* harness.storage.setFreeBytes(0);
+        assert.strictEqual((yield* (yield* DiskGuard).check)._tag, "Low");
+        assert.deepStrictEqual(yield* left, { oldest: 0, newest: 0, recorded: 1 });
+      }).pipe(Effect.provide(guardLayer), Effect.provide(layer));
+    }),
+  );
+
+  it.effect("keeps paused shows while a smaller window makes enough room", () =>
+    Effect.gen(function* () {
+      const { harness, layer, kept, start, left } = yield* crowded;
+      yield* Effect.gen(function* () {
+        yield* start;
+        yield* harness.storage.setFreeBytes(1_000_000 - 100_000);
+        assert.strictEqual((yield* (yield* DiskGuard).check)._tag, "Ok");
+        assert.strictEqual((yield* Ref.get(kept)).length, 2);
+        assert.deepStrictEqual(yield* left, { oldest: 10, newest: 10, recorded: 1 });
+      }).pipe(Effect.provide(guardLayer), Effect.provide(layer));
     }),
   );
 });

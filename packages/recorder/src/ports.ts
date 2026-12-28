@@ -3,6 +3,7 @@
  * to SQLite and its source/channel tables; `memory.ts` has in-memory versions for tests.
  */
 import { statfs, rm } from "node:fs/promises";
+import type { LiveWindow } from "./capture-manager.ts";
 import { type Segment } from "./capture/model.ts";
 import type {
   CaptureId,
@@ -244,6 +245,26 @@ export class LiveKeepPolicy extends Context.Service<
     Layer.succeed(LiveKeepPolicy, LiveKeepPolicy.of({ rules: Effect.succeed(rules) }));
   /** Nothing kept: a channel stops with its last consumer and its buffer goes with it. */
   static readonly none = LiveKeepPolicy.fixed({ keepRunning: 0, keepBufferMinutes: 0 });
+}
+
+/**
+ * Stretches of the live cache kept past the rewind window: shows someone paused for long and
+ * wants to finish. They go when their time is up, or for room, never before live TV's own.
+ */
+export class KeptStretches extends Context.Service<
+  KeptStretches,
+  {
+    /** The stretches still kept. */
+    readonly ranges: Effect.Effect<ReadonlyArray<LiveWindow>>;
+    /** Lets go of the stretch paused longest ago; false when there is none. */
+    readonly dropOldest: Effect.Effect<boolean>;
+  }
+>()("@slipstream/recorder/KeptStretches") {
+  /** Nothing kept, for tests and setups without it. */
+  static readonly none = Layer.succeed(KeptStretches, {
+    ranges: Effect.succeed([]),
+    dropOldest: Effect.succeed(false),
+  });
 }
 
 /** The streams of a channel in fallback order (lowest priority number first). */

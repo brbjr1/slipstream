@@ -53,6 +53,7 @@ import { Db } from "../db/client.ts";
 import { storeStreamInfo } from "../db/codec.ts";
 import { captureLogs, captures, recordings, sources } from "../db/schema.ts";
 import { EventBus } from "../events.ts";
+import { KeptStretchesLive } from "../kept/store.ts";
 import { PLANNING_HORIZON_MILLIS } from "../planning/service.ts";
 import { loadCollections } from "../recordings/store.ts";
 import {
@@ -595,6 +596,7 @@ export class Recorder extends Context.Service<Recorder, Effect.Success<typeof ma
         HistoryRepoLive,
         LineupLive,
         LiveKeepPolicyLive,
+        KeptStretchesLive,
         Storage.node(config.cacheDir),
       ).pipe(Layer.provideMerge(RecorderEvents.layer));
       const manager = CaptureManager.layer({

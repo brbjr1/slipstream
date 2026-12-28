@@ -1,13 +1,13 @@
 /**
  * The disk-space guard: keeps free space above a floor. The rewind buffers kept after
- * captures stopped go first, then live DVR windows shrink, then retention runs; running
- * recordings are never cut. While space stays low it warns once,
+ * captures stopped go first, then live DVR windows shrink, then paused shows go, the
+ * oldest first; running recordings are never cut. While space stays low it warns once,
  * and again after it recovered and dropped again.
  */
 import { Context, Effect, Layer, Ref, Schedule } from "effect";
 import { CaptureManager } from "./capture-manager.ts";
 import { RecorderEvents } from "./events.ts";
-import { Storage, type StorageFailed } from "./ports.ts";
+import { KeptStretches, Storage, type StorageFailed } from "./ports.ts";
 import { RetentionSweeper } from "./retention.ts";
 
 /** Tuning for the disk guard. */
@@ -42,6 +42,7 @@ export class DiskGuard extends Context.Service<
         const storage = yield* Storage;
         const manager = yield* CaptureManager;
         const sweeper = yield* RetentionSweeper;
+        const kept = yield* KeptStretches;
         const bus = yield* RecorderEvents;
         const minWindow = options.minDvrWindowMs ?? 5 * 60_000;
         const fullWindow = yield* manager.dvrWindowMs;
@@ -63,7 +64,7 @@ export class DiskGuard extends Context.Service<
             yield* sweeper.sweep;
             free = yield* storage.freeBytes;
           }
-          if (free < floor) {
+          while (free < floor && (yield* kept.dropOldest)) {
             yield* sweeper.sweep;
             free = yield* storage.freeBytes;
           }

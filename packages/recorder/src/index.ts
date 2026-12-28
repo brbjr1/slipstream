@@ -55,6 +55,7 @@ export { RecorderEvent, RecorderEvents } from "./events.ts";
 export {
   GuideRepo,
   HistoryRepo,
+  KeptStretches,
   Lineup,
   LiveKeepPolicy,
   PlanningContextRepo,

@@ -739,6 +739,33 @@ export const playbackStates = table(
 );
 
 /**
+ * Shows paused for long, kept past the rewind window so their profile can finish them later
+ * (`kept/`): a stretch of the live cache, no recording. They go once `keepUntil` has passed.
+ */
+export const keptShows = table(
+  "kept_shows",
+  {
+    id: text().primaryKey(),
+    userId: text()
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    channelId: text()
+      .notNull()
+      .references(() => channels.id, { onDelete: "cascade" }),
+    /** Null without a programme in the guide. */
+    title: text(),
+    subtitle: text(),
+    fromMs: millis().notNull(),
+    toMs: millis().notNull(),
+    /** Where to go on from. */
+    spotMs: millis().notNull(),
+    pausedAt: millis().notNull(),
+    keepUntil: millis().notNull(),
+  },
+  (t) => [uniqueIndex("kept_shows_user_channel_unique").on(t.userId, t.channelId)],
+);
+
+/**
  * Playback sessions (`playback/service.ts`): what each was asked to play, so its multivariant
  * playlist can be decided again after a restart. They die with their sign-in and are pruned once
  * unused for a day; the ladder itself is decided anew from the request when loaded.
