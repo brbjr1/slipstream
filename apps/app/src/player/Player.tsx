@@ -12,8 +12,10 @@ import {
   liveEta,
   padRange,
   playedTo,
+  programmeAt,
   type QualityChoice,
   qualityRequest,
+  rowsByChannel,
   skipBreak,
   undoSkip,
   positionOrigin,
@@ -83,6 +85,7 @@ import {
 } from "./controls.ts";
 import {
   isBehindLiveWindow,
+  keptTarget,
   parsePlayerParams,
   playerParams,
   positionForInstant,
@@ -102,12 +105,13 @@ import {
   recordedText,
   recordingShown,
 } from "./record-now.ts";
-import { nowPlaying, playingMetadata, playingSubject } from "./now-playing.ts";
+import { keptSubject, nowPlaying, playingMetadata, playingSubject } from "./now-playing.ts";
 import { PictureGestures } from "./PictureGestures.tsx";
 import { pausedFromNative } from "./outside-pause.ts";
 import { pauseOnPipExit, pipArmed, resumeAfterPipExit } from "./pip.ts";
 import { ControlsRow, TimelineFocus, TopBar } from "./PlayerControls.tsx";
 import { playerPrefs, savePrefs, usePlayerPrefs } from "./player-prefs.ts";
+import { makePauseKeeper, type PauseKeeper, programmeStartTarget } from "./kept.ts";
 import { liveProgressAt, makeProgressSaver, progressAt, type ProgressSaver } from "./progress.ts";
 import {
   behindLive,
@@ -184,10 +188,19 @@ const PlayerBody = ({ onRetry }: { readonly onRetry: () => void }) => {
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<Record<keyof PlayerParams, string>>();
-  const { kind, channelId, recordingId: recordingParam, start, end, from } = params;
+  const { kind, channelId, recordingId: recordingParam, keptId, start, end, from } = params;
   const target = useMemo(
-    () => parsePlayerParams({ kind, channelId, recordingId: recordingParam, start, end, from }),
-    [kind, channelId, recordingParam, start, end, from],
+    () =>
+      parsePlayerParams({
+        kind,
+        channelId,
+        recordingId: recordingParam,
+        keptId,
+        start,
+        end,
+        from,
+      }),
+    [kind, channelId, recordingParam, keptId, start, end, from],
   );
   const prefs = usePlayerPrefs();
   const {
@@ -231,16 +244,19 @@ const PlayerBody = ({ onRetry }: { readonly onRetry: () => void }) => {
   // Record: only for a profile that may record; it needs the library (is it recorded already?)
   // and the channel's programmes around the playhead, back as far as the pause buffer reaches.
   const profile = useQuery(queries.myProfile());
-  const mayRecord = profile.data?.access.mayRecord === true && target?._tag !== "Range";
+  const kept = target?._tag === "Kept" ? target : undefined;
+  // A stretch of the past: it plays like a finished recording, with nothing to record.
+  const past = target?._tag === "Range" || kept !== undefined;
+  const mayRecord = profile.data?.access.mayRecord === true && !past;
   const library = useQuery({
     ...queries.recordings(),
     enabled: mayRecord || target?._tag === "Live",
   });
   const [now, setNow] = useState(() => Date.now());
-  // The window moves on with the clock, so a session hours long still finds what airs now;
-  // the last answer stays while the next window loads (never another channel's).
-  // It names the programme at the playhead and gives the timeline its bands.
-  const guideWindow = guideWindowAt(now);
+  // The window moves on with the clock, so a session hours long still finds what airs now; a
+  // kept show, maybe days old, has its own. The last answer stays while the next one loads
+  // (never another channel's). It names the programme and gives the timeline its bands.
+  const guideWindow = kept === undefined ? guideWindowAt(now) : { from: kept.start, to: kept.end };
   const guideChannel = channelOfTarget;
   const channelGuide = useQuery({
     ...queries.channelGuide(guideChannel, guideWindow.from, guideWindow.to),
@@ -248,6 +264,9 @@ const PlayerBody = ({ onRetry }: { readonly onRetry: () => void }) => {
     placeholderData: (previous, previousQuery) =>
       previousQuery?.queryKey[2] === guideChannel ? previous : undefined,
   });
+  // It names itself when the guide no longer has it.
+  const keptShows = useQuery({ ...queries.kept(), enabled: kept !== undefined });
+  const keptShow = keptShows.data?.find((show) => show.id === kept?.keptId);
 
   const video = useRef<VideoRef>(null);
   const [progress, setProgress] = useState<PlayerProgress | undefined>(undefined);
@@ -378,6 +397,16 @@ const PlayerBody = ({ onRetry }: { readonly onRetry: () => void }) => {
     );
   }, [uri, startBitrate, target]);
 
+  // A seek's target until the player reports it got there (`seekSettled`): the playhead waits
+  // there instead of jumping back to where playback was while the new spot loads.
+  const [pendingSeek, setPendingSeek] = useState<
+    { readonly target: number; readonly at: number } | undefined
+  >(undefined);
+  const pendingSeekRef = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    pendingSeekRef.current = pendingSeek?.target;
+  }, [pendingSeek]);
+
   // Watching the channel live keeps the place too, in the recording running on it (Record
   // pressed here, or a series recording that began).
   const liveChannel = target?._tag === "Live" ? target.channelId : undefined;
@@ -387,8 +416,19 @@ const PlayerBody = ({ onRetry }: { readonly onRetry: () => void }) => {
   }, [library.data]);
   const saver = useRef<ProgressSaver<SavedPlace> | undefined>(undefined);
   useEffect(() => {
-    if (recordingId === undefined && liveChannel === undefined) return;
+    if (recordingId === undefined && liveChannel === undefined && kept === undefined) return;
     const current = makeProgressSaver<SavedPlace>((at, reason) => {
+      if (kept !== undefined) {
+        runAction(apiActions.saveKeptSpot(kept.keptId, kept.start + at.currentTime * 1000))
+          .then(() =>
+            reason === "tick"
+              ? undefined
+              : queryClient.invalidateQueries({ queryKey: queryKeys.kept }),
+          )
+          // Watched to the end or removed meanwhile: there is no place to keep.
+          .catch(() => undefined);
+        return;
+      }
       const stored =
         recordingId !== undefined
           ? progressAt(recordingId, at, recordingStateRef.current)
@@ -414,10 +454,69 @@ const PlayerBody = ({ onRetry }: { readonly onRetry: () => void }) => {
       current.close();
       saver.current = undefined;
     };
-  }, [recordingId, liveChannel, runAction, queryClient]);
+  }, [recordingId, liveChannel, kept, runAction, queryClient]);
   useEffect(() => {
     if (paused) saver.current?.pause();
   }, [paused]);
+
+  // Live TV paused for long: the server keeps the show, and says how Play goes on (`kept.ts`).
+  const keeper = useRef<PauseKeeper | undefined>(undefined);
+  useEffect(() => {
+    if (liveChannel === undefined) return;
+    const refresh = () => queryClient.invalidateQueries({ queryKey: queryKeys.kept });
+    const current = makePauseKeeper({
+      keep: async (spotMs) => {
+        const show = await runAction(apiActions.keepPaused(liveChannel, spotMs));
+        if (show !== null) void refresh();
+        return show;
+      },
+      continue: async (id) => {
+        const next = await runAction(apiActions.continueKept(id));
+        void refresh();
+        return next;
+      },
+    });
+    keeper.current = current;
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "background") current.background(Date.now());
+    });
+    return () => {
+      subscription.remove();
+      keeper.current = undefined;
+    };
+  }, [liveChannel, runAction, queryClient]);
+  /** When the picture at a playlist position (default: the one on screen) was on air, live. */
+  const spotAt = useCallback(
+    (position?: number) => {
+      const last = progressRef.current;
+      const at = Date.now();
+      if (target === undefined || last === undefined) return at;
+      const currentTime = position ?? pendingSeekRef.current ?? last.currentTime;
+      return playheadAt(target, { ...last, currentTime }, at, undefined).atMs;
+    },
+    [target],
+  );
+  useEffect(() => {
+    if (paused) keeper.current?.paused(spotAt(), Date.now());
+  }, [paused, spotAt]);
+  /** Plays on; after a long pause of live TV the server says with what. */
+  const resume = useCallback(() => {
+    const asked = keeper.current;
+    if (asked === undefined) {
+      setPaused(false);
+      return;
+    }
+    void asked.played().then((next) => {
+      // Left, or on another channel by now.
+      if (keeper.current !== asked) return;
+      if (next === "live") setPaused(false);
+      else router.setParams(playerParams(keptTarget(next)));
+    });
+  }, [router]);
+  const togglePause = useCallback(() => {
+    if (pausedRef.current) resume();
+    else setPaused(true);
+  }, [resume]);
 
   /** A new speed: the player's rate, and the server, which turns surround stereo off 1×. */
   const changeSpeed = useCallback(
@@ -433,7 +532,7 @@ const PlayerBody = ({ onRetry }: { readonly onRetry: () => void }) => {
   const padded =
     recording.data === undefined ? undefined : padRange(recording.data, recording.data.padding);
   const windowStart =
-    target?._tag === "Range"
+    target?._tag === "Range" || target?._tag === "Kept"
       ? target.start
       : padded === undefined
         ? undefined
@@ -442,21 +541,16 @@ const PlayerBody = ({ onRetry }: { readonly onRetry: () => void }) => {
   // recording that began late still runs.
   const playlistStart = recording.data === undefined ? windowStart : positionOrigin(recording.data);
 
-  // A seek's target until the player reports it got there (`seekSettled`): the playhead waits
-  // there instead of jumping back to where playback was while the new spot loads.
-  const [pendingSeek, setPendingSeek] = useState<
-    { readonly target: number; readonly at: number } | undefined
-  >(undefined);
-  const pendingSeekRef = useRef<number | undefined>(undefined);
-  useEffect(() => {
-    pendingSeekRef.current = pendingSeek?.target;
-  }, [pendingSeek]);
-  const seek = useCallback((position: number | undefined) => {
-    if (position === undefined) return;
-    pendingSeekRef.current = position;
-    video.current?.seek(position);
-    setPendingSeek({ target: position, at: Date.now() });
-  }, []);
+  const seek = useCallback(
+    (position: number | undefined) => {
+      if (position === undefined) return;
+      pendingSeekRef.current = position;
+      video.current?.seek(position);
+      setPendingSeek({ target: position, at: Date.now() });
+      keeper.current?.moved(spotAt(position));
+    },
+    [spotAt],
+  );
 
   // The recording's commercial breaks (`breaks.ts` in the domain): skipped by themselves where
   // this device wants that, or offered; right after a skip the way back is.
@@ -501,7 +595,7 @@ const PlayerBody = ({ onRetry }: { readonly onRetry: () => void }) => {
           return;
         }
         case "TogglePause":
-          setPaused((value) => !value);
+          togglePause();
           return;
         case "CloseStats":
           savePrefs({ stats: false });
@@ -520,7 +614,7 @@ const PlayerBody = ({ onRetry }: { readonly onRetry: () => void }) => {
           return;
       }
     },
-    [router, seek],
+    [router, seek, togglePause],
   );
 
   // Remote keys drive the three states; native focus handles the controls row itself.
@@ -627,16 +721,17 @@ const PlayerBody = ({ onRetry }: { readonly onRetry: () => void }) => {
     if (isTV) return;
     const subscription = AppState.addEventListener("change", (state) => {
       if (state !== "active") return;
-      if (resumeAfterPipExit(pipPausedAt.current, Date.now())) setPaused(false);
+      if (resumeAfterPipExit(pipPausedAt.current, Date.now())) resume();
       pipPausedAt.current = undefined;
     });
     return () => subscription.remove();
-  }, [isTV]);
+  }, [isTV, resume]);
 
   useEffect(() => {
     const timer = setInterval(() => {
       const at = Date.now();
       setNow(at);
+      keeper.current?.tick(at);
       // An open sheet keeps the controls behind it up: once they hide, the TV's focus leaves the
       // sheet for the picture. A paused phone player keeps its controls too.
       setControls((current) =>
@@ -697,10 +792,17 @@ const PlayerBody = ({ onRetry }: { readonly onRetry: () => void }) => {
       return;
     }
     if (target === undefined || session._tag !== "Ready") return;
+    // Where the programme on air began is in the guide: it plays at live until that is here.
+    if (target.from === "programme" && channelGuide.isPending) return;
     initialSeekDone.current = true;
     if (target.from === "start") seek(startTarget());
     else if (target.from === "live") seek(liveTarget(next));
-    else if (session.session.startAt !== undefined) {
+    else if (target.from === "programme") {
+      const at = Date.now();
+      const row = rowsByChannel(channelGuide.data ?? []).get(channelOfTarget ?? "") ?? [];
+      const onAir = programmeAt(row, at);
+      seek(programmeStartTarget(next, at, onAir === undefined ? undefined : epochMs(onAir.start)));
+    } else if (session.session.startAt !== undefined) {
       seek(positionForInstant(next, windowStart, session.session.startAt));
     }
   };
@@ -742,12 +844,12 @@ const PlayerBody = ({ onRetry }: { readonly onRetry: () => void }) => {
   const subject =
     target === undefined
       ? undefined
-      : playingSubject({
+      : (playingSubject({
           target,
           atMs: playheadAt(target, progress, now, playlistStart).atMs,
           programmes: channelGuide.data ?? [],
           recording: recording.data,
-        });
+        }) ?? keptSubject(keptShow));
   const details = useQuery(queries.programme(isTV ? undefined : subject?.programmeId));
 
   if (target === undefined) return <StatusScreen title={m.error_not_found()} />;
@@ -838,7 +940,11 @@ const PlayerBody = ({ onRetry }: { readonly onRetry: () => void }) => {
   const atLive = !finished && (progress === undefined || isAtLive(progress));
   // Above 1x, when playback reaches live, while that falls inside the window (SPEC 7.1).
   const windowEnd =
-    target._tag === "Range" ? target.end : padded === undefined ? undefined : epochMs(padded.end);
+    target._tag === "Range" || target._tag === "Kept"
+      ? target.end
+      : padded === undefined
+        ? undefined
+        : epochMs(padded.end);
   const liveAt =
     atLive || finished
       ? undefined
@@ -907,7 +1013,7 @@ const PlayerBody = ({ onRetry }: { readonly onRetry: () => void }) => {
       ? undefined
       : barLabels(bar, atLive, barWidth, barTypeSizes(em, isTV).label);
   const readout = readoutOf({
-    finished: finished || target._tag === "Range",
+    finished: finished || past,
     progress,
     atLive,
     speed,
@@ -971,7 +1077,9 @@ const PlayerBody = ({ onRetry }: { readonly onRetry: () => void }) => {
         // Play or pause from the notification, the lock screen or headphones (`outside-pause.ts`).
         onPlaybackStateChanged={(event) => {
           const next = pausedFromNative(event, { loaded: reloaded.current });
-          if (next !== undefined && next !== pausedRef.current) setPaused(next);
+          if (next === undefined || next === pausedRef.current) return;
+          if (next) setPaused(true);
+          else resume();
         }}
         onReadyForDisplay={() => onBuffering(false)}
         onAudioTracks={(event) => setTracks(event.audioTracks)}
@@ -981,6 +1089,16 @@ const PlayerBody = ({ onRetry }: { readonly onRetry: () => void }) => {
           setVideoTracks(event.videoTracks);
         }}
         onEnd={() => {
+          if (kept !== undefined) {
+            // Finished: what is on air now follows, from its start.
+            runAction(apiActions.removeKept(kept.keptId))
+              .then(() => queryClient.invalidateQueries({ queryKey: queryKeys.kept }))
+              .catch(() => undefined);
+            router.setParams(
+              playerParams({ _tag: "Live", channelId: kept.channelId, from: "programme" }),
+            );
+            return;
+          }
           // Watched at live until the recording stopped: the channel goes on.
           if (channelOfTarget === undefined || !carriesOnLive(stoppedAt.current, Date.now()))
             return;
@@ -1168,7 +1286,7 @@ const PlayerBody = ({ onRetry }: { readonly onRetry: () => void }) => {
               optionsFocus={!optionsOpen && optionsClosed}
               onFromStart={() => seek(startTarget())}
               onSkip={(seconds) => apply({ _tag: "SeekBy", seconds })}
-              onTogglePause={() => setPaused((value) => !value)}
+              onTogglePause={togglePause}
               onLive={() => {
                 if (progress !== undefined) seek(liveTarget(progress));
               }}
@@ -1258,7 +1376,7 @@ const PlayerBody = ({ onRetry }: { readonly onRetry: () => void }) => {
 export const Player = () => {
   const { isTV } = useTheme();
   const [attempt, setAttempt] = useState(0);
-  const { kind, channelId, recordingId } =
+  const { kind, channelId, recordingId, keptId } =
     useLocalSearchParams<Record<keyof PlayerParams, string>>();
   // Phone: the picture turns sideways while the player is open, as Netflix's does, and the
   // screen it came from gets its own orientation back.
@@ -1278,7 +1396,7 @@ export const Player = () => {
     <SchemeOverride value="dark">
       {isTV ? null : <StatusBar hidden />}
       <PlayerBody
-        key={[attempt, kind, channelId, recordingId].join(":")}
+        key={[attempt, kind, channelId, recordingId, keptId].join(":")}
         onRetry={() => setAttempt((value) => value + 1)}
       />
     </SchemeOverride>

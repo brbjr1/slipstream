@@ -49,6 +49,8 @@ export const queryKeys = {
   conflictsAll: ["conflicts"],
   conflicts: (from: number, to: number): QueryKey => ["conflicts", from, to],
   continueWatching: ["continueWatching"],
+  /** The paused shows kept for this profile. */
+  kept: ["kept"],
   recordOptionsAll: ["recordOptions"],
   recordOptions: (programmeId: string): QueryKey => ["recordOptions", programmeId],
   collections: ["collections"],

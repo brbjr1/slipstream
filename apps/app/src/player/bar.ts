@@ -93,13 +93,13 @@ export const playerBar = (input: BarInput): PlayerBar => {
   const seekable = seekableOf(input.progress);
   const padded = recording === undefined ? undefined : padRange(recording, recording.padding);
   const windowStart =
-    target._tag === "Range"
+    target._tag === "Range" || target._tag === "Kept"
       ? target.start
       : target._tag === "Recording" && padded !== undefined
         ? epochMs(padded.start)
         : undefined;
   const windowEnd =
-    target._tag === "Range"
+    target._tag === "Range" || target._tag === "Kept"
       ? target.end
       : target._tag === "Recording" && padded !== undefined
         ? epochMs(padded.end)
@@ -112,7 +112,10 @@ export const playerBar = (input: BarInput): PlayerBar => {
   const wallAt = (seconds: number) => origin + seconds * 1000;
   const edge = wallAt(seekable);
   const channelId = target._tag === "Recording" ? recording?.channelId : target.channelId;
-  const relative = target._tag === "Range" || (target._tag === "Recording" && !input.running);
+  const relative =
+    target._tag === "Range" ||
+    target._tag === "Kept" ||
+    (target._tag === "Recording" && !input.running);
 
   let start: number;
   let end: number;

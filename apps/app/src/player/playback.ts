@@ -2,6 +2,8 @@ import type { PlaybackSession, PlaybackSessionRequest, StreamLimitReason } from 
 import {
   type ChannelId,
   epochMs,
+  type KeptShow,
+  type KeptShowId,
   type PlaybackRung,
   type MediaCapabilities,
   type NetworkKind,
@@ -18,8 +20,11 @@ import { apiActions } from "../api/queries.ts";
 import { assumedCapabilities } from "./capabilities.ts";
 import type { PlayerProgress } from "./seek.ts";
 
-/** Where playback starts: the oldest captured data, the live edge, or the server's resume point. */
-export type StartAt = "start" | "live" | "resume";
+/**
+ * Where playback starts: the oldest captured data, the live edge, the server's resume point, or
+ * the start of the programme on air (live, after a kept show).
+ */
+export type StartAt = "start" | "live" | "resume" | "programme";
 
 /** What the player route plays, read from its search params. */
 export type PlayTarget =
@@ -31,6 +36,15 @@ export type PlayTarget =
       readonly start: number;
       readonly end: number;
       readonly from: StartAt;
+    }
+  /** A paused show the house kept: a range of its channel, with the server's saved place. */
+  | {
+      readonly _tag: "Kept";
+      readonly keptId: KeptShowId;
+      readonly channelId: ChannelId;
+      readonly start: number;
+      readonly end: number;
+      readonly from: StartAt;
     };
 
 /** The player route's search params, all strings as Expo Router hands them over. */
@@ -38,13 +52,16 @@ export interface PlayerParams {
   readonly kind?: string | undefined;
   readonly channelId?: string | undefined;
   readonly recordingId?: string | undefined;
+  readonly keptId?: string | undefined;
   readonly start?: string | undefined;
   readonly end?: string | undefined;
   readonly from?: string | undefined;
 }
 
 const startAt = (value: string | undefined, fallback: StartAt): StartAt =>
-  value === "start" || value === "live" || value === "resume" ? value : fallback;
+  value === "start" || value === "live" || value === "resume" || value === "programme"
+    ? value
+    : fallback;
 
 const nonEmpty = (value: string | undefined): value is string =>
   value !== undefined && value.length > 0;
@@ -69,19 +86,20 @@ export const parsePlayerParams = (params: PlayerParams): PlayTarget | undefined 
             from: startAt(params.from, "resume"),
           }
         : undefined;
-    case "range": {
+    case "range":
+    case "kept": {
       const start = Number(params.start);
       const end = Number(params.end);
-      return nonEmpty(params.channelId) &&
-        Number.isFinite(start) &&
-        Number.isFinite(end) &&
-        end > start
+      if (!nonEmpty(params.channelId) || !Number.isFinite(end - start) || end <= start)
+        return undefined;
+      const range = { channelId: params.channelId as ChannelId, start, end };
+      if (kind === "range") return { _tag: "Range", ...range, from: startAt(params.from, "start") };
+      return nonEmpty(params.keptId)
         ? {
-            _tag: "Range",
-            channelId: params.channelId as ChannelId,
-            start,
-            end,
-            from: startAt(params.from, "start"),
+            _tag: "Kept",
+            keptId: params.keptId as KeptShowId,
+            ...range,
+            from: startAt(params.from, "resume"),
           }
         : undefined;
     }
@@ -105,8 +123,27 @@ export const playerParams = (target: PlayTarget): Record<string, string> => {
         end: String(target.end),
         from: target.from,
       };
+    case "Kept":
+      return {
+        kind: "kept",
+        keptId: target.keptId,
+        channelId: target.channelId,
+        start: String(target.start),
+        end: String(target.end),
+        from: target.from,
+      };
   }
 };
+
+/** Goes on with a kept show at its saved place. */
+export const keptTarget = (show: KeptShow): PlayTarget => ({
+  _tag: "Kept",
+  keptId: show.id,
+  channelId: show.channelId,
+  start: epochMs(show.from),
+  end: epochMs(show.to),
+  from: "resume",
+});
 
 /** The player route's target for what the domain picked to play (`playTargetFor`). */
 export const routeTarget = (picked: PickedTarget): PlayTarget => {
@@ -256,14 +293,16 @@ export const sessionRequest = (
       ? { _tag: "Live", channelId: target.channelId }
       : target._tag === "Recording"
         ? { _tag: "Recording", recordingId: target.recordingId }
-        : {
-            _tag: "Range",
-            channelId: target.channelId,
-            range: {
-              start: DateTime.makeUnsafe(target.start),
-              end: DateTime.makeUnsafe(target.end),
+        : target._tag === "Kept"
+          ? { _tag: "Kept", keptId: target.keptId }
+          : {
+              _tag: "Range",
+              channelId: target.channelId,
+              range: {
+                start: DateTime.makeUnsafe(target.start),
+                end: DateTime.makeUnsafe(target.end),
+              },
             },
-          },
   capabilities,
   quality,
   network,

@@ -1,6 +1,7 @@
 import {
   epochMs,
   type GuideEntry,
+  type KeptShow,
   programmeAt,
   type ProgrammeId,
   rowsByChannel,
@@ -52,6 +53,17 @@ export const playingSubject = (input: {
   const entry = programmeAt(row, input.atMs);
   return entry === undefined ? undefined : { ...entry, programmeId: entry.id };
 };
+
+/** A kept show by what was kept of it, once the guide no longer has it. */
+export const keptSubject = (show: KeptShow | undefined): ReturnType<typeof playingSubject> =>
+  show?.title === undefined
+    ? undefined
+    : {
+        title: show.title,
+        ...(show.subtitle === undefined ? {} : { subtitle: show.subtitle }),
+        start: show.from,
+        end: show.to,
+      };
 
 /** The title and the line under it for the programme playing on `channelName`. */
 export const nowPlaying = (

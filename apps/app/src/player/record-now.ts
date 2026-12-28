@@ -64,7 +64,7 @@ export type PlayerRecord =
 
 /**
  * The Record control for what the player plays, or undefined (none shown): a profile that may
- * not record, a captured range (it has ended), a finished recording, or a live channel with no
+ * not record, a captured range or kept show, a finished recording, or a live channel with no
  * programme on air at the playhead. A recording being played is the control's while it runs.
  */
 export const playerRecord = (input: {
@@ -79,7 +79,7 @@ export const playerRecord = (input: {
 }): PlayerRecord | undefined => {
   if (!input.mayRecord) return undefined;
   const { target } = input;
-  if (target._tag === "Range") return undefined;
+  if (target._tag === "Range" || target._tag === "Kept") return undefined;
   if (target._tag === "Recording") {
     const { playing } = input;
     if (playing?.state !== "recording") return undefined;

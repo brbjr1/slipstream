@@ -14,6 +14,7 @@ import type {
   CollectionId,
   DeviceId,
   PlaybackSessionId,
+  KeptShowId,
   ProgrammeId,
   RecordingId,
   RuleId,
@@ -201,6 +202,13 @@ export const apiQueries = (runtime: ApiRuntime) => ({
       runtime,
       queryKeys.continueWatching,
       Effect.flatMap(Api, (api) => api.playback.continueWatching()),
+    ),
+  /** The paused shows kept for this profile, the newest pause first. */
+  kept: () =>
+    apiQuery(
+      runtime,
+      queryKeys.kept,
+      Effect.flatMap(Api, (api) => api.playback.kept()),
     ),
   /**
    * What the record sheet offers for one programme and this profile: the default extra time and
@@ -427,6 +435,23 @@ export const apiActions = {
   /** Stores this profile's resume position and watched flag for a recording. */
   saveProgress: (progress: PlaybackProgress) =>
     Effect.flatMap(Api, (api) => api.playback.saveState({ payload: progress })),
+  /** Reports a long pause of live TV; `null` where the house keeps no paused shows. */
+  keepPaused: (channelId: ChannelId, spotMs: number) =>
+    Effect.flatMap(Api, (api) =>
+      api.playback.keepPaused({ payload: { channelId, spot: DateTime.makeUnsafe(spotMs) } }),
+    ),
+  /** Asks how to go on after a kept pause: live, or with the kept show. */
+  continueKept: (keptShowId: KeptShowId) =>
+    Effect.flatMap(Api, (api) => api.playback.continueKept({ params: { keptShowId } })),
+  saveKeptSpot: (keptShowId: KeptShowId, spotMs: number) =>
+    Effect.flatMap(Api, (api) =>
+      api.playback.saveKeptSpot({
+        params: { keptShowId },
+        payload: { spot: DateTime.makeUnsafe(spotMs) },
+      }),
+    ),
+  removeKept: (keptShowId: KeptShowId) =>
+    Effect.flatMap(Api, (api) => api.playback.removeKept({ params: { keptShowId } })),
   /** Marks recordings watched or unwatched for this profile, each from the start. */
   markRecordings: (recordingIds: readonly RecordingId[], watched: boolean) =>
     Effect.flatMap(Api, (api) =>

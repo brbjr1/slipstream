@@ -33,6 +33,15 @@ describe("player params", () => {
       { _tag: "Live", channelId: "f1" as never, from: "start" },
       { _tag: "Recording", recordingId: "r1" as never, from: "resume" },
       { _tag: "Range", channelId: "f1" as never, start: 1000, end: 2000, from: "start" },
+      { _tag: "Live", channelId: "f1" as never, from: "programme" },
+      {
+        _tag: "Kept",
+        keptId: "k1" as never,
+        channelId: "f1" as never,
+        start: 1000,
+        end: 2000,
+        from: "resume",
+      },
     ];
     for (const target of targets) expect(parsePlayerParams(playerParams(target))).toEqual(target);
   });
@@ -45,6 +54,9 @@ describe("player params", () => {
     expect(parsePlayerParams({ kind: "live" })).toBeUndefined();
     expect(
       parsePlayerParams({ kind: "range", channelId: "c", start: "5", end: "1" }),
+    ).toBeUndefined();
+    expect(
+      parsePlayerParams({ kind: "kept", channelId: "c", start: "1", end: "5" }),
     ).toBeUndefined();
     expect(parsePlayerParams({})).toBeUndefined();
   });
