@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { keepBufferLabel, keepRunningLabel } from "./live-keep-text.ts";
+import { keepBufferLabel, keepPausedLabel, keepRunningLabel } from "./live-keep-text.ts";
 import { setLocale } from "./runtime.ts";
 
 afterEach(() => setLocale("en"));
@@ -20,5 +20,6 @@ describe("live keep labels", () => {
     setLocale("de");
     expect(keepRunningLabel("programmeEnd")).toBe("Bis die Sendung endet");
     expect(keepBufferLabel(0)).toBe("Nicht behalten");
+    expect(keepPausedLabel(7)).toBe("7 Tage");
   });
 });

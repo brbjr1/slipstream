@@ -242,8 +242,11 @@ const makeSettings = Effect.gen(function* () {
 
   const saveLive = Effect.fn("Settings.saveLive")(function* (actor: User, input: LiveKeep) {
     yield* requireAdmin(actor);
-    yield* store(LIVE_KEY, Schema.encodeSync(LiveJson)(input));
-    return input;
+    // An app from before `keepPausedDays` saves without it, which must not switch it off.
+    const { keepPausedDays } = yield* loadLiveKeep(read);
+    const next = { ...(keepPausedDays === undefined ? {} : { keepPausedDays }), ...input };
+    yield* store(LIVE_KEY, Schema.encodeSync(LiveJson)(next));
+    return next;
   });
 
   return {

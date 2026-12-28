@@ -11,3 +11,7 @@ export const keepRunningLabel = (keep: KeepRunning): string =>
 /** The words for how long the rewind buffer stays after a channel stopped: "1 h", "Don’t keep". */
 export const keepBufferLabel = (minutes: number): string =>
   minutes === 0 ? m.rec_keep_buffer_off() : m.rec_keep_duration({ minutes });
+
+/** The words for how long a paused show is kept: "7 days", "Off". */
+export const keepPausedLabel = (days: number): string =>
+  days === 0 ? m.rec_keep_paused_off() : m.rec_keep_paused_days({ days });

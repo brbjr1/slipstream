@@ -621,6 +621,17 @@ describe("recording settings and record options", () => {
     }
     expect((await admin.request("GET", "/api/settings/live")).json).toEqual(next);
   });
+
+  it("keeps the days for a paused show when an app that doesn't know them saves", async () => {
+    const saved = { keepRunning: 1, keepBufferMinutes: 60, keepPausedDays: 7 };
+    expect((await admin.request("PUT", "/api/settings/live", saved)).json).toEqual(saved);
+    const older = { keepRunning: 5, keepBufferMinutes: 60 };
+    const after = { ...older, keepPausedDays: 7 };
+    expect((await admin.request("PUT", "/api/settings/live", older)).json).toEqual(after);
+    expect((await lisa.request("GET", "/api/settings/live")).json).toEqual(after);
+    const off = { ...older, keepPausedDays: 0 };
+    expect((await admin.request("PUT", "/api/settings/live", off)).json).toEqual(off);
+  });
 });
 
 describe("artwork", () => {

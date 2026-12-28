@@ -108,6 +108,7 @@ const startEarly = () => selectTrigger(document, "Start early");
 const running = () =>
   selectTrigger(document, "Keep a channel running after the last viewer leaves");
 const buffer = () => selectTrigger(document, "Keep the rewind buffer after it stops");
+const paused = () => selectTrigger(document, "Keep a paused show");
 
 describe("Recording defaults", () => {
   it("saves a changed value on its own shortly after", async () => {
@@ -145,6 +146,20 @@ describe("Recording defaults", () => {
         keepRunning: "programmeEnd",
         keepBufferMinutes: 0,
       }),
+    );
+  });
+
+  it("keeps a paused show only once days are picked, leaving the rest as it was", async () => {
+    const view = await mountWithMock(<RecordingSection />);
+    cleanup = view.cleanup;
+    await view.waitFor(() => expect(paused()?.disabled).toBe(false));
+    expect(selectedText(paused())).toBe("Off");
+    expect(await optionLabels(paused())).toEqual(["Off", "1 day", "3 days", "7 days", "30 days"]);
+    const before = view.server.data.household.live;
+    await pickOption(paused(), "7 days");
+    await view.settle(autosaveDelay + 200);
+    await view.waitFor(() =>
+      expect(view.server.data.household.live).toEqual({ ...before, keepPausedDays: 7 }),
     );
   });
 });

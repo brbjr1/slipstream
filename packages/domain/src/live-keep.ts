@@ -20,6 +20,13 @@ export type KeepRunning = typeof KeepRunning.Type;
 export const LiveKeep = Schema.Struct({
   keepRunning: KeepRunning,
   keepBufferMinutes: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 24 * 60 })),
+  /**
+   * How many days a show paused for long is kept to be finished later; 0 or absent: not at all.
+   * Optional, so an app that doesn't know it can still save the others.
+   */
+  keepPausedDays: Schema.optionalKey(
+    Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 30 })),
+  ),
 }).annotate({ identifier: "LiveKeep" });
 export type LiveKeep = typeof LiveKeep.Type;
 
@@ -32,6 +39,9 @@ export const keepRunningChoices: readonly KeepRunning[] = [1, 5, 10, 15, 30, 60,
 /** The choices the settings offer for {@link LiveKeep.keepBufferMinutes}, 0 meaning off. */
 export const keepBufferChoices: readonly number[] = [0, 15, 30, 60, 120, 240, 480, 720, 1440];
 
+/** The choices the settings offer for {@link LiveKeep.keepPausedDays}, 0 meaning off. */
+export const keepPausedChoices: readonly number[] = [0, 1, 3, 7, 30];
+
 /** A keep-running choice back from its picker value (`String(choice)`). */
 export const keepRunningFromValue = (value: string): KeepRunning =>
   value === "programmeEnd" ? "programmeEnd" : Number(value);
@@ -40,11 +50,16 @@ export const keepRunningFromValue = (value: string): KeepRunning =>
 export const keepRunningChoicesWith = (saved: KeepRunning): readonly KeepRunning[] =>
   keepRunningChoices.includes(saved) ? keepRunningChoices : [...keepRunningChoices, saved];
 
+const withSaved = (choices: readonly number[], saved: number): readonly number[] =>
+  choices.includes(saved) ? choices : [...choices, saved].toSorted((a, b) => a - b);
+
 /** The kept-buffer choices to offer: a value saved outside the steps shows in its place. */
 export const keepBufferChoicesWith = (saved: number): readonly number[] =>
-  keepBufferChoices.includes(saved)
-    ? keepBufferChoices
-    : [...keepBufferChoices, saved].toSorted((a, b) => a - b);
+  withSaved(keepBufferChoices, saved);
+
+/** The paused-show choices to offer: a value saved outside the steps shows in its place. */
+export const keepPausedChoicesWith = (saved: number): readonly number[] =>
+  withSaved(keepPausedChoices, saved);
 
 /** "Until the programme ends" never keeps a channel running longer than this. */
 export const PROGRAMME_LINGER_MAX_MS = 4 * HOUR;

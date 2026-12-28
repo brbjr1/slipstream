@@ -4,6 +4,8 @@ import {
   initialLiveKeep,
   keepBufferChoices,
   keepBufferChoicesWith,
+  keepPausedChoices,
+  keepPausedChoicesWith,
   keepRunningChoices,
   keepRunningChoicesWith,
   keepRunningFromValue,
@@ -49,8 +51,15 @@ describe("LiveKeep", () => {
     }
   });
 
+  it("reads a value saved without the days for a paused show, and every offered choice", () => {
+    expect(decode({ keepRunning: 1, keepBufferMinutes: 0 }).keepPausedDays).toBeUndefined();
+    for (const keepPausedDays of keepPausedChoices)
+      expect(decode({ ...initialLiveKeep, keepPausedDays }).keepPausedDays).toBe(keepPausedDays);
+  });
+
   it("refuses values outside the ranges", () => {
     const valid = Schema.is(LiveKeep);
+    expect(valid({ ...initialLiveKeep, keepPausedDays: 31 })).toBe(false);
     expect(valid({ keepRunning: 0, keepBufferMinutes: 60 })).toBe(false);
     expect(valid({ keepRunning: 61, keepBufferMinutes: 60 })).toBe(false);
     expect(valid({ keepRunning: 2.5, keepBufferMinutes: 60 })).toBe(false);
@@ -71,5 +80,7 @@ describe("the settings' keep choices", () => {
     expect(keepRunningChoicesWith(7)).toEqual([...keepRunningChoices, 7]);
     expect(keepBufferChoicesWith(60)).toBe(keepBufferChoices);
     expect(keepBufferChoicesWith(90)).toEqual([0, 15, 30, 60, 90, 120, 240, 480, 720, 1440]);
+    expect(keepPausedChoicesWith(7)).toBe(keepPausedChoices);
+    expect(keepPausedChoicesWith(14)).toEqual([0, 1, 3, 7, 14, 30]);
   });
 });

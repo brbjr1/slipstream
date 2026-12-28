@@ -8145,6 +8145,11 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 1440
+          },
+          "keepPausedDays": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 30
           }
         },
         "required": [

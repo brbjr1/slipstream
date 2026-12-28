@@ -31,6 +31,12 @@ export const settings = defineArea({
     rec_keep_programme_end: "Until the programme ends",
     rec_keep_buffer_off: "Don’t keep",
     rec_keep_duration: (p: { minutes: number }, f: F) => f.duration(p.minutes * 60),
+    rec_keep_paused: "Keep a paused show",
+    rec_keep_paused_off: "Off",
+    rec_keep_paused_days: (p: { days: number }, f: F) =>
+      f.plural(p.days, { one: "# day", other: "# days" }),
+    rec_keep_paused_note:
+      "Someone who pauses live TV can finish that show later, then continues with what is on now, from its start. The channel keeps running meanwhile.",
     rec_live_note:
       "Coming back within this time, you can rewind to where you were. A recording or another channel can always take the stream of a channel nobody watches.",
     channel_logo_remove: "Use the automatic logo",
@@ -291,6 +297,11 @@ export const settings = defineArea({
     rec_keep_programme_end: "Bis die Sendung endet",
     rec_keep_buffer_off: "Nicht behalten",
     rec_keep_duration: (p, f) => f.duration(p.minutes * 60),
+    rec_keep_paused: "Pausierte Sendung behalten",
+    rec_keep_paused_off: "Aus",
+    rec_keep_paused_days: (p, f) => f.plural(p.days, { one: "# Tag", other: "# Tage" }),
+    rec_keep_paused_note:
+      "Wer Live-TV pausiert, kann die Sendung später zu Ende sehen und danach mit der laufenden von Anfang an weitermachen. Der Sender läuft so lange weiter.",
     rec_live_note:
       "Wer in dieser Zeit zurückkommt, kann bis dorthin zurückspulen, wo er war. Eine Aufnahme oder ein anderer Sender kann den Stream eines Senders, den niemand schaut, jederzeit übernehmen.",
     channel_logo_remove: "Automatisches Logo",
@@ -546,6 +557,7 @@ export const settings = defineArea({
     channel_visible: { name: "Sky Sport F1" },
     rec_minutes: { minutes: 10 },
     rec_keep_duration: { minutes: 90 },
+    rec_keep_paused_days: { days: 7 },
     rec_override_remove: { name: "Sport" },
     profile_you: { name: "Jonas" },
     profile_tone: { tone: "Teal" },
