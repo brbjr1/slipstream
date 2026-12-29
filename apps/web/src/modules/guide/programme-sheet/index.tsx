@@ -14,11 +14,13 @@ import {
   type RecordOptions,
   recordSheetState,
   type RepeatAiring,
+  type ResolveOption,
   type Rule,
   type RuleId,
   scheduleConflictFor,
   seriesRule,
   positionOrigin,
+  shortenedPadding,
 } from "@slipstream/domain";
 import { m, pathLabels } from "@slipstream/i18n";
 import { useHouseholdTimeZone, useQueries, useRuleOffer } from "~/api/hooks.ts";
@@ -401,6 +403,20 @@ function SheetBody({
     }
   };
 
+  // A way out of the conflict: one still to come is skipped, one that only overlaps with its
+  // extra time ends early and keeps recording until then.
+  const resolve = async (option: ResolveOption<RecordingEntry>) => {
+    const { id, title } = option.entry;
+    if (option.kind === "skip") return skip(id, title);
+    try {
+      await updateRecording.mutateAsync({ id, update: { padding: shortenedPadding(option) } });
+      toast({ title: m.library_shortened_toast({ title, at: new Date(option.endAt) }) });
+      await invalidate();
+    } catch {
+      fail();
+    }
+  };
+
   // "Record the repeat instead": a one-off of the later airing the server picked, then this one
   // gives way. It is the same episode, so it goes by this programme's title.
   const recordRepeatInstead = async (self: RecordingEntry["id"], repeat: RepeatAiring) => {
@@ -737,8 +753,12 @@ function SheetBody({
                   entries={entries}
                   repeat={state.kind === "scheduled" ? options.repeatAiring : undefined}
                   dayAt={dayAt}
-                  repeatBusy={createRecording.isPending || deleteRecording.isPending}
-                  onSkip={(id, title) => void skip(id, title)}
+                  busy={
+                    createRecording.isPending ||
+                    deleteRecording.isPending ||
+                    updateRecording.isPending
+                  }
+                  onResolve={(option) => void resolve(option)}
                   onRepeat={(repeat) => void recordRepeatInstead(status.recordingId, repeat)}
                   onAll={() => overlay.leaveTo({ to: "/recordings/scheduled" })}
                 />

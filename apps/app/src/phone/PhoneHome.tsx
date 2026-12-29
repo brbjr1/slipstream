@@ -22,6 +22,7 @@ import { useNow } from "../ui/use-now.ts";
 import { Thumb } from "./Thumb.tsx";
 import { EmptyState } from "./EmptyState.tsx";
 import { HomeSkeleton, OnNowBones } from "./PhoneSkeletons.tsx";
+import { newSourceHref } from "../routes.ts";
 
 /**
  * Phone home (the TV's home for one hand): the running recording leads with its picture and
@@ -34,7 +35,7 @@ export const PhoneHome = () => {
   const insets = useSafeAreaInsets();
   const { wide, width } = useFrame();
   const now = useNow(30_000);
-  const { model, recordings, loading, onNowLoading, error, retry } = useHome(now);
+  const { model, recordings, setup, loading, onNowLoading, error, retry } = useHome(now);
   const todo = useTodoSheet(now);
   const keptSheet = useKeptSheet(model.kept);
   // The guide's first day loads while Home shows, so the Guide tab opens with its programmes.
@@ -44,7 +45,7 @@ export const PhoneHome = () => {
   if (error !== null) {
     return (
       <StatusScreen
-        title={m.error_unexpected()}
+        title={m.home_error_title()}
         actions={<FocusButton label={m.action_try_again()} onPress={retry} />}
       />
     );
@@ -88,7 +89,8 @@ export const PhoneHome = () => {
           </View>
         </View>
         {hero === undefined ? (
-          // Nothing recorded, running or coming: the way to the guide, where recording starts.
+          // Nothing recorded, running or coming: the way to the guide, where recording starts, or
+          // without a source (and so without a guide) to adding one.
           <View
             style={{
               marginHorizontal: side,
@@ -97,19 +99,35 @@ export const PhoneHome = () => {
               borderColor: colors.line,
             }}
           >
-            <EmptyState
-              title={m.recordings_empty()}
-              body={m.recordings_empty_hint()}
-              action={
-                <FocusButton
-                  label={m.action_open_guide()}
-                  icon="guide"
-                  variant="primary"
-                  size={0.95}
-                  onPress={() => router.navigate("/guide")}
-                />
-              }
-            />
+            {setup.noSource ? (
+              <EmptyState
+                title={m.home_title_onboarding()}
+                action={
+                  setup.mayAdd ? (
+                    <FocusButton
+                      label={m.home_add_source()}
+                      variant="primary"
+                      size={0.95}
+                      onPress={() => router.push(newSourceHref)}
+                    />
+                  ) : undefined
+                }
+              />
+            ) : (
+              <EmptyState
+                title={m.recordings_empty()}
+                body={m.recordings_empty_hint()}
+                action={
+                  <FocusButton
+                    label={m.action_open_guide()}
+                    icon="guide"
+                    variant="primary"
+                    size={0.95}
+                    onPress={() => router.navigate("/guide")}
+                  />
+                }
+              />
+            )}
           </View>
         ) : (
           <View
@@ -201,7 +219,14 @@ export const PhoneHome = () => {
                     }
                   />
                 )}
-                {hero.kind === "next" ? null : (
+                {hero.kind === "next" ? (
+                  <FocusButton
+                    label={m.home_recording_options()}
+                    variant="primary"
+                    size={0.95}
+                    onPress={() => todo.open(hero.recordingId)}
+                  />
+                ) : (
                   <FocusButton
                     label={m.player_from_start()}
                     icon="start"

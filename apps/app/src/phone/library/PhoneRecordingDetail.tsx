@@ -9,6 +9,7 @@ import { useState } from "react";
 import { Alert, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { problemLine } from "../../data/recording-text.ts";
+import { RecordingSheet } from "../../recordings/RecordingSheet.tsx";
 import { playRows, useRecordingActions } from "../../recordings/use-recording-actions.ts";
 import { useDetailPicture, useFrame } from "../../theme/frame.ts";
 import { useTheme } from "../../theme/theme.ts";
@@ -52,9 +53,11 @@ const Detail = ({
   const move = useMoveToCollection(entry);
   const marking = useMarkWatched([entry], false);
   const [moving, setMoving] = useState(false);
+  const [options, setOptions] = useState(false);
   const rows = playRows(entry, now);
   const problem = problemLine(entry, all, now);
   const running = entry.state === "recording";
+  const scheduled = entry.state === "scheduled";
   const side = 1.1 * em;
   const { marks, watched } = captureMarks(entry, now);
   const askDelete = () =>
@@ -227,13 +230,16 @@ const Detail = ({
             onPress={() => setMoving(true)}
           />
         ) : null}
-        <ActionRow
-          icon="lock"
-          title={entry.protected ? m.library_unprotect() : m.library_protect()}
-          trailing={entry.protected ? "check" : undefined}
-          onPress={protect}
-        />
-        {marking.rows.map((row) => (
+        {/* Nothing was captured: there is nothing to keep. */}
+        {!scheduled && (entry.protected || problem?.failed !== true) ? (
+          <ActionRow
+            icon="lock"
+            title={entry.protected ? m.library_unprotect() : m.library_protect()}
+            trailing={entry.protected ? "check" : undefined}
+            onPress={protect}
+          />
+        ) : null}
+        {(scheduled ? [] : marking.rows).map((row) => (
           <ActionRow
             key={row.mark}
             icon={row.icon}
@@ -242,8 +248,32 @@ const Detail = ({
             onPress={() => marking.mark(row)}
           />
         ))}
-        <ActionRow icon="delete" title={m.library_delete_ask()} tone="danger" onPress={askDelete} />
+        {scheduled ? (
+          // Nothing to keep or delete yet: whether and how it records.
+          <ActionRow
+            icon="clock"
+            title={m.home_recording_options()}
+            trailing="chevron"
+            onPress={() => setOptions(true)}
+          />
+        ) : (
+          <ActionRow
+            icon="delete"
+            title={m.library_delete_ask()}
+            tone="danger"
+            onPress={askDelete}
+          />
+        )}
       </View>
+      {options ? (
+        <RecordingSheet
+          entry={entry}
+          entries={all}
+          channelName={channelName}
+          onClose={() => setOptions(false)}
+          onSkipped={() => router.back()}
+        />
+      ) : null}
       {moving ? (
         <PickerSheet
           title={m.library_move_title()}
@@ -267,7 +297,7 @@ const Detail = ({
  * A recording's page on a phone (the web's recording page): its picture across the top, the
  * title, one quiet line, the problem when it has one, how far it is captured and watched, the
  * ways to watch, the description, then the show it belongs to, Move to a collection, Protect
- * and Delete.
+ * and Delete, or the recording options while it is scheduled.
  */
 export const PhoneRecordingDetail = ({ id }: { readonly id: string }) => {
   const { colors } = useTheme();

@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { storageWith } from "@slipstream/api";
-import { problemChains } from "@slipstream/domain";
 import { useQueries } from "~/api/hooks.ts";
+import { useIssues } from "~/modules/home/use-issues.ts";
 import { formatBytes } from "~/i18n/formats.ts";
 import { m } from "@slipstream/i18n";
 import { PageHeader, TabLinks } from "~/ui/page.tsx";
@@ -44,11 +44,13 @@ function FreeSpace({ shown }: { shown: boolean }) {
 
 /**
  * The Recordings page head: title, the admin's storage meter, and the Library / Scheduled /
- * Problems tabs. The counts come from the one recordings list (SPEC §7.9).
+ * Problems tabs. Scheduled counts the recordings list, Problems the one issue list (SPEC §7.9).
  */
 export function RecordingsHeader({ data }: { data: LibraryData }) {
   const scheduled = data.recordings.filter((entry) => entry.state === "scheduled").length;
-  const problems = problemChains(data.recordings).length;
+  const { count: problems } = useIssues();
+  // The list failed and nothing is kept of it: neither count is known.
+  const unknown = data.error && data.recordings.length === 0;
   return (
     <>
       <PageHeader
@@ -59,12 +61,16 @@ export function RecordingsHeader({ data }: { data: LibraryData }) {
         label={m.library_tabs_label()}
         tabs={[
           { label: m.recordings_tab_library(), to: "/recordings" },
-          { label: m.library_title_scheduled(), to: "/recordings/scheduled", count: scheduled },
+          {
+            label: m.library_title_scheduled(),
+            to: "/recordings/scheduled",
+            count: unknown ? null : scheduled,
+          },
           {
             label: m.recordings_tab_problems(),
             to: "/recordings/problems",
-            count: problems,
-            ...(problems > 0 ? { tone: "warn" as const } : {}),
+            count: unknown ? null : problems,
+            ...(!unknown && problems > 0 ? { tone: "warn" as const } : {}),
           },
         ]}
       />
