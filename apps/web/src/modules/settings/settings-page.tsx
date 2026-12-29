@@ -159,7 +159,10 @@ export function SettingsPage({ section, me }: { section: SettingsSection; me: Us
   const queries = useQueries();
   const channels = useQuery(queries.channels());
   const collections = useQuery(queries.collections());
+  const profile = useQuery(queries.myProfile());
   const groups = settingsGroups(me.role);
+  // The profile's groups show once both are read, above the last line: it waits, or it would move.
+  const growing = section === "profile" && (channels.isPending || profile.isPending);
   const channelList = channels.data ?? [];
   const collectionList = collections.data ?? [];
   return (
@@ -182,7 +185,7 @@ export function SettingsPage({ section, me }: { section: SettingsSection; me: Us
           {section === "profile" ? (
             <ProfileSection me={me} channels={channelList} collections={collectionList} />
           ) : null}
-          <ServerLine />
+          {growing ? null : <ServerLine />}
         </div>
       </div>
     </Wrap>

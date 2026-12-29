@@ -107,6 +107,12 @@ const slowAlone = (seeded: Seeded) => [
     routes: ["/", "/recordings/scheduled", "/settings/sources"],
   },
   {
+    // The groups on this page come with the channels, above its last line.
+    name: "/api/channels",
+    matches: (path: string) => path === "/api/channels",
+    routes: ["/settings/profile"],
+  },
+  {
     name: "recording detail",
     matches: (path: string) => path === `/api/recordings/${seeded.running.id}`,
     routes: [`/recordings/r/${seeded.running.id}`],
