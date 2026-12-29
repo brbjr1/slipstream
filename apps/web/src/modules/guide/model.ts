@@ -1,4 +1,10 @@
-import { type GuideDay, timeOnDay, type Weekday } from "@slipstream/domain";
+import {
+  type Channel,
+  channelNumberLabel,
+  type GuideDay,
+  timeOnDay,
+  type Weekday,
+} from "@slipstream/domain";
 
 /*
  * Pure guide logic (SPEC §8.2): days, slots, cell placement in pixels, markers and
@@ -129,12 +135,29 @@ export const pixelsPerMinute = (desktop: boolean): number => (desktop ? 5 : 4);
 const wideColumnWidth = 208;
 const narrowColumnWidth = 96;
 
+/** What the channel columns leave for a number, px: two digits. */
+const plainNumberWidth = 16;
+/** One digit of a channel number at its 12 px, rounded up, px. */
+const digitWidth = 7.7;
+
+/** How many characters the longest channel number has ("102.1" is five). */
+export const longestNumber = (channels: readonly Pick<Channel, "number" | "subNumber">[]): number =>
+  channels.reduce((most, channel) => Math.max(most, channelNumberLabel(channel).length), 0);
+
+/** The width a channel's number gets for numbers of up to `characters`, px. */
+export const numberWidth = (characters: number): number =>
+  Math.max(plainNumberWidth, Math.ceil(characters * digitWidth));
+
 /**
  * Channel column width: the wide column with names from 1100 px; below that and in short
  * landscape the narrow column with number and logo only (the name stays in the row's label).
+ * Numbers longer than two digits widen it, so logo and name keep their room.
  */
-export const channelColumnWidth = (desktop: boolean, short: boolean): number =>
-  desktop && !short ? wideColumnWidth : narrowColumnWidth;
+export const channelColumnWidth = (
+  desktop: boolean,
+  short: boolean,
+  number = plainNumberWidth,
+): number => (desktop && !short ? wideColumnWidth : narrowColumnWidth) + number - plainNumberWidth;
 
 /** Whether the channel column is the narrow one, number and logo without the name. */
 export const narrowChannelColumn = (desktop: boolean, short: boolean): boolean =>
