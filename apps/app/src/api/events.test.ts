@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Exit, Fiber, Stream } from "effect";
 import { TestClock } from "effect/testing";
-import { QueryClient } from "@tanstack/react-query";
+import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import {
   applyCacheUpdate,
   cacheUpdateFor,
@@ -9,6 +9,7 @@ import {
   invalidationsFor,
   liveCacheUpdates,
   parseServerEvent,
+  refetchStale,
   serverEvents,
   TokenRevoked,
   type SseHandlers,
@@ -207,11 +208,30 @@ describe("RecordingRemoved", () => {
     client.setQueryData(queryKeys.recordings, entries);
     client.setQueryData(queryKeys.recording("r1"), entries[0]);
     client.setQueryData(queryKeys.recording("r2"), entries[1]);
-    await applyCacheUpdate(client, update);
+    await refetchStale(client, applyCacheUpdate(client, update));
     expect(client.getQueryData(queryKeys.recordings)).toEqual([{ id: "r2" }]);
     expect(client.getQueryData(queryKeys.recording("r1"))).toBeUndefined();
     expect(client.getQueryData(queryKeys.recording("r2"))).toEqual({ id: "r2" });
     expect(client.getQueryState(queryKeys.recordings)?.isInvalidated).toBe(true);
+    client.clear();
+  });
+
+  it("stays away when an older reload answers after the event", async () => {
+    if (removed === undefined) return;
+    const update = cacheUpdateFor(removed, false);
+    if (update === undefined) return;
+    const client = new QueryClient();
+    const entries = [{ id: "r1" }, { id: "r2" }];
+    client.setQueryData(queryKeys.recordings, entries);
+    const { promise, resolve } = Promise.withResolvers<typeof entries>();
+    const reload = client
+      .fetchQuery({ queryKey: queryKeys.recordings, queryFn: () => promise })
+      .catch(() => undefined);
+    applyCacheUpdate(client, update);
+    resolve(entries);
+    await reload;
+    await promise;
+    expect(client.getQueryData(queryKeys.recordings)).toEqual([{ id: "r2" }]);
     client.clear();
   });
 });
@@ -227,11 +247,34 @@ describe("CaptureChanged", () => {
       { id: "a", state: "completed", channelId: "one" },
       { id: "b", state: "recording", channelId: "two" },
     ]);
-    await applyCacheUpdate(client, update);
+    await refetchStale(client, applyCacheUpdate(client, update));
     expect(stale()).toBe(false);
     client.setQueryData(queryKeys.recordings, [{ id: "a", state: "recording", channelId: "one" }]);
-    await applyCacheUpdate(client, update);
+    await refetchStale(client, applyCacheUpdate(client, update));
     expect(stale()).toBe(true);
+    client.clear();
+  });
+});
+
+describe("refetchStale", () => {
+  it("refetches what is on screen once, however many events of a burst name it", async () => {
+    const client = new QueryClient();
+    let asked = 0;
+    const observer = new QueryObserver(client, {
+      queryKey: queryKeys.recordings,
+      queryFn: () => {
+        asked += 1;
+        return [];
+      },
+      staleTime: Number.POSITIVE_INFINITY,
+      initialData: [],
+    });
+    const leave = observer.subscribe(() => undefined);
+    const event = { _tag: "RecordingChanged", recordingId: "r", state: "scheduled" } as never;
+    const burst = Array.from({ length: 70 }, () => invalidationsFor(event, false)).flat();
+    await refetchStale(client, burst);
+    expect(asked).toBe(1);
+    leave();
     client.clear();
   });
 });
