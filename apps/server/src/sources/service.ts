@@ -3,6 +3,7 @@
  * guide with `@slipstream/sources` and stores streams, guide channels and the cleaned guide.
  * A background loop refreshes every enabled source when its interval is up.
  */
+import { join } from "node:path";
 import { and, asc, eq, inArray, notInArray, sql } from "drizzle-orm";
 import { Clock, Context, Duration, Effect, Layer, Schedule, Semaphore } from "effect";
 import {
@@ -54,7 +55,9 @@ import {
 import { EventBus } from "../events.ts";
 import {
   addStreamsAsChannels,
+  applySourceNumbers,
   attachByGuide,
+  liveChannel,
   loadGuideIcons,
   matchableChannels,
   toChannel,
@@ -263,6 +266,7 @@ const makeSources = Effect.gen(function* () {
   const adapter = yield* M3uXmltvSource;
   const bus = yield* EventBus;
   const box = yield* SecretBox;
+  const { configDir } = yield* ServerConfig;
   // Imports are writer-bound anyway; one at a time keeps scheduled and manual refreshes apart.
   const refreshLock = yield* Semaphore.make(1);
 
@@ -284,7 +288,19 @@ const makeSources = Effect.gen(function* () {
           .pipe(Effect.mapError((error) => toFailure(error)))
       : source.config._tag === "HdHomeRun"
         ? adapter
-            .refreshHdHomeRun(adapterConfig({ playlistUrl: source.config.deviceUrl }, source))
+            .refreshHdHomeRun(
+              adapterConfig(
+                {
+                  playlistUrl: source.config.deviceUrl,
+                  ...opt("guideUrl", source.config.guideUrl),
+                  // The domain allows a plain name only, so it stays inside the folder.
+                  ...(source.config.guideFile === undefined
+                    ? {}
+                    : { guideFile: join(configDir, "guides", source.config.guideFile) }),
+                },
+                source,
+              ),
+            )
             .pipe(Effect.mapError((error) => toFailure(error)))
         : Effect.fail({
             error: new SourceFailed({ reason: "invalidPlaylist" }),
@@ -402,6 +418,7 @@ const makeSources = Effect.gen(function* () {
             );
           }
         }
+        if (source.useSourceNumbers) yield* applySourceNumbers(tx, sourceId);
         yield* tx
           .update(sources)
           .set({ health: "ok", lastRefreshAt: now, reviewedAt })
@@ -478,6 +495,7 @@ const makeSources = Effect.gen(function* () {
       lastRefreshAt: null,
       reviewedAt: null,
       autoAddNew: input.autoAddNew ?? false,
+      useSourceNumbers: input.useSourceNumbers ?? false,
     };
     yield* write.insert(sources).values(row).pipe(Effect.orDie);
     return viewSource(yield* sourceFromRow(box, row));
@@ -514,6 +532,7 @@ const makeSources = Effect.gen(function* () {
       guideCleanup: patch.guideCleanup ?? current.guideCleanup,
       enabled: patch.enabled ?? current.enabled,
       autoAddNew: patch.autoAddNew ?? current.autoAddNew ?? false,
+      useSourceNumbers: patch.useSourceNumbers ?? current.useSourceNumbers ?? false,
       ...opt("maxStreams", patch.maxStreams),
       ...opt("keptForRecordings", patch.keptForRecordings),
       ...opt("userAgent", patch.userAgent),
@@ -523,20 +542,27 @@ const makeSources = Effect.gen(function* () {
     };
     yield* validate(next);
     yield* write
-      .update(sources)
-      .set({
-        name: next.name,
-        ...sealedColumns(box, next),
-        refreshIntervalMinutes: next.refreshIntervalMinutes,
-        maxStreams: next.maxStreams ?? null,
-        keptForRecordings: next.keptForRecordings ?? null,
-        userAgent: next.userAgent ?? null,
-        headers: next.headers,
-        guideCleanup: next.guideCleanup,
-        enabled: next.enabled,
-        autoAddNew: next.autoAddNew ?? false,
-      })
-      .where(eq(sources.id, sourceId))
+      .transaction((tx) =>
+        Effect.gen(function* () {
+          yield* tx
+            .update(sources)
+            .set({
+              name: next.name,
+              ...sealedColumns(box, next),
+              refreshIntervalMinutes: next.refreshIntervalMinutes,
+              maxStreams: next.maxStreams ?? null,
+              keptForRecordings: next.keptForRecordings ?? null,
+              userAgent: next.userAgent ?? null,
+              headers: next.headers,
+              guideCleanup: next.guideCleanup,
+              enabled: next.enabled,
+              autoAddNew: next.autoAddNew ?? false,
+              useSourceNumbers: next.useSourceNumbers ?? false,
+            })
+            .where(eq(sources.id, sourceId));
+          if (next.useSourceNumbers === true) yield* applySourceNumbers(tx, sourceId);
+        }),
+      )
       .pipe(Effect.orDie);
     return viewSource(next);
   });
@@ -744,12 +770,17 @@ const makeSources = Effect.gen(function* () {
     addStreams: (actor: User, sourceId: string, streamIds: ReadonlyArray<string>) =>
       Effect.gen(function* () {
         yield* requireAdmin(actor);
-        yield* findRow(sourceId);
+        const source = yield* findRow(sourceId);
         const rows = yield* ownStreams(sourceId, streamIds);
         const result = yield* write
           .transaction((tx) =>
             Effect.gen(function* () {
-              return yield* addStreamsAsChannels(tx, rows);
+              const added = yield* addStreamsAsChannels(tx, rows);
+              if (!source.useSourceNumbers) return added;
+              yield* applySourceNumbers(tx, sourceId);
+              const created = new Set(added.created.map((row) => row.id));
+              const numbered = yield* tx.select().from(channels).where(liveChannel);
+              return { ...added, created: numbered.filter((row) => created.has(row.id)) };
             }),
           )
           .pipe(Effect.orDie);

@@ -29,11 +29,14 @@ export const toRewriteRules = (cleanup: GuideCleanup): Array<RewriteRule> =>
 
 /** Adapter settings for an M3U source, or for an HDHomeRun by its address. */
 export const adapterConfig = (
-  config: Omit<Extract<SourceConfig, { readonly _tag: "M3u" }>, "_tag">,
+  config: Omit<Extract<SourceConfig, { readonly _tag: "M3u" }>, "_tag"> & {
+    readonly guideFile?: string;
+  },
   source: Pick<Source, "userAgent" | "headers" | "secretHeaders" | "guideCleanup">,
 ): M3uXmltvConfig => ({
   playlistUrl: config.playlistUrl,
   ...(config.guideUrl === undefined ? {} : { guideUrl: config.guideUrl }),
+  ...(config.guideFile === undefined ? {} : { guideFile: config.guideFile }),
   ...(source.userAgent === undefined ? {} : { userAgent: source.userAgent }),
   headers: { ...source.headers, ...source.secretHeaders },
   removeDuplicates: source.guideCleanup.removeDuplicates,
@@ -183,4 +186,13 @@ export const programmeRow = (
 export const parseChannelNumber = (value: string | undefined): number | undefined => {
   const parsed = Number(value);
   return value !== undefined && Number.isInteger(parsed) && parsed >= 0 ? parsed : undefined;
+};
+
+/** A source's number in full: a whole one, or a broadcast channel's "2.1" (also "2-1"). */
+export const parseSourceNumber = (
+  value: string | null,
+): { readonly number: number; readonly subNumber: number | null } | undefined => {
+  const match = /^(\d{1,6})(?:[.-](\d{1,4}))?$/.exec(value?.trim() ?? "");
+  if (match === null) return undefined;
+  return { number: Number(match[1]), subNumber: Number(match[2] ?? 0) || null };
 };
