@@ -61,13 +61,13 @@ import { Transcoder } from "./transcode/service.ts";
 
 /** Every service, the recorder included, given a `ServerConfig`. */
 export const ServicesLive = Layer.mergeAll(Streams.layer, Programmes.layer, Recordings.layer).pipe(
+  Layer.provideMerge(KeptShows.layer),
   Layer.provideMerge(
     Layer.mergeAll(
       Channels.layer,
       Rules.layer,
       Collections.layer,
       Playback.layer,
-      KeptShows.layer,
       Captures.layer,
       Hls.layer,
       SystemInfoService.layer,

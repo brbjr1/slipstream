@@ -279,6 +279,60 @@ describe.skipIf(!hasFfmpeg)("live viewers and capture rows with real ffmpeg", ()
   );
 
   it(
+    "lets a paused show's channel go when its profile watches another with its only stream",
+    { timeout: 120_000 },
+    async () => {
+      const fake = await startFakeSource();
+      const server = await startTestServer({
+        recorder: { segmentSeconds: 2, endGraceMs: 3000, keepRunningMs: 1000 },
+      });
+      try {
+        const { admin, channelIds } = await withSource(server, fake.url);
+        const [paused, other] = channelIds;
+        const live = { keepRunning: 1, keepBufferMinutes: 0, keepPausedDays: 1 };
+        expect((await admin.request("PUT", "/api/settings/live", live)).status).toBe(200);
+        const made = await admin.request("POST", "/api/profiles", {
+          displayName: "Mia",
+          avatarTone: "rose",
+          access: { mayRecord: true, maxStreams: 1 },
+        });
+        const { id } = made.json as { id: string };
+        const switched = await admin.request("POST", `/api/profiles/${id}/switch`, {});
+        expect(switched.status).toBe(200);
+        const first = await liveSession(admin, paused!);
+        expect((await fetchMedia(first.playlistUrl, server.url)).status).toBe(200);
+        const kept = await admin.request("POST", "/api/playback/kept", {
+          channelId: paused,
+          spot: new Date().toISOString(),
+        });
+        expect(kept.status).toBe(200);
+        const holders = async () =>
+          (await server.run(server.service(Recorder).streams)).flatMap((stream) =>
+            stream.consumers.map((consumer) => consumer.id),
+          );
+        await expect
+          .poll(holders, { timeout: 10_000, interval: 250 })
+          .toContain(`kept:${(kept.json as { id: string }).id}`);
+        await admin.request("DELETE", `/api/playback/sessions/${first.id}`);
+        // Their own pause doesn't keep them from watching: it gives way.
+        const second = await liveSession(admin, other!);
+        await expect
+          .poll(
+            async () => {
+              await fetchMedia(second.playlistUrl, server.url);
+              return holders();
+            },
+            { timeout: 40_000, interval: 1000 },
+          )
+          .toEqual([second.id]);
+      } finally {
+        await server.close();
+        await fake.close();
+      }
+    },
+  );
+
+  it(
     "keeps a paused show's channel running without its viewer, also after a restart",
     { timeout: 120_000 },
     async () => {

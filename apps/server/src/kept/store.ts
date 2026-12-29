@@ -5,11 +5,11 @@
 import { asc, desc, eq, lte } from "drizzle-orm";
 import { Clock, Effect, Layer } from "effect";
 import { NotFound } from "@slipstream/api";
-import { ChannelId } from "@slipstream/domain";
+import { ChannelId, REWIND_WINDOW_MS } from "@slipstream/domain";
 import { KeptStretches } from "@slipstream/recorder";
 import { type Database, Db } from "../db/client.ts";
 import { keptShows } from "../db/schema.ts";
-import { seesChannel, type Viewer } from "../household/viewer.ts";
+import { seesAllOnChannels, seesChannel, type Viewer } from "../household/viewer.ts";
 
 export type KeptRow = typeof keptShows.$inferSelect;
 
@@ -40,7 +40,16 @@ export const putKept = (db: Database, row: KeptRow): Effect.Effect<void> =>
     .onConflictDoUpdate({ target: [keptShows.userId, keptShows.channelId], set: row })
     .pipe(Effect.asVoid, Effect.orDie);
 
-/** The viewer's own kept show on a channel it still sees, its days not over; else `NotFound`. */
+/**
+ * Whether the viewer may still play their kept show: its days aren't over, they see the channel,
+ * and a profile limited to some recordings gets no more of it than live TV went back then.
+ */
+export const seesKept = (viewer: Viewer, row: KeptRow, now: number): boolean =>
+  row.keepUntil > now &&
+  seesChannel(viewer, row.channelId) &&
+  (seesAllOnChannels(viewer) || row.fromMs >= row.pausedAt - REWIND_WINDOW_MS);
+
+/** The viewer's own kept show, while they may play it ({@link seesKept}); else `NotFound`. */
 export const ownKept = (
   db: Database,
   viewer: Viewer,
@@ -51,8 +60,7 @@ export const ownKept = (
     if (
       row === undefined ||
       row.userId !== viewer.user.id ||
-      row.keepUntil <= (yield* Clock.currentTimeMillis) ||
-      !seesChannel(viewer, row.channelId)
+      !seesKept(viewer, row, yield* Clock.currentTimeMillis)
     ) {
       return yield* new NotFound({ entity: "keptShow", id });
     }

@@ -21,15 +21,24 @@ import {
   type User,
 } from "@slipstream/domain";
 import { overlapping } from "../captures/segments.ts";
+import { toUser } from "../auth/service.ts";
 import { Db } from "../db/client.ts";
-import { captures, keptShows, segments } from "../db/schema.ts";
+import { captures, keptShows, segments, users } from "../db/schema.ts";
 import { Guide } from "../guide/service.ts";
-import { loadViewer, requireChannel, seesAllOnChannels, seesChannel } from "../household/viewer.ts";
+import { loadViewer, requireChannel, seesAllOnChannels } from "../household/viewer.ts";
 import { newId } from "../ids.ts";
 import { Recorder } from "../recorder/engine.ts";
 import { loadLiveKeep, Settings } from "../settings/service.ts";
-import type { LiveSession } from "../playback/service.ts";
-import { deleteKept, keptById, type KeptRow, loadKept, ownKept, putKept } from "./store.ts";
+import { type LiveSession, Playback } from "../playback/service.ts";
+import {
+  deleteKept,
+  keptById,
+  type KeptRow,
+  loadKept,
+  ownKept,
+  putKept,
+  seesKept,
+} from "./store.ts";
 
 /** Live playback goes on by itself only with this much of the rewind window left. */
 const LIVE_MARGIN_MS = 5 * MINUTE;
@@ -45,27 +54,32 @@ const holderOf = (id: string) => `kept:${id}`;
 
 /**
  * Holds a kept show's channel like a live viewer until the show has ended or `stillKept` says it
- * is gone. A recording may take the stream, as from any viewer; the hold tries again until then.
+ * is gone, whenever it is `allowed` one of its viewer's streams. A recording may take the stream,
+ * as from any viewer; the hold tries again until then.
  */
 export const holdUntilEnded = (
   recorder: Pick<Recorder["Service"], "acquireLive" | "touchLive" | "releaseLive">,
   stillKept: Effect.Effect<boolean>,
+  allowed: Effect.Effect<boolean>,
   show: { readonly id: string; readonly channelId: string; readonly toMs: number },
 ): Effect.Effect<void> => {
   const holder = holderOf(show.id);
   return Effect.gen(function* () {
     while (yield* stillKept) {
+      const may = yield* allowed;
+      if (!may) yield* recorder.releaseLive(holder);
       const held =
-        (yield* recorder.touchLive(holder)) ||
-        (yield* recorder.acquireLive(ChannelId.make(show.channelId), holder).pipe(
-          Effect.as(true),
-          Effect.catchTag("RecorderFailed", (error) =>
-            Effect.logInfo("No stream for a paused show's channel; trying again").pipe(
-              Effect.annotateLogs({ channelId: show.channelId, reason: error.reason }),
-              Effect.as(false),
+        may &&
+        ((yield* recorder.touchLive(holder)) ||
+          (yield* recorder.acquireLive(ChannelId.make(show.channelId), holder).pipe(
+            Effect.as(true),
+            Effect.catchTag("RecorderFailed", (error) =>
+              Effect.logInfo("No stream for a paused show's channel; trying again").pipe(
+                Effect.annotateLogs({ channelId: show.channelId, reason: error.reason }),
+                Effect.as(false),
+              ),
             ),
-          ),
-        ));
+          )));
       const left = show.toMs - (yield* Clock.currentTimeMillis);
       if (left <= 0) return;
       yield* Effect.sleep(Math.min(left, held ? TOUCH_EVERY_MS : RETRY_EVERY_MS));
@@ -90,9 +104,29 @@ const makeKeptShows = Effect.gen(function* () {
   const recorder = yield* Recorder;
   const guide = yield* Guide;
   const settings = yield* Settings;
+  const playback = yield* Playback;
   const holds = yield* FiberMap.make<string>();
 
   const keepDays = Effect.map(loadLiveKeep(read), (live) => live.keepPausedDays ?? 0);
+
+  /** Whether a show's channel may run for its owner; of several, the latest pauses come first. */
+  const allowed = (row: KeptRow) =>
+    Effect.gen(function* () {
+      const [owner] = yield* read
+        .select()
+        .from(users)
+        .where(eq(users.id, row.userId))
+        .pipe(Effect.orDie);
+      if (owner === undefined) return false;
+      const viewer = yield* loadViewer(read, toUser(owner));
+      const now = yield* Clock.currentTimeMillis;
+      const later = (yield* loadKept(read, row.userId)).filter(
+        (other) => other.toMs > now && other.pausedAt > row.pausedAt,
+      );
+      return (
+        seesKept(viewer, row, now) && (yield* playback.mayHold(viewer, row.channelId, later.length))
+      );
+    });
 
   const hold = (row: KeptRow) =>
     FiberMap.run(
@@ -101,6 +135,7 @@ const makeKeptShows = Effect.gen(function* () {
       holdUntilEnded(
         recorder,
         Effect.map(keptById(read, row.id), (found) => found !== undefined),
+        allowed(row),
         row,
       ),
     );
@@ -206,7 +241,7 @@ const makeKeptShows = Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis;
       const viewer = yield* loadViewer(read, actor);
       return (yield* loadKept(read, actor.id))
-        .filter((row) => row.keepUntil > now && seesChannel(viewer, row.channelId))
+        .filter((row) => seesKept(viewer, row, now))
         .map(toKept);
     });
 

@@ -755,23 +755,50 @@ const makePlayback = Effect.gen(function* () {
         Effect.orDie,
       );
 
-  /** Refuses a live session that no stream is left for (SPEC 7.9). */
-  const checkStreams = (viewer: Viewer, channelId: string) =>
+  /**
+   * Whether a stream is left for the viewer to run `channelId` (SPEC 7.9), next to what they
+   * watch (`counts`, by channel) and `others` that count against their own limit.
+   */
+  const streamsLeft = (
+    viewer: Viewer,
+    channelId: string,
+    counts: (channelId: string) => boolean,
+    others: number,
+  ) =>
     Effect.gen(function* () {
       const streams = yield* recorder.streams;
       const held = new Set(
         streams.flatMap((stream) => stream.consumers.map((consumer) => consumer.id)),
       );
       const mine = [...(yield* Ref.get(sessions))].filter(
-        ([id, open]) => open.userId === viewer.user.id && open.holds !== undefined && held.has(id),
+        ([id, open]) =>
+          open.userId === viewer.user.id &&
+          open.holds !== undefined &&
+          counts(open.holds) &&
+          held.has(id),
       ).length;
-      const verdict = liveVerdict({
+      return liveVerdict({
         channelId,
         sources: yield* sourcesOf(channelId),
         streams,
         profileLimit: viewer.access.maxStreams,
-        profileWatching: mine,
+        profileWatching: mine + others,
       });
+    });
+
+  /**
+   * Whether a paused show may keep its channel running for its viewer: their own pause never
+   * keeps them from watching, so it gives way to what they watch elsewhere.
+   */
+  const mayHold = (viewer: Viewer, channelId: string, others: number) =>
+    streamsLeft(viewer, channelId, (watched) => watched !== channelId, others).pipe(
+      Effect.map((verdict) => verdict._tag === "ok"),
+    );
+
+  /** Refuses a live session that no stream is left for. */
+  const checkStreams = (viewer: Viewer, channelId: string) =>
+    Effect.gen(function* () {
+      const verdict = yield* streamsLeft(viewer, channelId, () => true, 0);
       switch (verdict._tag) {
         case "ok":
           return;
@@ -1122,14 +1149,19 @@ const makePlayback = Effect.gen(function* () {
         yield* rangeFloor(viewer, request.source),
         decision,
       );
+      // A kept show plays without a stream too, so it only gets one that is left.
+      const holds =
+        request.source._tag === "Live" ||
+        (request.source._tag === "Kept" &&
+          source._tag === "Range" &&
+          (yield* Effect.isSuccess(checkStreams(viewer, source.channelId))))
+          ? channelOf(source, stored)
+          : undefined;
       const session: OpenSession = {
         userId,
         signInId: row.signInId,
         request,
-        holds:
-          request.source._tag === "Live" || request.source._tag === "Kept"
-            ? channelOf(source, stored)
-            : undefined,
+        holds,
         playlistUrl: link(links.path),
         ladder: links.ladder,
         startAt: undefined,
@@ -1574,6 +1606,7 @@ const makePlayback = Effect.gen(function* () {
     markRecordings,
     continueWatching,
     liveSessions,
+    mayHold,
     stopLive,
   };
 });

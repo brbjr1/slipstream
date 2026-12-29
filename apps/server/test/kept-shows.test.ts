@@ -17,6 +17,7 @@ import {
   putKept,
 } from "../src/kept/store.ts";
 import { Db } from "../src/db/client.ts";
+import { Playback } from "../src/playback/service.ts";
 import { Recorder } from "../src/recorder/engine.ts";
 import { Browser, startTestServer, type TestServer } from "./harness.ts";
 import { fetchMedia } from "./support.ts";
@@ -341,6 +342,43 @@ describe("keeping a paused show", () => {
   });
 });
 
+describe("a profile's limits", () => {
+  it("hides what reaches further back than live TV once only some recordings are allowed", async () => {
+    const { server, admin, now, noGuide, pause, profile } = await setUp();
+    const { id, client } = await profile();
+    const old = (await pause(client, now - 4.5 * HOUR, noGuide)).kept;
+    const recent = (await pause(client, now - 40 * MINUTE)).kept;
+    expect(await list(client)).toHaveLength(2);
+    const narrowed = await admin.request("PATCH", `/api/profiles/${id}`, {
+      access: { mayRecord: true, ownRecordingsOnly: true },
+    });
+    expect(narrowed.status).toBe(200);
+    server.advance(HOUR);
+    expect(await list(client)).toEqual([recent.id]);
+    expect((await play(client, old.id)).status).toBe(404);
+    expect((await play(client, recent.id)).status).toBe(200);
+  });
+
+  it("holds no channel past the profile's streams, also when loaded after a restart", async () => {
+    const { server, now, noGuide, pause, profile } = await setUp();
+    const { client } = await profile({ maxStreams: 1 });
+    const { kept } = await pause(client, now - 40 * MINUTE);
+    const live = (await play(client, { _tag: "Live", channelId: noGuide })).json as Session;
+    const session = (await play(client, kept.id)).json as Session;
+    await server.stop();
+    const restarted = await startTestServer({}, { root: server.root });
+    servers.splice(servers.indexOf(server), 1, restarted);
+    const consumers = [{ id: live.id, kind: "live" }];
+    Object.assign(restarted.service(Recorder), {
+      streams: Effect.succeed([{ channelId: noGuide, startedAtMs: now, consumers }]),
+    });
+    await fetchMedia(live.playlistUrl, restarted.url);
+    expect((await fetchMedia(session.playlistUrl, restarted.url)).status).toBe(200);
+    const holding = await restarted.run(restarted.service(Playback).liveSessions);
+    expect(holding.map((open) => open.id)).toEqual([live.id]);
+  });
+});
+
 describe("going on with a kept show", () => {
   it("goes on live while the channel runs and can rewind to the spot", async () => {
     const { server, admin, now, channelId, pause } = await setUp();
@@ -419,10 +457,10 @@ describe("going on with a kept show", () => {
   });
 });
 
-/** Starts playing a kept show on a device that takes sound as it is. */
-const play = (client: Browser, keptId: string) =>
+/** Starts playing a kept show, or live TV, on a device that takes sound as it is. */
+const play = (client: Browser, what: string | { _tag: "Live"; channelId: string }) =>
   client.request("POST", "/api/playback/sessions", {
-    source: { _tag: "Kept", keptId },
+    source: typeof what === "string" ? { _tag: "Kept", keptId: what } : what,
     capabilities: {
       video: [],
       audio: ["aac"],

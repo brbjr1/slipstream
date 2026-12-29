@@ -40,7 +40,9 @@ describe("holdUntilEnded", () => {
   it.effect("holds the channel until the show has ended, touching it before it goes idle", () =>
     Effect.gen(function* () {
       const { state, recorder } = fakeRecorder();
-      const fiber = yield* Effect.forkChild(holdUntilEnded(recorder, Effect.succeed(true), show));
+      const fiber = yield* Effect.forkChild(
+        holdUntilEnded(recorder, Effect.succeed(true), Effect.succeed(true), show),
+      );
       yield* TestClock.adjust(59 * MINUTE);
       assert.isTrue(state.held);
       assert.strictEqual(state.acquired, 1);
@@ -55,7 +57,9 @@ describe("holdUntilEnded", () => {
   it.effect("tries again every 30 seconds after a recording took the stream", () =>
     Effect.gen(function* () {
       const { state, recorder, take } = fakeRecorder();
-      yield* Effect.forkChild(holdUntilEnded(recorder, Effect.succeed(true), show));
+      yield* Effect.forkChild(
+        holdUntilEnded(recorder, Effect.succeed(true), Effect.succeed(true), show),
+      );
       yield* TestClock.adjust(MINUTE);
       take();
       yield* TestClock.adjust(10 * MINUTE);
@@ -63,6 +67,29 @@ describe("holdUntilEnded", () => {
       assert.isAtLeast(state.refused, 18);
       assert.isAtMost(state.refused, 21);
       state.taken = false;
+      yield* TestClock.adjust(MINUTE);
+      assert.isTrue(state.held);
+    }),
+  );
+
+  it.effect("gives way while its viewer has no stream left for it, and comes back", () =>
+    Effect.gen(function* () {
+      const { state, recorder } = fakeRecorder();
+      let allowed = true;
+      yield* Effect.forkChild(
+        holdUntilEnded(
+          recorder,
+          Effect.succeed(true),
+          Effect.sync(() => allowed),
+          show,
+        ),
+      );
+      yield* TestClock.adjust(MINUTE);
+      assert.isTrue(state.held);
+      allowed = false;
+      yield* TestClock.adjust(MINUTE);
+      assert.isFalse(state.held);
+      allowed = true;
       yield* TestClock.adjust(MINUTE);
       assert.isTrue(state.held);
     }),
@@ -76,6 +103,7 @@ describe("holdUntilEnded", () => {
         holdUntilEnded(
           gone.recorder,
           Effect.sync(() => kept),
+          Effect.succeed(true),
           show,
         ),
       );
@@ -86,7 +114,7 @@ describe("holdUntilEnded", () => {
 
       const ended = fakeRecorder();
       const fiber = yield* Effect.forkChild(
-        holdUntilEnded(ended.recorder, Effect.succeed(true), show),
+        holdUntilEnded(ended.recorder, Effect.succeed(true), Effect.succeed(true), show),
       );
       yield* TestClock.adjust(MINUTE);
       assert.isTrue(ended.state.held);
