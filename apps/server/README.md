@@ -133,7 +133,7 @@ that already runs is always free.
 
 Services talk to the `Recorder` service (`src/recorder/engine.ts`), built on
 `@slipstream/recorder`: one shared ffmpeg capture per channel (recordings and
-live viewers lease it), the scheduler (rules planned eight days ahead, start and stop at padded
+live viewers lease it), the scheduler (rules planned eight days ahead unless Settings › Recording says otherwise, start and stop at padded
 times, outcome judged from the segment index), the retention sweeper and the disk guard.
 `src/recorder/repos.ts` adapts the recorder's ports to SQLite: recordings with owners and
 labels, the segment index (the first segment of a capture opens its `captures` row), the guide

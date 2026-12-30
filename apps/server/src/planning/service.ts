@@ -18,6 +18,7 @@
 import { Clock, Context, DateTime, Effect, Layer, Stream } from "effect";
 import { InvalidInput } from "@slipstream/api";
 import {
+  DAY,
   detectConflicts,
   type GuideRepeat,
   guideRepeats,
@@ -39,11 +40,12 @@ import { Guide } from "../guide/service.ts";
 import { loadRecordingSeer, loadViewer, seesChannel } from "../household/viewer.ts";
 import { loadChannelNames, loadRecordings } from "../recordings/store.ts";
 import { toRule } from "../rules/store.ts";
+import { loadPlanAheadMillis } from "../settings/service.ts";
 import { loadStreamLimits } from "../sources/limits.ts";
 import { toHistoryEntry } from "./history.ts";
 
-/** How far ahead rules schedule recordings: eight days, a week of guide plus a margin. */
-export const PLANNING_HORIZON_MILLIS = 8 * 86_400_000;
+/** The longest window `GET /guide/repeats` answers at once: a week of guide plus a margin. */
+const REPEATS_WINDOW_MAX_MILLIS = 8 * DAY;
 
 /** How long a plan stays cached without any change (its `now` moves on meanwhile). */
 const PLAN_CACHE_MILLIS = 60_000;
@@ -108,7 +110,7 @@ const makePlanning = Effect.gen(function* () {
   /** The guide of the planning horizon and every recording, as the scheduler reads them. */
   const window = (now: number) =>
     Effect.gen(function* () {
-      const programmes = yield* guide.airings(now, now + PLANNING_HORIZON_MILLIS);
+      const programmes = yield* guide.airings(now, now + (yield* loadPlanAheadMillis(read)));
       const recordings = (yield* loadRecordings(read)).map(({ recording }) => recording);
       return { programmes, recordings };
     });
@@ -220,7 +222,7 @@ const makePlanning = Effect.gen(function* () {
       if (toMs <= fromMs) {
         return yield* new InvalidInput({ problems: [{ path: "to", code: "beforeFrom" }] });
       }
-      if (toMs - fromMs > PLANNING_HORIZON_MILLIS) {
+      if (toMs - fromMs > REPEATS_WINDOW_MAX_MILLIS) {
         return yield* new InvalidInput({ problems: [{ path: "to", code: "windowTooLong" }] });
       }
       const viewer = yield* loadViewer(read, actor);

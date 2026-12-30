@@ -9,6 +9,7 @@ import {
   DAY,
   epochMs,
   type GuideRepeat,
+  defaultPlanAheadDays,
   guideRepeats,
   type HouseholdPlan,
   isHidden,
@@ -35,8 +36,9 @@ import { accessOf } from "./household.ts";
  * offer and rerun state the server uses, built from the domain functions over the fixtures.
  */
 
-/** How far ahead the mock plans, like the server's `PLANNING_HORIZON_MILLIS`. */
-export const mockPlanningHorizon = 8 * DAY;
+/** How far ahead the mock plans, as set in Settings › Recording. */
+const planningHorizon = (data: MockData) =>
+  (data.household.recording.planAheadDays ?? defaultPlanAheadDays) * DAY;
 
 /**
  * The household's planning access in the mock: the history, who sees what by the profiles'
@@ -76,7 +78,7 @@ export const mockPlanningAccess = (data: MockData): PlanningAccess => {
 };
 
 /** Guide entries from `from` (epoch ms) to the end of the planning horizon, on visible channels. */
-const upcoming = (data: MockData, from: number, until = from + mockPlanningHorizon) => {
+const upcoming = (data: MockData, from: number, until = from + planningHorizon(data)) => {
   const visible = new Set(data.channels.filter((c) => !c.hidden).map((c) => c.id));
   return data.programmes.filter(
     (p) => epochMs(p.end) > from && epochMs(p.start) < until && visible.has(p.channelId),
@@ -166,7 +168,7 @@ export const repeatsFor = (
   to: number,
   now: number,
 ): GuideRepeat[] => {
-  const programmes = upcoming(data, Math.min(from, now), Math.max(to, now + mockPlanningHorizon));
+  const programmes = upcoming(data, Math.min(from, now), Math.max(to, now + planningHorizon(data)));
   const inWindow = new Set<string>(
     programmes.filter((p) => epochMs(p.end) > from && epochMs(p.start) < to).map((p) => p.id),
   );

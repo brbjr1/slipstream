@@ -45,7 +45,7 @@ import { Guide } from "../guide/service.ts";
 import { loadViewer, seesCollection } from "../household/viewer.ts";
 import { newId } from "../ids.ts";
 import { EventBus } from "../events.ts";
-import { PLANNING_HORIZON_MILLIS } from "../planning/service.ts";
+import { loadPlanAheadMillis } from "../settings/service.ts";
 import {
   loadChannelNames,
   loadCollections,
@@ -219,7 +219,7 @@ const makeCollections = Effect.gen(function* () {
         ({ recording }) => recording,
       );
       const recorded = new Set(library.flatMap((recording) => recording.programmeId ?? []));
-      const upcoming = (yield* guide.between(now, now + PLANNING_HORIZON_MILLIS)).filter(
+      const upcoming = (yield* guide.between(now, now + (yield* loadPlanAheadMillis(read)))).filter(
         (programme) => !recorded.has(programme.id),
       );
       const subjects: Array<SimilarSubject> = [

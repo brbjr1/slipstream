@@ -25,6 +25,12 @@ export const settings = defineArea({
     rec_breaks_look: "Look for commercials in recordings",
     rec_breaks_note:
       "Finished recordings are looked through once, and nothing is cut out. Whether a device asks, skips or does nothing is chosen in its player’s Options.",
+    rec_plan_title: "Schedule",
+    rec_plan_ahead: "Schedule series recordings ahead",
+    rec_plan_days: (p: { days: number }, f: F) =>
+      f.plural(p.days, { one: "# day", other: "# days" }),
+    rec_plan_note:
+      "Episodes further ahead are scheduled as their day comes closer. How far the guide reaches depends on the source.",
     rec_live_title: "Live TV",
     rec_keep_running: "Keep a channel running after the last viewer leaves",
     rec_keep_buffer: "Keep the rewind buffer after it stops",
@@ -291,6 +297,11 @@ export const settings = defineArea({
     rec_breaks_look: "In Aufnahmen nach Werbung suchen",
     rec_breaks_note:
       "Fertige Aufnahmen werden einmal durchsucht, herausgeschnitten wird nichts. Ob ein Gerät fragt, überspringt oder nichts tut, steht in den Optionen seines Players.",
+    rec_plan_title: "Planung",
+    rec_plan_ahead: "Serienaufnahmen im Voraus planen",
+    rec_plan_days: (p, f) => f.plural(p.days, { one: "# Tag", other: "# Tage" }),
+    rec_plan_note:
+      "Spätere Folgen werden geplant, sobald ihr Tag näher rückt. Wie weit das Programm reicht, hängt von der Quelle ab.",
     rec_live_title: "Live-TV",
     rec_keep_running: "Sender nach dem letzten Zuschauer weiterlaufen lassen",
     rec_keep_buffer: "Zurückspul-Puffer nach dem Stopp behalten",
@@ -556,6 +567,7 @@ export const settings = defineArea({
     source_streams_of: { used: 4, max: 4 },
     channel_visible: { name: "Sky Sport F1" },
     rec_minutes: { minutes: 10 },
+    rec_plan_days: { days: 8 },
     rec_keep_duration: { minutes: 90 },
     rec_keep_paused_days: { days: 7 },
     rec_override_remove: { name: "Sport" },

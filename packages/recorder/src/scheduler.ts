@@ -19,6 +19,7 @@ import {
   isDerived,
   isRangedProblem,
   matchRule,
+  HOUR,
   MINUTE,
   needsRepeat,
   noPadding,
@@ -74,8 +75,8 @@ import { paddedMs, toTimeRange, withPaddedRange } from "./ranges.ts";
 export interface SchedulerOptions {
   /** Household time zone, for weekday rules. */
   readonly timeZone: string;
-  /** How far ahead rules are planned. Default 48 hours. */
-  readonly horizonHours?: number;
+  /** How far ahead rules are planned, in ms, read on every plan. Default 48 hours. */
+  readonly horizonMs?: Effect.Effect<number>;
   /** Re-plan at least this often, as the horizon moves. Default 15 minutes. */
   readonly replanEveryMs?: number;
   /** Keep capturing this long after the end so the last segment lands. Default 8 s. */
@@ -346,7 +347,7 @@ const makeScheduler = Effect.fnUntraced(function* (options: SchedulerOptions) {
   const manager = yield* CaptureManager;
   const bus = yield* RecorderEvents;
 
-  const horizonMs = (options.horizonHours ?? 48) * 3_600_000;
+  const horizon = options.horizonMs ?? Effect.succeed(48 * HOUR);
   const replanEveryMs = options.replanEveryMs ?? 15 * MINUTE;
   const endGraceMs = options.endGraceMs ?? 8000;
   const toleranceMs = options.missingToleranceMs ?? 15_000;
@@ -383,7 +384,10 @@ const makeScheduler = Effect.fnUntraced(function* (options: SchedulerOptions) {
   const planRules = (now: number) =>
     Effect.gen(function* () {
       const allRules = yield* rules.list;
-      const programmes = yield* guide.programmes({ start: at(now), end: at(now + horizonMs) });
+      const programmes = yield* guide.programmes({
+        start: at(now),
+        end: at(now + (yield* horizon)),
+      });
       const recordings = yield* repo.list;
       const derived = recordings.filter(isDerived);
       const access = yield* planning.context(now);
@@ -578,7 +582,10 @@ const makeScheduler = Effect.fnUntraced(function* (options: SchedulerOptions) {
       );
       if (candidates.length === 0) return [primary];
       const access = yield* planning.context(now);
-      const programmes = yield* guide.programmes({ start: at(now), end: at(now + horizonMs) });
+      const programmes = yield* guide.programmes({
+        start: at(now),
+        end: at(now + (yield* horizon)),
+      });
       const context = planningContextOf({
         programmes,
         recordings: all,

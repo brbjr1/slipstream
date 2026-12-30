@@ -18,12 +18,15 @@ import {
   type InputProblem,
 } from "@slipstream/api";
 import {
+  DAY,
   defaultArtworkOrder,
   defaultPictureConversionLimit,
+  defaultPlanAheadDays,
   extraTimeDefaultsProblems,
   initialExtraTimeDefaults,
   initialLiveKeep,
   LiveKeep,
+  type PlanAheadDays,
   type User,
 } from "@slipstream/domain";
 import { requireAdmin } from "../auth/service.ts";
@@ -143,6 +146,13 @@ export const loadLiveKeep = (db: Database): Effect.Effect<LiveKeep> => readShape
 export const loadLookForBreaks = (db: Database): Effect.Effect<boolean> =>
   Effect.map(readShaped(db, RECORDING_KEY), (saved) => saved.lookForBreaks !== false);
 
+/** How far ahead series recordings are scheduled, in ms; read for every plan. */
+export const loadPlanAheadMillis = (db: Database): Effect.Effect<number> =>
+  Effect.map(
+    readShaped(db, RECORDING_KEY),
+    ({ planAheadDays = defaultPlanAheadDays }) => planAheadDays * DAY,
+  );
+
 /** The problems of a recording settings payload, paths as the form shows them. */
 export const recordingSettingsProblems = (input: RecordingSettings): Array<InputProblem> => [
   ...extraTimeDefaultsProblems(input.extraTime).map((problem) => ({
@@ -170,11 +180,14 @@ const makeSettings = Effect.gen(function* () {
       .pipe(Effect.asVoid, Effect.orDie);
 
   /** The saved recording settings, or the defaults while nothing is saved. */
-  const recording: Effect.Effect<RecordingSettings> = Effect.map(
-    readShaped(read, RECORDING_KEY),
-    ({ lookForBreaks = true, ...saved }) =>
-      comskipPath === undefined ? saved : { ...saved, lookForBreaks },
-  );
+  const recording: Effect.Effect<RecordingSettings & { readonly planAheadDays: PlanAheadDays }> =
+    Effect.map(
+      readShaped(read, RECORDING_KEY),
+      ({ lookForBreaks = true, planAheadDays = defaultPlanAheadDays, ...rest }) => {
+        const saved = { ...rest, planAheadDays };
+        return comskipPath === undefined ? saved : { ...saved, lookForBreaks };
+      },
+    );
 
   const saveRecording = Effect.fn("Settings.saveRecording")(function* (
     actor: User,
@@ -200,8 +213,11 @@ const makeSettings = Effect.gen(function* () {
       const unknown = channelIds.find((id) => !known.has(id));
       if (unknown !== undefined) return yield* new NotFound({ entity: "channel", id: unknown });
     }
-    yield* store(RECORDING_KEY, Schema.encodeSync(RecordingJson)(input));
-    return input;
+    // An app from before `planAheadDays` saves without it, which must not reset it.
+    const { planAheadDays } = yield* recording;
+    const next: RecordingSettings = { planAheadDays, ...input };
+    yield* store(RECORDING_KEY, Schema.encodeSync(RecordingJson)(next));
+    return next;
   });
 
   /** What the startup probe found, for "Hardware acceleration · Details". */

@@ -9,7 +9,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { DateTime, Effect, Layer } from "effect";
 import { TestClock } from "effect/testing";
-import { ChannelId, planHousehold } from "@slipstream/domain";
+import { ChannelId, DAY, defaultPlanAheadDays, planHousehold } from "@slipstream/domain";
 import { GuideRepo, PlanningContextRepo, RecordingRepo, RuleRepo } from "@slipstream/recorder";
 import { ServerConfig } from "../src/config.ts";
 import { Db } from "../src/db/client.ts";
@@ -26,7 +26,7 @@ import {
 } from "../src/db/schema.ts";
 import { EventBus } from "../src/events.ts";
 import { Guide } from "../src/guide/service.ts";
-import { Planning, PLANNING_HORIZON_MILLIS } from "../src/planning/service.ts";
+import { Planning } from "../src/planning/service.ts";
 import {
   GuideRepoLive,
   PlanningContextRepoLive,
@@ -190,7 +190,7 @@ describe("planning parity", () => {
           rules: yield* (yield* RuleRepo).list,
           programmes: yield* (yield* GuideRepo).programmes({
             start: DateTime.makeUnsafe(now),
-            end: DateTime.makeUnsafe(now + PLANNING_HORIZON_MILLIS),
+            end: DateTime.makeUnsafe(now + defaultPlanAheadDays * DAY),
           }),
           recordings: yield* (yield* RecordingRepo).list,
           access,

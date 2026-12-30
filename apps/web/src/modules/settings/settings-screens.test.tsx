@@ -116,6 +116,7 @@ describe("Users & devices", () => {
 
 const startEarly = () => selectTrigger(document, "Start early");
 
+const planAhead = () => selectTrigger(document, "Schedule series recordings ahead");
 const running = () =>
   selectTrigger(document, "Keep a channel running after the last viewer leaves");
 const buffer = () => selectTrigger(document, "Keep the rewind buffer after it stops");
@@ -131,6 +132,16 @@ describe("Recording defaults", () => {
     await view.waitFor(() =>
       expect(view.server.data.household.recording.extraTime.padding.beforeMinutes).toBe(5),
     );
+  });
+
+  it("schedules series as many days ahead as picked, 8 until then", async () => {
+    const view = await mountWithMock(<RecordingSection />);
+    cleanup = view.cleanup;
+    await view.waitFor(() => expect(planAhead()?.disabled).toBe(false));
+    expect(selectedText(planAhead())).toBe("8 days");
+    await pickOption(planAhead(), "14 days");
+    await view.settle(autosaveDelay + 200);
+    await view.waitFor(() => expect(view.server.data.household.recording.planAheadDays).toBe(14));
   });
 
   it("keeps live TV running and its rewind buffer as long as picked", async () => {

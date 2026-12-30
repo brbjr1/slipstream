@@ -8,6 +8,7 @@ import {
   CollectionId,
   DAY,
   defaultArtworkOrder,
+  defaultPlanAheadDays,
   fullAccess,
   type GuestInvite,
   initialLiveKeep,
@@ -113,6 +114,7 @@ export const makeHousehold = (now: number, admin: UserId): HouseholdState => {
     live: initialLiveKeep,
     recording: {
       lookForBreaks: true,
+      planAheadDays: defaultPlanAheadDays,
       extraTime: {
         padding: { beforeMinutes: 2, afterMinutes: 10 },
         overrides: [

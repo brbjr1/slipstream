@@ -7,6 +7,8 @@ import {
   type ExtraTimeDefaults,
   type ExtraTimeOverride,
   type Padding,
+  defaultPlanAheadDays,
+  planAheadChoicesWith,
   removeOverride,
   setGlobalPadding,
   setOverridePadding,
@@ -311,7 +313,7 @@ function PicturesSection() {
 
 /**
  * Settings › Recording: how early to start and how late to end, then exceptions per channel or
- * guide category, then what live TV keeps after its viewers leave. Changes save themselves and
+ * guide category, how far ahead series are scheduled, then what live TV keeps after its viewers leave. Changes save themselves and
  * never rewrite existing series recordings.
  */
 export function RecordingSection() {
@@ -328,6 +330,7 @@ export function RecordingSection() {
   const placeholder = placeholderSettings(settings.data);
   const value = draft.value ?? placeholder;
   const defaults = value.extraTime;
+  const planAheadDays = value.planAheadDays ?? defaultPlanAheadDays;
   const channelList = channels.data ?? [];
   const setDefaults = (extraTime: ExtraTimeDefaults) => draft.change({ ...value, extraTime });
   const setGlobal = (padding: Padding) => setDefaults(setGlobalPadding(defaults, padding));
@@ -421,6 +424,28 @@ export function RecordingSection() {
             })}
           </ListPanel>
         )}
+      </SettingsSection>
+      <SettingsSection title={m.rec_plan_title()}>
+        <ListPanel>
+          <ListRow
+            stackOnPhone
+            title={m.rec_plan_ahead()}
+            sub={m.rec_plan_note()}
+            end={
+              <Select
+                aria-label={m.rec_plan_ahead()}
+                className="w-[13.5rem] max-w-full"
+                value={String(planAheadDays)}
+                disabled={loading}
+                options={planAheadChoicesWith(planAheadDays).map((days) => ({
+                  value: String(days),
+                  label: m.rec_plan_days({ days }),
+                }))}
+                onChange={(next) => draft.change({ ...value, planAheadDays: Number(next) })}
+              />
+            }
+          />
+        </ListPanel>
       </SettingsSection>
       {value.lookForBreaks === undefined ? null : (
         <SettingsSection title={m.rec_breaks_title()}>

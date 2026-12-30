@@ -148,7 +148,7 @@ const damaged = (
   });
 };
 
-const horizon = { horizonHours: 8 * 24 };
+const horizon = { horizonMs: Effect.succeed(8 * DAY) };
 
 describe("the repeat fallback (§3.7)", () => {
   it.effect(

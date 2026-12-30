@@ -469,6 +469,7 @@ const InvitesHandlers = HttpApiBuilder.group(SlipstreamApi, "invites", (handlers
 const SettingsHandlers = HttpApiBuilder.group(SlipstreamApi, "settings", (handlers) =>
   Effect.gen(function* () {
     const settings = yield* Settings;
+    const rules = yield* Rules;
     const online = yield* OnlineArtwork;
     return handlers.handleAll({
       recording: () => settings.recording,
@@ -476,7 +477,9 @@ const SettingsHandlers = HttpApiBuilder.group(SlipstreamApi, "settings", (handle
       saveArtwork: ({ payload }) =>
         Effect.flatMap(CurrentUser, (user) => online.save(user, payload)),
       saveRecording: ({ payload }) =>
-        Effect.flatMap(CurrentUser, (user) => settings.saveRecording(user, payload)),
+        Effect.flatMap(CurrentUser, (user) => settings.saveRecording(user, payload)).pipe(
+          Effect.tap(rules.replan),
+        ),
       playback: () => settings.playback,
       savePlayback: ({ payload }) =>
         Effect.flatMap(CurrentUser, (user) => settings.savePlayback(user, payload)),

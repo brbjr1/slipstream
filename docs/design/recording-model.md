@@ -402,7 +402,7 @@ an earlier repeat. Once one copy in the chain is good, every damaged copy in it 
    damaged originals of one episode (on different channels, for different people) share one
    repeat, owned by all their owners; the stored repeat's `replacesId` names the first, and the
    scheduler finds the others again when the repeat ends. A repeat
-   further out than the planning horizon (8 days, `PLANNING_HORIZON_MILLIS`) is picked up when it
+   further out than the planning horizon (8 days unless Settings › Recording says otherwise) is picked up when it
    enters it; until then the state is `looking`.
 3. The repeat finishes. It **replaces** the original only when all hold: it does not need a
    repeat itself; its programme length is at least **90 %** of the original's programme length

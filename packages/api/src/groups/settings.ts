@@ -6,6 +6,7 @@ import {
   Instant,
   LiveKeep,
   PictureConversionLimit,
+  PlanAheadDays,
   QualityChoice,
 } from "@slipstream/domain";
 import { Forbidden, InvalidInput, NotFound } from "../errors.ts";
@@ -13,7 +14,7 @@ import { Authentication } from "../security.ts";
 
 /**
  * Settings › Recording (SPEC 7.7, 7.4): the default extra time with its channel and category
- * overrides, and the artwork order. Clients resolve the default for a programme or rule draft
+ * overrides, the artwork order, and how far ahead series are scheduled. Clients resolve the default for a programme or rule draft
  * with `defaultExtraTime` / `describeExtraTime` from the domain, so every hint names the same
  * default the server applies.
  */
@@ -25,6 +26,11 @@ export const RecordingSettings = Schema.Struct({
    * switches it off. Absent on a server without Comskip, which cannot look.
    */
   lookForBreaks: Schema.optionalKey(Schema.Boolean),
+  /**
+   * How many days ahead series recordings are scheduled. The server always sends it; saving
+   * without it, as an app that doesn't know it does, keeps the saved one.
+   */
+  planAheadDays: Schema.optionalKey(PlanAheadDays),
 }).annotate({ identifier: "RecordingSettings" });
 export type RecordingSettings = typeof RecordingSettings.Type;
 

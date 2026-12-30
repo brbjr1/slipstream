@@ -54,7 +54,7 @@ import { storeStreamInfo } from "../db/codec.ts";
 import { captureLogs, captures, recordings, sources } from "../db/schema.ts";
 import { EventBus } from "../events.ts";
 import { KeptStretchesLive } from "../kept/store.ts";
-import { PLANNING_HORIZON_MILLIS } from "../planning/service.ts";
+import { loadPlanAheadMillis } from "../settings/service.ts";
 import { loadCollections } from "../recordings/store.ts";
 import {
   GuideRepoLive,
@@ -585,7 +585,7 @@ export class Recorder extends Context.Service<Recorder, Effect.Success<typeof ma
    * every capture (ffmpeg processes are scoped).
    */
   static readonly layer = Layer.unwrap(
-    Effect.map(ServerConfig, (config) => {
+    Effect.map(Effect.all([ServerConfig, Db]), ([config, { read }]) => {
       const root = join(config.cacheDir, "captures");
       mkdirSync(root, { recursive: true });
       const tuning = config.recorder ?? {};
@@ -612,7 +612,7 @@ export class Recorder extends Context.Service<Recorder, Effect.Success<typeof ma
       const engine = Layer.mergeAll(
         Scheduler.layer({
           timeZone: config.timeZone,
-          horizonHours: PLANNING_HORIZON_MILLIS / 3_600_000,
+          horizonMs: loadPlanAheadMillis(read),
           ...(tuning.endGraceMs === undefined ? {} : { endGraceMs: tuning.endGraceMs }),
         }),
         Layer.mergeAll(

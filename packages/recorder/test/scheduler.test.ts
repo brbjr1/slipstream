@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { MINUTE, RecordingId } from "@slipstream/domain";
+import { DAY, MINUTE, RecordingId } from "@slipstream/domain";
 import { DateTime, Effect, Fiber } from "effect";
 import { RecordingRepo, SegmentRepo } from "../src/ports.ts";
 import { Scheduler } from "../src/scheduler.ts";
@@ -48,6 +48,30 @@ const withBehaviour = (behaviour: Behaviour) =>
   makeHarness({ programmes: [race], rules: [f1], behaviours: { [url]: behaviour } });
 
 describe("Scheduler", () => {
+  it.effect("follows how far ahead it may plan, both ways, on the next plan", () =>
+    Effect.gen(function* () {
+      let days = 8;
+      const inTenDays = programme(skyF1, "Live F1: Rennen", 10 * 24 * 60, 10 * 24 * 60 + 90);
+      const { layer } = yield* makeHarness({
+        programmes: [race, inTenDays],
+        rules: [f1],
+        scheduler: { horizonMs: Effect.sync(() => days * DAY) },
+      });
+      yield* Effect.gen(function* () {
+        const { replan } = yield* Scheduler;
+        const planned = Effect.map(recordings, (all) => all.map((item) => item.programmeId));
+        yield* replan;
+        assert.deepStrictEqual(yield* planned, [race.id]);
+        days = 14;
+        yield* replan;
+        assert.sameMembers([...(yield* planned)], [race.id, inTenDays.id]);
+        days = 8;
+        yield* replan;
+        assert.deepStrictEqual(yield* planned, [race.id]);
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
   it.effect("records a rule match from start minus padding to end plus padding", () =>
     Effect.gen(function* () {
       const { harness, layer } = yield* makeHarness({

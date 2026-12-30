@@ -443,6 +443,7 @@ describe("recording settings and record options", () => {
     expect((await lisa.request("GET", "/api/settings/recording")).json).toEqual({
       extraTime: { padding: { beforeMinutes: 2, afterMinutes: 10 }, overrides: [] },
       artworkOrder: ["guide", "frame"],
+      planAheadDays: 8,
     });
     const channelOverride = {
       _tag: "Channel",
@@ -481,6 +482,7 @@ describe("recording settings and record options", () => {
         ],
       },
       artworkOrder: ["frame", "guide"],
+      planAheadDays: 8,
     };
     expect((await lisa.request("PUT", "/api/settings/recording", settings)).status).toBe(403);
     expect((await admin.request("PUT", "/api/settings/recording", settings)).json).toEqual(
@@ -642,6 +644,57 @@ describe("artwork", () => {
     expect((await lisa.request("GET", `/api/artwork/frames/${recordingId}`)).json).toMatchObject({
       entity: "recording",
     });
+  });
+});
+
+const readRecording = async () =>
+  (await admin.request("GET", "/api/settings/recording")).json as Record<string, unknown>;
+const saveRecording = (value: unknown) => admin.request("PUT", "/api/settings/recording", value);
+
+describe("how far ahead series are scheduled", () => {
+  it("ships with 8 days, takes 1 to 30, and stays when an app that doesn't know it saves", async () => {
+    const { planAheadDays, ...older } = await readRecording();
+    expect(planAheadDays).toBe(8);
+    for (const invalid of [0, 31, 1.5]) {
+      expect((await saveRecording({ ...older, planAheadDays: invalid })).status).toBe(400);
+    }
+    expect((await saveRecording({ ...older, planAheadDays: 14 })).json).toMatchObject({
+      planAheadDays: 14,
+    });
+    expect((await saveRecording(older)).json).toMatchObject({ planAheadDays: 14 });
+    expect(await readRecording()).toMatchObject({ planAheadDays: 14 });
+    await saveRecording({ ...older, planAheadDays: 8 });
+  });
+
+  it("plans again at once when it changes", async () => {
+    const created = await admin.request("POST", "/api/rules", {
+      name: "News",
+      enabled: true,
+      matcher: matcher(),
+      padding: { beforeMinutes: 0, afterMinutes: 0 },
+      retention: { _tag: "KeepAll" },
+      skipRepeats: false,
+    });
+    expect(created.status).toBe(200);
+    const ruleId = (created.json as { id: string }).id;
+    const starts = async () =>
+      (
+        (await admin.request("GET", "/api/recordings")).json as Array<
+          Programme & { state: string; ruleId?: string }
+        >
+      )
+        .filter((entry) => entry.ruleId === ruleId && entry.state === "scheduled")
+        .map((entry) => Date.parse(entry.start));
+    const before = await starts();
+    const settings = await readRecording();
+    await saveRecording({ ...settings, planAheadDays: 1 });
+    const oneDay = await starts();
+    expect(oneDay.length).toBeGreaterThan(0);
+    expect(oneDay.length).toBeLessThan(before.length);
+    expect(Math.max(...oneDay)).toBeLessThan(Date.now() + 24 * 3_600_000);
+    await saveRecording(settings);
+    expect(new Set(await starts())).toEqual(new Set(before));
+    await admin.request("DELETE", `/api/rules/${ruleId}`);
   });
 });
 

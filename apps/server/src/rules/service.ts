@@ -73,7 +73,8 @@ import { EventBus } from "../events.ts";
 import { Guide } from "../guide/service.ts";
 import { loadViewer, requireMayRecord, seesChannel } from "../household/viewer.ts";
 import { newId } from "../ids.ts";
-import { Planning, PLANNING_HORIZON_MILLIS } from "../planning/service.ts";
+import { Planning } from "../planning/service.ts";
+import { loadPlanAheadMillis } from "../settings/service.ts";
 import { Recorder } from "../recorder/engine.ts";
 import {
   loadChannelNames,
@@ -266,7 +267,7 @@ const makeRules = Effect.gen(function* () {
       });
     });
 
-  /** The offer for a stored rule: what it recorded plus what the 8-day plan schedules for it. */
+  /** The offer for a stored rule: what it recorded plus what the plan schedules for it. */
   const offerFor = (rule: Rule) =>
     Effect.gen(function* () {
       const plan = yield* planning.inputs;
@@ -293,7 +294,9 @@ const makeRules = Effect.gen(function* () {
       yield* check(input);
       const now = yield* Clock.currentTimeMillis;
       const end =
-        until === undefined ? now + PLANNING_HORIZON_MILLIS : DateTime.toEpochMillis(until);
+        until === undefined
+          ? now + (yield* loadPlanAheadMillis(read))
+          : DateTime.toEpochMillis(until);
       if (end <= now) return { matches: [] } satisfies RulePreview;
       const draft: Rule = {
         ...input,
@@ -574,6 +577,8 @@ const makeRules = Effect.gen(function* () {
     });
 
   return {
+    /** Plans every rule again, after a setting they are planned by changed. */
+    replan,
     list: (actor: User) =>
       (actor.role === "admin"
         ? read.select().from(rules)

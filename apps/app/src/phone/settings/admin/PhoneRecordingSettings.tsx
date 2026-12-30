@@ -5,6 +5,7 @@ import {
   type ExtraTimeDefaults,
   type ExtraTimeOverride,
   type Padding,
+  planAheadChoicesWith,
   removeOverride,
   setGlobalPadding,
   setOverridePadding,
@@ -22,6 +23,7 @@ import { useApiQueries } from "../../../data/hooks.ts";
 import { useSession } from "../../../session/session-context.ts";
 import { useTheme } from "../../../theme/theme.ts";
 import { Icon } from "../../../ui/Icon.tsx";
+import { PickerSheet } from "../../../ui/PickerSheet.tsx";
 import { AddExceptionSheet } from "./AddExceptionSheet.tsx";
 import { adminSettingsActions } from "./api.ts";
 import { LiveGroup } from "./LiveGroup.tsx";
@@ -117,8 +119,9 @@ const RecordingBody = ({
   readonly onChange: (next: RecordingSettings) => void;
   readonly onLiveChange: (next: LiveKeep) => void;
 }) => {
-  const { colors } = useTheme();
+  const { colors, em } = useTheme();
   const [adding, setAdding] = useState(false);
+  const [pickingDays, setPickingDays] = useState(false);
   const defaults = value.extraTime;
   const setDefaults = (extraTime: ExtraTimeDefaults) => onChange({ ...value, extraTime });
   const count = defaults.overrides.length;
@@ -172,6 +175,29 @@ const RecordingBody = ({
           onPress={() => setAdding(true)}
         />
       </Group>
+      {value.planAheadDays === undefined ? null : (
+        <Group title={m.rec_plan_title()} footer={m.rec_plan_note()}>
+          <Row
+            title={m.rec_plan_ahead()}
+            sub={m.rec_plan_days({ days: value.planAheadDays })}
+            label={`${m.rec_plan_ahead()}, ${m.rec_plan_days({ days: value.planAheadDays })}`}
+            end={<Icon name="fwd" size={0.9 * em} color={colors.fg3} />}
+            onPress={() => setPickingDays(true)}
+          />
+        </Group>
+      )}
+      {value.planAheadDays !== undefined && pickingDays ? (
+        <PickerSheet
+          title={m.rec_plan_ahead()}
+          choices={planAheadChoicesWith(value.planAheadDays).map((days) => ({
+            value: String(days),
+            label: m.rec_plan_days({ days }),
+          }))}
+          selected={String(value.planAheadDays)}
+          onPick={(next) => onChange({ ...value, planAheadDays: Number(next) })}
+          onClose={() => setPickingDays(false)}
+        />
+      ) : null}
       {value.lookForBreaks === undefined ? null : (
         <Group title={m.rec_breaks_title()} footer={m.rec_breaks_note()}>
           <Row
@@ -207,7 +233,7 @@ const RecordingBody = ({
 
 /**
  * Settings › Recording on a phone: how early to start and how late to end, exceptions per
- * channel or guide category (each with its own steppers, removed after a confirm), how long
+ * channel or guide category (each with its own steppers, removed after a confirm), how far ahead series are scheduled, how long
  * live TV keeps running and its rewind buffer after viewers leave, and the pictures from TMDB. Changes save themselves and never rewrite existing series recordings.
  */
 const RecordingPage = () => {
