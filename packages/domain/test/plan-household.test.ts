@@ -58,6 +58,23 @@ describe("planHousehold (§5.2)", () => {
     expect(plan.context.unserved).toEqual(plan.moved);
   });
 
+  it("plans nothing on a channel the series' owner doesn't see", () => {
+    const access: PlanningAccess = {
+      ...accessFor([]).access,
+      seesChannel: (owner, channel) => owner === kim && channel !== tatortSunday.channelId,
+    };
+    const programmes = [tatortSunday, tatortOnOne];
+    const plan = planHousehold({
+      rules: [tatort],
+      programmes,
+      recordings: [],
+      access,
+      now,
+      timeZone,
+    });
+    expect(plan.planned.map((item) => item.programme.id)).toEqual([tatortOnOne.id]);
+  });
+
   it("keeps an unserved item planned when its episode does not air again", () => {
     const { plan } = planOver([tatortSunday], [], [tatortSunday.id]);
     expect(plan.unserved).toEqual(new Set([tatortSunday.id]));

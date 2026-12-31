@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 import { GuideFilters } from "./channel-group.ts";
-import { ChannelId, CollectionId, InviteId, UserId } from "./ids.ts";
+import { ChannelId, CollectionId, InviteId, SourceId, UserId } from "./ids.ts";
 import { DAY, Instant } from "./time.ts";
 import { Role } from "./user.ts";
 
@@ -42,7 +42,13 @@ export const maxStreamsLimit = 8;
  * recorded on a channel it may watch.
  */
 export const AccessPolicy = Schema.Struct({
-  /** Channels in live TV, the guide and the player; absent: every channel. */
+  /**
+   * Sources whose channels it sees, those they add later included; they add up with
+   * `channelIds`. Empty: no limit to sources. Absent in an update: what is stored stays, so an
+   * app that doesn't know sources can't lift the limit.
+   */
+  sourceIds: Schema.optionalKey(Schema.Array(SourceId)),
+  /** Channels in live TV, the guide and the player; with no sources either: every channel. */
   channelIds: Schema.optionalKey(Schema.Array(ChannelId)),
   /** Collections in the library; absent: the whole library, automatic groups included. */
   collectionIds: Schema.optionalKey(Schema.Array(CollectionId)),
@@ -58,13 +64,40 @@ export type AccessPolicy = typeof AccessPolicy.Type;
 /** No restrictions: what admins and ordinary household profiles get. */
 export const fullAccess: AccessPolicy = { mayRecord: true };
 
+/** Whether the policy limits the profile to sources. */
+export const isSourceLimited = (access: AccessPolicy): boolean =>
+  (access.sourceIds?.length ?? 0) > 0;
+
 /** True when the policy hides any channel or collection. */
 export const isRestricted = (access: AccessPolicy): boolean =>
-  access.channelIds !== undefined || access.collectionIds !== undefined;
+  isSourceLimited(access) || access.channelIds !== undefined || access.collectionIds !== undefined;
 
-/** Whether the profile may see a channel in live TV, the guide and the player. */
+/**
+ * The policy to store for one that was sent: without a source list it keeps the stored one (an
+ * app that doesn't know sources must not lift the limit), an empty list means no limit.
+ */
+export const accessToStore = (sent: AccessPolicy, stored?: AccessPolicy | null): AccessPolicy => {
+  const { sourceIds = stored?.sourceIds, ...rest } = sent;
+  return sourceIds === undefined || sourceIds.length === 0 ? rest : { sourceIds, ...rest };
+};
+
+/** Whether the policy shows every channel. */
+const seesEveryChannel = (access: AccessPolicy): boolean =>
+  access.channelIds === undefined && !isSourceLimited(access);
+
+/**
+ * Whether the profile may see a channel in live TV, the guide and the player. Which channels a
+ * source carries only the server knows: it turns `sourceIds` into `channelIds` before asking.
+ */
 export const canSeeChannel = (access: AccessPolicy, channelId: ChannelId): boolean =>
-  access.channelIds === undefined || access.channelIds.includes(channelId);
+  seesEveryChannel(access) || access.channelIds?.includes(channelId) === true;
+
+/**
+ * Whether a client offers the channel for this profile's series recordings: as `canSeeChannel`,
+ * but every channel when it is limited to sources, as the client can't tell theirs.
+ */
+export const canPickChannel = (access: AccessPolicy, channelId: ChannelId): boolean =>
+  isSourceLimited(access) || canSeeChannel(access, channelId);
 
 /**
  * Whether the policy shows `userId` a recording with these owners: everyone's, unless it is
@@ -108,11 +141,10 @@ export interface RuleScope {
  * can see. Seeing a rule is not editing it: only its owner and admins change it.
  */
 export const canSeeRule = (access: AccessPolicy, rule: RuleScope): boolean => {
-  const channelsVisible =
-    access.channelIds === undefined
-      ? true
-      : rule.channelIds.length > 0 &&
-        rule.channelIds.every((channelId) => canSeeChannel(access, channelId));
+  const channelsVisible = seesEveryChannel(access)
+    ? true
+    : rule.channelIds.length > 0 &&
+      rule.channelIds.every((channelId) => canSeeChannel(access, channelId));
   const collectionVisible =
     access.collectionIds === undefined ||
     (rule.collectionId !== undefined && access.collectionIds.includes(rule.collectionId));

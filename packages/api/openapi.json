@@ -15033,6 +15033,13 @@
       "AccessPolicy": {
         "type": "object",
         "properties": {
+          "sourceIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
           "channelIds": {
             "type": "array",
             "items": {

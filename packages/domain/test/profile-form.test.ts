@@ -5,16 +5,21 @@ import {
   accessTokens,
   addToken,
   ChannelId,
+  canPickChannel,
+  canSeeChannel,
+  canSeeRule,
   CollectionId,
   expectedLock,
   freeTokens,
   avatarInitials,
   inviteDaysLeft,
   isPin,
+  isRestricted,
   pinChange,
   pinInput,
   pinLength,
   removeToken,
+  SourceId,
   summariseAccess,
 } from "../src/index.ts";
 
@@ -25,20 +30,52 @@ describe("access", () => {
   const names = accessNames(
     [{ id: f1, name: "Sky Sport F1" }],
     [{ id: formel1, name: "Formel 1" }],
+    { list: [], unknown: "" },
   );
 
   it("turns tokens into a policy with lists only for restricted halves", () => {
     const tokens = addToken([], { kind: "collection", id: formel1 });
     expect(accessFromTokens(tokens, { mayRecord: false, maxStreams: 1 })).toEqual({
+      sourceIds: [],
       collectionIds: [formel1],
       mayRecord: false,
       maxStreams: 1,
     });
-    expect(accessFromTokens([], { mayRecord: true })).toEqual({ mayRecord: true });
+    expect(accessFromTokens([], { mayRecord: true })).toEqual({ sourceIds: [], mayRecord: true });
     expect(accessFromTokens([], { ownRecordingsOnly: true, mayRecord: true })).toEqual({
+      sourceIds: [],
       ownRecordingsOnly: true,
       mayRecord: true,
     });
+  });
+
+  it("limits to sources, which add up with channels, and says so when none is picked", () => {
+    const local = SourceId.make("local");
+    const tokens = addToken([{ kind: "channel", id: f1 }], { kind: "source", id: local });
+    const access = accessFromTokens(tokens, { mayRecord: true });
+    expect(access).toEqual({ sourceIds: [local], channelIds: [f1], mayRecord: true });
+    expect(accessTokens(access).map((token) => token.kind)).toEqual(["source", "channel"]);
+    expect(isRestricted({ sourceIds: [local], mayRecord: true })).toBe(true);
+    expect(isRestricted({ sourceIds: [], mayRecord: true })).toBe(false);
+    expect(freeTokens(tokens, [], [], [{ id: local }]).sources).toEqual([]);
+  });
+
+  it("names a source from the list, and one it can't name in words, once", () => {
+    const sources = [{ id: SourceId.make("local"), name: "Local" }];
+    const access = {
+      sourceIds: ["local", "gone", "gone too"].map((id) => SourceId.make(id)),
+      mayRecord: true,
+    };
+    const named = accessNames([], [], { list: sources, unknown: "Removed source" });
+    expect(summariseAccess(access, named).sees).toEqual(["Local", "Removed source"]);
+  });
+
+  it("shows no channel for a source limit nobody has resolved", () => {
+    const access = { sourceIds: [SourceId.make("local")], mayRecord: true };
+    expect(canSeeChannel(access, f1)).toBe(false);
+    expect(canSeeRule(access, { channelIds: [] })).toBe(false);
+    expect(canPickChannel(access, f1)).toBe(true);
+    expect(canPickChannel({ channelIds: [], mayRecord: true }, f1)).toBe(false);
   });
 
   it("does not add a token twice and removes it again", () => {
@@ -57,6 +94,7 @@ describe("access", () => {
         { id: hiddenId, hidden: true },
       ],
       [{ id: formel1 }, { id: news }],
+      [],
     );
     expect(free.collections.map((collection) => collection.id)).toEqual([news]);
     expect(free.channels.map((channel) => channel.id)).toEqual([f1]);

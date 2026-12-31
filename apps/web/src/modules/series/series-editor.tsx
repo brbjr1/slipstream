@@ -3,7 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import {
   canCreateCollections,
-  canSeeChannel,
+  canPickChannel,
   type ChannelId,
   draftFromRule,
   type DraftSeed,
@@ -181,7 +181,9 @@ export function SeriesEditorPage({
             // The loading editor keeps its stand-ins until it is replaced as a whole: a channel
             // name or a collection arriving while other reads are still out would resize its
             // chips and move what follows them.
-            channels: loading ? [] : visible.filter((channel) => canSeeChannel(access, channel.id)),
+            channels: loading
+              ? []
+              : visible.filter((channel) => canPickChannel(access, channel.id)),
             collections: loading ? [] : (collections.data ?? []),
             viewer,
             ownerName,

@@ -23,6 +23,7 @@ import { Icon } from "../../../ui/Icon.tsx";
 import { useNow } from "../../../ui/use-now.ts";
 import { BackHeader } from "../../BackHeader.tsx";
 import { AdminOnly, PageStatus } from "../../ui/PageStatus.tsx";
+import { useAccessSources } from "./access-sources.ts";
 import { DeviceSheet } from "./DeviceSheet.tsx";
 import { devicesNewestFirst, mayRenameDevice } from "./devices.ts";
 import { InviteSheet } from "./InviteSheet.tsx";
@@ -65,7 +66,7 @@ const PhoneUsersPage = () => {
   const devices = useQuery(queries.devices());
   const [open, setOpen] = useState<GuestInvite | undefined>(undefined);
   const [renaming, setRenaming] = useState<Device | undefined>(undefined);
-  const names = accessNames(channels.data ?? [], collections.data ?? []);
+  const names = accessNames(channels.data ?? [], collections.data ?? [], useAccessSources());
 
   if (profiles.isError) {
     return (

@@ -3,6 +3,7 @@ import { HttpServerRequest } from "effect/http";
 import { HttpApiBuilder } from "effect/http-api";
 import { type Guest, InviteInvalid, inviteUrl, SlipstreamApi } from "@slipstream/api";
 import {
+  accessToStore,
   epochMs,
   type GuestInvite,
   InviteId,
@@ -91,7 +92,8 @@ export const guestsGroup = (ctx: MockContext) => {
             ...(payload.displayName === undefined ? {} : { displayName: payload.displayName }),
           };
           data.users = data.users.map((user) => (user.id === found.id ? updated : user));
-          if (payload.access !== undefined) state.access.set(found.id, payload.access);
+          if (payload.access !== undefined)
+            state.access.set(found.id, accessToStore(payload.access, state.access.get(found.id)));
           return guestOf(state, updated);
         }),
       ),

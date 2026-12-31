@@ -1,21 +1,24 @@
 import { Schema } from "effect";
 import { type AccessPolicy, isPin, Pin, pinLength, type Profile } from "./household.ts";
-import type { ChannelId, CollectionId } from "./ids.ts";
+import type { ChannelId, CollectionId, SourceId } from "./ids.ts";
 import { DAY } from "./time.ts";
 
 /*
  * The logic of the profile and invite forms every client shares (SPEC §7.8): access policies as
- * one token field of channels and collections (an empty half means "everything" for that half),
+ * one token field of sources, channels and collections (no source and no channel means every
+ * channel, no collection the whole library),
  * the PIN part of the profile form, and a profile's initials.
  */
 
 /** One token of the "What they see" field. */
 export type AccessToken =
+  | { readonly kind: "source"; readonly id: SourceId }
   | { readonly kind: "channel"; readonly id: ChannelId }
   | { readonly kind: "collection"; readonly id: CollectionId };
 
-/** The tokens a policy shows, collections first (they say more about what someone sees). */
+/** The tokens a policy shows, sources first, then collections. */
 export const accessTokens = (access: AccessPolicy): AccessToken[] => [
+  ...(access.sourceIds ?? []).map((id) => ({ kind: "source" as const, id })),
   ...(access.collectionIds ?? []).map((id) => ({ kind: "collection" as const, id })),
   ...(access.channelIds ?? []).map((id) => ({ kind: "channel" as const, id })),
 ];
@@ -25,7 +28,8 @@ export const tokenKey = (token: AccessToken): string => `${token.kind}:${token.i
 
 /**
  * The policy for a set of tokens: lists only for the halves that have tokens, so a guest with
- * just "Formel 1" sees every channel but only that collection.
+ * just "Formel 1" sees every channel but only that collection. Sources are always said, none as
+ * an empty list: leaving them out would keep the stored ones.
  */
 export const accessFromTokens = (
   tokens: readonly AccessToken[],
@@ -35,9 +39,11 @@ export const accessFromTokens = (
     readonly ownRecordingsOnly?: boolean | undefined;
   },
 ): AccessPolicy => {
+  const sourceIds = tokens.flatMap((token) => (token.kind === "source" ? [token.id] : []));
   const channelIds = tokens.flatMap((token) => (token.kind === "channel" ? [token.id] : []));
   const collectionIds = tokens.flatMap((token) => (token.kind === "collection" ? [token.id] : []));
   return {
+    sourceIds,
     ...(channelIds.length > 0 ? { channelIds } : {}),
     ...(collectionIds.length > 0 ? { collectionIds } : {}),
     ...(rest.ownRecordingsOnly === true ? { ownRecordingsOnly: true } : {}),
@@ -53,19 +59,26 @@ export const addToken = (tokens: readonly AccessToken[], token: AccessToken): Ac
     : [...tokens, token];
 
 /**
- * What Add still offers: the collections and the visible channels that are not tokens yet,
+ * What Add still offers: the sources, the collections and the visible channels that are not tokens yet,
  * in the order given.
  */
 export const freeTokens = <
   C extends { readonly id: ChannelId; readonly hidden: boolean },
   L extends { readonly id: CollectionId },
+  S extends { readonly id: SourceId },
 >(
   tokens: readonly AccessToken[],
   channels: readonly C[],
   collections: readonly L[],
-): { readonly channels: readonly C[]; readonly collections: readonly L[] } => {
+  sources: readonly S[],
+): {
+  readonly channels: readonly C[];
+  readonly collections: readonly L[];
+  readonly sources: readonly S[];
+} => {
   const taken = new Set(tokens.map(tokenKey));
   return {
+    sources: sources.filter((source) => !taken.has(tokenKey({ kind: "source", id: source.id }))),
     collections: collections.filter(
       (collection) => !taken.has(tokenKey({ kind: "collection", id: collection.id })),
     ),
@@ -79,15 +92,20 @@ export const freeTokens = <
 export const removeToken = (tokens: readonly AccessToken[], token: AccessToken): AccessToken[] =>
   tokens.filter((existing) => tokenKey(existing) !== tokenKey(token));
 
-/** Names for ids, from the channel and collection lists. */
+/** Names for ids, from the source, channel and collection lists. */
 export interface AccessNames {
+  readonly source: (id: SourceId) => string;
   readonly channel: (id: ChannelId) => string;
   readonly collection: (id: CollectionId) => string;
 }
 
 /** The token's name. */
 export const tokenName = (token: AccessToken, names: AccessNames): string =>
-  token.kind === "channel" ? names.channel(token.id) : names.collection(token.id);
+  token.kind === "source"
+    ? names.source(token.id)
+    : token.kind === "channel"
+      ? names.channel(token.id)
+      : names.collection(token.id);
 
 /**
  * What a policy amounts to, for badges and one-line summaries: the names it is limited to (none
@@ -103,17 +121,25 @@ export interface AccessSummary {
 
 /** Summarises a policy with names. */
 export const summariseAccess = (access: AccessPolicy, names: AccessNames): AccessSummary => ({
-  sees: accessTokens(access).map((token) => tokenName(token, names)),
+  sees: [...new Set(accessTokens(access).map((token) => tokenName(token, names)))],
   ownRecordingsOnly: access.ownRecordingsOnly === true,
   mayRecord: access.mayRecord,
   maxStreams: access.maxStreams,
 });
 
-/** Names for ids from the channel and collection lists a screen already has. */
+/**
+ * Names for ids from the lists a screen already has. Only admins may list the sources, and one
+ * may be gone: `unknown` is what to call those.
+ */
 export const accessNames = (
   channels: readonly { readonly id: ChannelId; readonly name: string }[],
   collections: readonly { readonly id: CollectionId; readonly name: string }[],
+  sources: {
+    readonly list: readonly { readonly id: SourceId; readonly name: string }[];
+    readonly unknown: string;
+  },
 ): AccessNames => ({
+  source: (id) => sources.list.find((source) => source.id === id)?.name ?? sources.unknown,
   channel: (id) => channels.find((channel) => channel.id === id)?.name ?? id,
   collection: (id) => collections.find((collection) => collection.id === id)?.name ?? id,
 });

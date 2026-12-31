@@ -103,6 +103,26 @@ describe("Users & devices", () => {
     expect(button('Rename "Pixel 9"')).toBeUndefined();
   });
 
+  it("limits a profile to a source", async () => {
+    const view = await mountWithMock(
+      <UsersSection me={alex} channels={[]} collections={[]} />,
+      "/?dlg=profile:kim",
+    );
+    cleanup = view.cleanup;
+    await view.waitFor(() => expect(addAccess()).toBeDefined());
+    await view.waitFor(() => expect(button("Remove tvproxy")).toBeUndefined());
+    await pickOption(addAccess(), "tvproxy");
+    await view.waitFor(() => expect(button("Remove tvproxy")).toBeDefined());
+    await view.click(button("Save"));
+    const kim = UserId.make("kim");
+    await view.waitFor(() =>
+      expect(view.server.data.household.access.get(kim)?.sourceIds).toEqual(["tvproxy"]),
+    );
+    // The channels picked before stay picked.
+    expect(view.server.data.household.access.get(kim)?.channelIds).toEqual(["das-erste", "zdf"]);
+    await view.waitFor(() => expect(view.text()).toContain("sees tvproxy"));
+  });
+
   it("opens the invite dialog from the URL", async () => {
     const view = await mountWithMock(
       <UsersSection me={alex} channels={[]} collections={[]} />,
@@ -114,6 +134,7 @@ describe("Users & devices", () => {
   });
 });
 
+const addAccess = () => selectTrigger(document, "Add a source, channel or collection");
 const startEarly = () => selectTrigger(document, "Start early");
 
 const planAhead = () => selectTrigger(document, "Schedule series recordings ahead");

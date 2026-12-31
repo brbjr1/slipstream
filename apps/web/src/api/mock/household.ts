@@ -12,6 +12,7 @@ import {
   fullAccess,
   type GuestInvite,
   initialLiveKeep,
+  isSourceLimited,
   type LiveKeep,
   InviteId,
   type Profile,
@@ -154,4 +155,14 @@ export const profileOf = (state: HouseholdState, user: User): Profile => {
  * with the domain's `canSee*` helpers over this.
  */
 export const accessOf = (data: MockData, user: User): AccessPolicy =>
-  profileOf(data.household, user).access;
+  withSourceChannels(data, profileOf(data.household, user).access);
+
+/** The policy with the channels its sources carry among its `channelIds`, as the server does. */
+const withSourceChannels = (data: MockData, access: AccessPolicy): AccessPolicy => {
+  if (!isSourceLimited(access)) return access;
+  // A mock stream carries the channel its upstream id names.
+  const carried = data.streams.flatMap((stream) =>
+    access.sourceIds?.includes(stream.sourceId) ? [ChannelId.make(stream.upstreamId)] : [],
+  );
+  return { ...access, channelIds: [...new Set([...(access.channelIds ?? []), ...carried])] };
+};

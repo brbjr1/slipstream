@@ -1,6 +1,6 @@
 import {
   type AccessPolicy,
-  canSeeChannel,
+  canPickChannel,
   type GoesToOptions,
   goesToOptions,
 } from "./household.ts";
@@ -416,7 +416,7 @@ export const pickableChannels = <A extends Channel>(
   channels: ReadonlyArray<A>,
   access: AccessPolicy,
 ): ReadonlyArray<A> =>
-  visibleChannels(channels).filter((channel) => canSeeChannel(access, channel.id));
+  visibleChannels(channels).filter((channel) => canPickChannel(access, channel.id));
 
 /**
  * What a new collection made inline from the editor holds (SPEC §7.3, §8.3): keyed on the

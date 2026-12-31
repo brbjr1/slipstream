@@ -9,7 +9,7 @@ import {
   RateLimited,
   SlipstreamApi,
 } from "@slipstream/api";
-import { fullAccess, type User, UserId } from "@slipstream/domain";
+import { accessToStore, fullAccess, type User, UserId } from "@slipstream/domain";
 import { conflict, type MockContext, notFound, notInMock, now, requireAdmin } from "./context.ts";
 import { profileOf } from "./household.ts";
 
@@ -120,7 +120,8 @@ export const profilesGroup = (ctx: MockContext) => {
           };
           data.users = data.users.map((user) => (user.id === found.id ? updated : user));
           if (payload.avatarTone !== undefined) state.tones.set(found.id, payload.avatarTone);
-          if (payload.access !== undefined) state.access.set(found.id, payload.access);
+          if (payload.access !== undefined)
+            state.access.set(found.id, accessToStore(payload.access, state.access.get(found.id)));
           if (payload.guideFilters === null) state.guideFilters.delete(found.id);
           else if (payload.guideFilters !== undefined) {
             state.guideFilters.set(found.id, payload.guideFilters);

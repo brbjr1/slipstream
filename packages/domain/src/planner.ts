@@ -102,7 +102,8 @@ const byStart = (a: { readonly start: Instant }, b: { readonly start: Instant })
   epochMs(a.start) - epochMs(b.start);
 
 /**
- * Runs every rule over the guide and returns what to schedule (§5.2). A programme several rules
+ * Runs every rule over the guide, on the channels its owner sees, and returns what to schedule
+ * (§5.2). A programme several rules
  * match is planned once, with the padded ranges merged to the widest; an airing not marked as new
  * is skipped first, as `NotNew`, for each rule set to `onlyNew`; duplicates of existing
  * recordings and duplicate guide entries are skipped and reported. Each matching rule set to
@@ -130,6 +131,7 @@ export const planRecordings = (
     const matches = rules
       .flatMap((rule) => matchRule(rule, programme, context.timeZone) ?? [])
       .filter(({ rule }) => {
+        if (context.seesChannel?.(rule.ownerId, programme.channelId) === false) return false;
         if (takesAiring(rule, programme)) return true;
         skipped.push({ programme, ruleId: rule.id, reason: { _tag: "NotNew" } });
         return false;

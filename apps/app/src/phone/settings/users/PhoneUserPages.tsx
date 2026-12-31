@@ -120,7 +120,14 @@ export const PhoneYourProfile = () => {
   const line = profileLine({
     admin: profile.role === "admin",
     restricted: isRestricted(profile.access),
-    access: summariseAccess(profile.access, accessNames(lists.channels, lists.collections)),
+    // Only admins may list the sources.
+    access: summariseAccess(
+      profile.access,
+      accessNames(lists.channels, lists.collections, {
+        list: [],
+        unknown: m.access_sources_chosen(),
+      }),
+    ),
     hasPin: profile.hasPin,
   });
   return (

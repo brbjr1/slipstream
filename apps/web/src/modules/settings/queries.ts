@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
   GuestInviteInput,
   GuestUpdate,
@@ -7,7 +7,8 @@ import type {
   RecordingSettings,
 } from "@slipstream/api";
 import type { InviteId, LiveKeep, Pin, UserId } from "@slipstream/domain";
-import { useApi } from "~/api/hooks.ts";
+import { m } from "@slipstream/i18n";
+import { useApi, useQueries } from "~/api/hooks.ts";
 import { keys } from "~/api/queries.ts";
 import { guestWriteKey, profileWriteKey } from "./write-keys.ts";
 
@@ -15,6 +16,15 @@ import { guestWriteKey, profileWriteKey } from "./write-keys.ts";
  * The writes of the settings screens. Their reads are the shared queries
  * (`profiles`, `guests`, `invites`, `recordingSettings`, ...) in `~/api/queries.ts`.
  */
+
+/** The sources an admin limits people to, with what to call one that is gone. */
+export const useAccessSources = () => {
+  const sources = useQuery(useQueries().sources());
+  return {
+    list: sources.data ?? [],
+    unknown: sources.data === undefined ? m.access_sources_chosen() : m.access_source_removed(),
+  };
+};
 
 /** Adds a household profile (admin). */
 export const useCreateProfile = () => {

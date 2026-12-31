@@ -21,6 +21,7 @@ import {
   type InvitePreview,
 } from "@slipstream/api";
 import {
+  accessToStore,
   type GuestInvite,
   InviteId,
   inviteLifetimeMillis,
@@ -145,7 +146,7 @@ const makeGuests = Effect.gen(function* () {
       tokenHash: sha256(token),
       sealedToken: box.seal(token),
       name,
-      access: input.access,
+      access: accessToStore(input.access),
       createdBy: actor.id,
       createdAt: now,
       expiresAt: lifetime === undefined ? null : now + lifetime,
@@ -180,12 +181,12 @@ const makeGuests = Effect.gen(function* () {
     const displayName = patch.displayName?.trim();
     const problems = [
       ...(displayName === "" ? [{ path: "displayName", code: "required" }] : []),
-      ...(patch.access === undefined ? [] : yield* accessProblems(read, patch.access)),
+      ...(patch.access === undefined ? [] : yield* accessProblems(read, patch.access, row.access)),
     ];
     if (problems.length > 0) return yield* new InvalidInput({ problems });
     const changes = {
       ...(displayName === undefined ? {} : { displayName }),
-      ...(patch.access === undefined ? {} : { access: patch.access }),
+      ...(patch.access === undefined ? {} : { access: accessToStore(patch.access, row.access) }),
     };
     if (Object.keys(changes).length > 0) {
       yield* write.update(users).set(changes).where(eq(users.id, userId)).pipe(Effect.orDie);

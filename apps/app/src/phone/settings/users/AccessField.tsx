@@ -13,12 +13,13 @@ import { m } from "@slipstream/i18n";
 import * as Haptics from "expo-haptics";
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
+import { useAccessSources } from "./access-sources.ts";
 import { useTheme } from "../../../theme/theme.ts";
 import { OptionRow } from "../../../ui/OptionRow.tsx";
 import { Icon } from "../../../ui/Icon.tsx";
 import { Sheet } from "../../../ui/Sheet.tsx";
 
-/** A heading inside the Add sheet ("Collections", "Channels"). */
+/** A heading inside the Add sheet ("Sources", "Collections", "Channels"). */
 const SheetHeading = ({ title }: { readonly title: string }) => {
   const { colors, em, fonts } = useTheme();
   return (
@@ -38,9 +39,9 @@ const SheetHeading = ({ title }: { readonly title: string }) => {
 };
 
 /**
- * "What they see" (SPEC §8.7) on a phone: channels and collections as tokens with a remove
- * button each, and Add, which opens a sheet listing what isn't there yet (collections, then
- * channels). With no tokens it says "Everything".
+ * "What they see" (SPEC §8.7) on a phone: sources, channels and collections as tokens with a
+ * remove button each, and Add, which opens a sheet listing what isn't there yet (sources,
+ * collections, then channels). With no tokens it says "Everything".
  */
 export const AccessField = ({
   tokens,
@@ -55,8 +56,9 @@ export const AccessField = ({
 }) => {
   const { colors, em, fonts, radii } = useTheme();
   const [adding, setAdding] = useState(false);
-  const names = accessNames(channels, collections);
-  const free = freeTokens(tokens, channels, collections);
+  const sources = useAccessSources();
+  const names = accessNames(channels, collections, sources);
+  const free = freeTokens(tokens, channels, collections, sources.list);
   const freeCollections = free.collections;
   const freeChannels = free.channels;
   const add = (token: AccessToken) => {
@@ -126,7 +128,7 @@ export const AccessField = ({
             </View>
           );
         })}
-        {freeCollections.length + freeChannels.length === 0 ? null : (
+        {free.sources.length + freeCollections.length + freeChannels.length === 0 ? null : (
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={m.access_add_label()}
@@ -152,6 +154,14 @@ export const AccessField = ({
       </View>
       {adding ? (
         <Sheet label={m.access_add_label()} onClose={() => setAdding(false)}>
+          {free.sources.length === 0 ? null : <SheetHeading title={m.stream_add_sources()} />}
+          {free.sources.map((source) => (
+            <OptionRow
+              key={source.id}
+              title={source.name}
+              onPress={() => add({ kind: "source", id: source.id })}
+            />
+          ))}
           {freeCollections.length === 0 ? null : <SheetHeading title={m.library_collections()} />}
           {freeCollections.map((collection) => (
             <OptionRow

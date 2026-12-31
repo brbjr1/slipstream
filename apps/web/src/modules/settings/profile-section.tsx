@@ -33,7 +33,11 @@ export function ProfileSection({
   const queries = useQueries();
   const overlay = useOverlay();
   const mine = useQuery(queries.myProfile());
-  const names = accessNames(channels, collections);
+  // Only admins may list the sources; others read "chosen sources" in their own line.
+  const names = accessNames(channels, collections, {
+    list: [],
+    unknown: m.access_sources_chosen(),
+  });
   const profile = mine.data;
   // The same line Users & devices writes under this profile; until it loads, the role alone.
   const line =

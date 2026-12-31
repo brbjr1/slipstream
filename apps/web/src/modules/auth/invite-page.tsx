@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { passwordMinLength } from "@slipstream/api";
+import { isRestricted } from "@slipstream/domain";
 import { DateTime } from "effect";
 import { useState } from "react";
 import { m } from "@slipstream/i18n";
@@ -53,9 +54,7 @@ export function InvitePage({ token }: { token: string | undefined }) {
 
   const invite = preview.data;
   const displayName = name ?? invite?.name ?? "";
-  const restricted =
-    invite !== undefined &&
-    (invite.access.channelIds !== undefined || invite.access.collectionIds !== undefined);
+  const restricted = invite !== undefined && isRestricted(invite.access);
   const errors = {
     name: displayName.trim() === "" ? m.profile_name_missing() : undefined,
     username: username.trim() === "" ? m.setup_username_missing() : undefined,

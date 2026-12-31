@@ -3,7 +3,7 @@
  * household profile or a guest, and what their access policy lets them see and do. Services
  * filter and refuse with it; admins always have full access.
  */
-import { eq } from "drizzle-orm";
+import { and, eq, inArray, notExists } from "drizzle-orm";
 import { Effect } from "effect";
 import { Forbidden, NotFound } from "@slipstream/api";
 import {
@@ -17,20 +17,24 @@ import {
   type CollectionSubject,
   type Destination,
   fullAccess,
+  isSourceLimited,
   placeInCollection,
   type Recording,
   type User,
   type UserId,
 } from "@slipstream/domain";
 import type { Database, Transaction } from "../db/client.ts";
-import { users } from "../db/schema.ts";
+import { channelStreams, recordingOwners, recordings, sourceStreams, users } from "../db/schema.ts";
 import { loadCollections, loadRuleCollections } from "../recordings/store.ts";
 
 /** The caller with their account kind and effective access policy. */
 export interface Viewer {
   readonly user: User;
   readonly kind: AccountKind;
-  /** Effective policy: always {@link fullAccess} for admins. */
+  /**
+   * Effective policy: always {@link fullAccess} for admins; `channelIds` holds the channels of
+   * its sources too ({@link withSourceChannels}).
+   */
   readonly access: AccessPolicy;
 }
 
@@ -40,24 +44,55 @@ export const effectiveAccess = (
   stored: AccessPolicy | null | undefined,
 ): AccessPolicy => (role === "admin" ? fullAccess : (stored ?? fullAccess));
 
+/**
+ * The policy with the channels its sources carry now among its `channelIds`, so every check goes
+ * by channels alone. A channel no source carries any more stays for whoever owns a recording on
+ * it, or the recording would vanish from their library with the channel.
+ */
+const withSourceChannels = (db: Database | Transaction, userId: string, access: AccessPolicy) =>
+  Effect.gen(function* () {
+    if (!isSourceLimited(access)) return access;
+    const carried = yield* db
+      .selectDistinct({ id: channelStreams.channelId })
+      .from(channelStreams)
+      .innerJoin(sourceStreams, eq(sourceStreams.id, channelStreams.sourceStreamId))
+      .where(inArray(sourceStreams.sourceId, [...(access.sourceIds ?? [])]));
+    const dropped = yield* db
+      .selectDistinct({ id: recordings.channelId })
+      .from(recordings)
+      .innerJoin(recordingOwners, eq(recordingOwners.recordingId, recordings.id))
+      .where(
+        and(
+          eq(recordingOwners.userId, userId),
+          notExists(
+            db
+              .select({ id: channelStreams.id })
+              .from(channelStreams)
+              .where(eq(channelStreams.channelId, recordings.channelId)),
+          ),
+        ),
+      );
+    const ids = [...carried, ...dropped].map((row) => row.id as ChannelId);
+    return { ...access, channelIds: [...new Set([...(access.channelIds ?? []), ...ids])] };
+  });
+
 /** Loads the caller's kind and access. A user deleted mid-request counts as a guest without access. */
 export const loadViewer = (db: Database, user: User): Effect.Effect<Viewer> =>
-  db
-    .select({ kind: users.kind, access: users.access })
-    .from(users)
-    .where(eq(users.id, user.id))
-    .pipe(
-      Effect.map(([row]) =>
-        row === undefined
-          ? {
-              user,
-              kind: "guest" as const,
-              access: { channelIds: [], collectionIds: [], mayRecord: false },
-            }
-          : { user, kind: row.kind, access: effectiveAccess(user.role, row.access) },
-      ),
-      Effect.orDie,
-    );
+  Effect.gen(function* () {
+    const [row] = yield* db
+      .select({ kind: users.kind, access: users.access })
+      .from(users)
+      .where(eq(users.id, user.id));
+    if (row === undefined) {
+      return {
+        user,
+        kind: "guest" as const,
+        access: { channelIds: [], collectionIds: [], mayRecord: false },
+      };
+    }
+    const access = yield* withSourceChannels(db, user.id, effectiveAccess(user.role, row.access));
+    return { user, kind: row.kind, access };
+  }).pipe(Effect.orDie);
 
 /** Whether the viewer sees the channel. */
 export const seesChannel = (viewer: Viewer, channelId: string): boolean =>
@@ -158,7 +193,11 @@ export const loadRecordingSeer = (db: Database | Transaction, timeZone: string) 
     const rows = yield* db
       .select({ id: users.id, role: users.role, access: users.access })
       .from(users);
-    const accessOf = new Map(rows.map((row) => [row.id, effectiveAccess(row.role, row.access)]));
+    const accessOf = new Map<string, AccessPolicy>();
+    for (const row of rows) {
+      const access = effectiveAccess(row.role, row.access);
+      accessOf.set(row.id, yield* withSourceChannels(db, row.id, access));
+    }
     const all = yield* loadCollections(db);
     const byRule = yield* loadRuleCollections(db);
     const seesChannelOf = (userId: string, channelId: ChannelId): boolean => {

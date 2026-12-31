@@ -4,19 +4,21 @@ import {
   addToken,
   type Channel,
   type Collection,
+  freeTokens,
   removeToken,
   tokenKey,
   tokenName,
 } from "@slipstream/domain";
 import { useId } from "react";
 import { m } from "@slipstream/i18n";
+import { useAccessSources } from "./queries.ts";
 import { Icon } from "~/ui/icon.tsx";
 import { CloseIcon } from "~/ui/icons.ts";
 import { Select } from "~/ui/primitives/select.tsx";
 
 /**
- * "What they see" (SPEC §8.7): channels and collections as tokens with a remove button each,
- * and an "Add…" picker that lists what isn't there yet (collections, then channels). The
+ * "What they see" (SPEC §8.7): sources, channels and collections as tokens with a remove button
+ * each, and an "Add…" picker that lists what isn't there yet (sources, collections, then channels). The
  * native picker keeps it usable on phones and with a keyboard.
  */
 export function AccessField({
@@ -33,10 +35,9 @@ export function AccessField({
   collections: readonly Collection[];
 }) {
   const id = useId();
-  const names = accessNames(channels, collections);
-  const taken = new Set(tokens.map(tokenKey));
-  const freeCollections = collections.filter((c) => !taken.has(`collection:${c.id}`));
-  const freeChannels = channels.filter((c) => !c.hidden && !taken.has(`channel:${c.id}`));
+  const sources = useAccessSources();
+  const names = accessNames(channels, collections, sources);
+  const free = freeTokens(tokens, channels, collections, sources.list);
   return (
     <div className="field">
       <span className="field-label" id={`${id}-label`}>
@@ -77,33 +78,47 @@ export function AccessField({
           value={null}
           onChange={(picked) => {
             const [kind, value] = picked.split(/:(.*)/su);
+            const source = sources.list.find((s) => s.id === value);
             const channel = channels.find((c) => c.id === value);
             const collection = collections.find((c) => c.id === value);
             const token: AccessToken | undefined =
-              kind === "channel" && channel
-                ? { kind: "channel", id: channel.id }
-                : kind === "collection" && collection
-                  ? { kind: "collection", id: collection.id }
-                  : undefined;
+              kind === "source" && source
+                ? { kind: "source", id: source.id }
+                : kind === "channel" && channel
+                  ? { kind: "channel", id: channel.id }
+                  : kind === "collection" && collection
+                    ? { kind: "collection", id: collection.id }
+                    : undefined;
             if (token) onChange(addToken(tokens, token));
           }}
           groups={[
-            ...(freeCollections.length > 0
+            ...(free.sources.length > 0
+              ? [
+                  {
+                    label: m.stream_add_sources(),
+                    options: free.sources.map((source) => ({
+                      value: `source:${source.id}`,
+                      label: source.name,
+                    })),
+                  },
+                ]
+              : []),
+            ...(free.collections.length > 0
               ? [
                   {
                     label: m.library_collections(),
-                    options: freeCollections.map((collection) => ({
+                    options: free.collections.map((collection) => ({
                       value: `collection:${collection.id}`,
                       label: collection.name,
                     })),
                   },
                 ]
               : []),
-            ...(freeChannels.length > 0
+            ...(free.channels.length > 0
               ? [
                   {
                     label: m.channels_heading(),
-                    options: freeChannels.map((channel) => ({
+                    options: free.channels.map((channel) => ({
                       value: `channel:${channel.id}`,
                       label: channel.name,
                     })),

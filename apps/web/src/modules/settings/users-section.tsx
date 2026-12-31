@@ -44,7 +44,7 @@ import { InviteDialog } from "./invite-dialog.tsx";
 import { copyText } from "~/ui/clipboard.ts";
 import { ListPanel, ListRow, SettingsSection } from "./parts.tsx";
 import { ProfileDialog } from "./profile-dialog.tsx";
-import { useRevokeInvite } from "./queries.ts";
+import { useAccessSources, useRevokeInvite } from "./queries.ts";
 import { SectionProblem } from "./section-problem.tsx";
 import { focusAfterRender } from "~/ui/focus-after-render.ts";
 
@@ -369,7 +369,7 @@ export function UsersSection({
   const devices = useQuery(queries.devices());
   const [revoked, setRevoked] = useState<ReadonlyMap<DeviceId, Device>>(new Map());
   const [now] = useState(() => Date.now());
-  const names = accessNames(channels, collections);
+  const names = accessNames(channels, collections, useAccessSources());
   const keptProfiles = useKept(shapes.profiles);
 
   if (profiles.isError) {

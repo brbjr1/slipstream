@@ -28,6 +28,7 @@ import {
   type ProfileUpdate,
 } from "@slipstream/api";
 import {
+  accessToStore,
   type AccessPolicy,
   type PinChange,
   type Profile,
@@ -57,6 +58,7 @@ import {
   recordingOwners,
   rules,
   sessions,
+  sources,
   users,
 } from "../db/schema.ts";
 import { effectiveAccess, loadViewer } from "../household/viewer.ts";
@@ -90,12 +92,27 @@ export const toProfile = (row: UserRow): Profile => {
 };
 
 /**
- * Checks that every channel and collection an access policy names exists. Problems point into
- * the payload, e.g. `access.channelIds.2`.
+ * Checks that every source, channel and collection an access policy names exists; a source it was
+ * limited to before (`stored`) may be gone. Problems point into the payload, e.g.
+ * `access.channelIds.2`.
  */
-export const accessProblems = (db: Database, access: AccessPolicy, path = "access") =>
+export const accessProblems = (
+  db: Database,
+  access: AccessPolicy,
+  stored?: AccessPolicy | null,
+  path = "access",
+) =>
   Effect.gen(function* () {
     const problems: Array<InputProblem> = [];
+    if (access.sourceIds !== undefined && access.sourceIds.length > 0) {
+      const rows = yield* db.select({ id: sources.id }).from(sources).pipe(Effect.orDie);
+      const known = new Set<string>([...rows.map((row) => row.id), ...(stored?.sourceIds ?? [])]);
+      access.sourceIds.forEach((id, index) => {
+        if (!known.has(id)) {
+          problems.push({ path: `${path}.sourceIds.${index}`, code: "unknownSource" });
+        }
+      });
+    }
     if (access.channelIds !== undefined && access.channelIds.length > 0) {
       const rows = yield* db
         .select({ id: channels.id })
@@ -239,7 +256,7 @@ const makeProfiles = Effect.gen(function* () {
       kind: "household",
       avatarTone: input.avatarTone,
       pinHash: input.pin === undefined ? null : yield* hashPassword(input.pin),
-      access: input.access ?? null,
+      access: input.access === undefined ? null : accessToStore(input.access),
       guideFilters: null,
       lastSeenAt: null,
       lastSeenFrom: null,
@@ -295,7 +312,9 @@ const makeProfiles = Effect.gen(function* () {
     const problems: Array<InputProblem> = [];
     if (username === "") problems.push({ path: "username", code: "required" });
     if (displayName === "") problems.push({ path: "displayName", code: "required" });
-    if (patch.access !== undefined) problems.push(...(yield* accessProblems(read, patch.access)));
+    if (patch.access !== undefined) {
+      problems.push(...(yield* accessProblems(read, patch.access, row.access)));
+    }
     if (problems.length > 0) return yield* new InvalidInput({ problems });
     if (patch.role === "user" && row.role === "admin" && (yield* otherAdmins(userId)) === 0) {
       return yield* conflict("lastAdmin");
@@ -308,7 +327,7 @@ const makeProfiles = Effect.gen(function* () {
       ...(displayName === undefined ? {} : { displayName }),
       ...(patch.avatarTone === undefined ? {} : { avatarTone: patch.avatarTone }),
       ...(patch.role === undefined ? {} : { role: patch.role }),
-      ...(patch.access === undefined ? {} : { access: patch.access }),
+      ...(patch.access === undefined ? {} : { access: accessToStore(patch.access, row.access) }),
       ...(patch.guideFilters === undefined ? {} : { guideFilters: patch.guideFilters }),
       ...(patch.password === undefined
         ? {}
