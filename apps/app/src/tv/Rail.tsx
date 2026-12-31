@@ -15,6 +15,7 @@ import Animated, {
   useDerivedValue,
   withTiming,
 } from "react-native-reanimated";
+import { useOffersRecordings } from "../data/use-offers-recordings.ts";
 import { fade } from "../theme/palette.ts";
 import { useTheme } from "../theme/theme.ts";
 import { BrandMark } from "../ui/BrandMark.tsx";
@@ -140,6 +141,7 @@ export const Rail = ({
   const { colors, em, motion } = useTheme();
   const router = useRouter();
   const toTabRoot = useToTabRoot();
+  const recordings = useOffersRecordings();
   const [expanded, setExpanded] = useState(false);
   // The menu opens at the page it lies over, not at the item it was left from.
   const [here, setHere] = useState<HostInstance | null>(null);
@@ -219,23 +221,25 @@ export const Rail = ({
           trapFocusDown
           style={{ gap: 0.6 * em, paddingRight: 1.2 * em }}
         >
-          {items.map((item) => (
-            <RailButton
-              key={item.id}
-              ref={item.id === current ? setHere : undefined}
-              icon={item.icon}
-              label={item.label()}
-              current={item.id === current}
-              expanded={expanded}
-              preferredFocus={takeFocus && item.id === current}
-              onFocus={onFocus}
-              onBlur={onBlur}
-              onPress={() => {
-                if (item.id === current) (onCurrent ?? toTabRoot)();
-                else router.navigate(item.href);
-              }}
-            />
-          ))}
+          {items
+            .filter((item) => item.id !== "recordings" || recordings)
+            .map((item) => (
+              <RailButton
+                key={item.id}
+                ref={item.id === current ? setHere : undefined}
+                icon={item.icon}
+                label={item.label()}
+                current={item.id === current}
+                expanded={expanded}
+                preferredFocus={takeFocus && item.id === current}
+                onFocus={onFocus}
+                onBlur={onBlur}
+                onPress={() => {
+                  if (item.id === current) (onCurrent ?? toTabRoot)();
+                  else router.navigate(item.href);
+                }}
+              />
+            ))}
         </TVFocusGuideView>
       </Animated.View>
     </>

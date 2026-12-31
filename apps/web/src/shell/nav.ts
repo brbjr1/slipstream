@@ -1,3 +1,4 @@
+import { type AccessPolicy, offersRecordings } from "@slipstream/domain";
 import { m } from "@slipstream/i18n";
 import type { IconSvgElement } from "~/ui/icon.tsx";
 import { GuideIcon, HomeIcon, RecordingsIcon, RulesIcon, SettingsIcon } from "~/ui/icons.ts";
@@ -36,6 +37,14 @@ export const navItems: readonly NavItem[] = [
     key2: "s",
   },
 ];
+
+/** The places a profile can use: a profile that may not record gets no Series ({@link offersRecordings}). */
+export const navItemsFor = (access: AccessPolicy): readonly NavItem[] =>
+  navItems.filter(
+    (item) =>
+      (item.key !== "series" || access.mayRecord) &&
+      (item.key !== "recordings" || offersRecordings(access)),
+  );
 
 /** Whether a nav item is the current place for a path (Home only on `/`). */
 export const isCurrent = (item: NavItem, pathname: string): boolean =>

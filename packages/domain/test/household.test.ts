@@ -9,6 +9,7 @@ import {
   goesToOptions,
   inviteLifetimeMillis,
   isRestricted,
+  offersRecordings,
   Pin,
 } from "../src/household.ts";
 import { ChannelId, CollectionId } from "../src/ids.ts";
@@ -57,6 +58,15 @@ describe("access policy", () => {
     expect(canSeeRule(kids, { channelIds: [], collectionId: kidsCollection })).toBe(false);
     expect(canSeeRule(kids, { channelIds: [daserste] })).toBe(false);
     expect(canSeeRule(fullAccess, { channelIds: [] })).toBe(true);
+  });
+});
+
+describe("the menu", () => {
+  it("offers recordings unless the profile can neither record nor see anyone else's", () => {
+    expect(offersRecordings(fullAccess)).toBe(true);
+    expect(offersRecordings({ mayRecord: true, ownRecordingsOnly: true })).toBe(true);
+    expect(offersRecordings({ mayRecord: false })).toBe(true);
+    expect(offersRecordings({ mayRecord: false, ownRecordingsOnly: true })).toBe(false);
   });
 });
 

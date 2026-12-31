@@ -188,6 +188,13 @@ export const GoesToOptions = Schema.Struct({
 export type GoesToOptions = typeof GoesToOptions.Type;
 
 /**
+ * Whether the menu offers Recordings: not to a profile that may not record and sees only its own,
+ * which has none.
+ */
+export const offersRecordings = (access: AccessPolicy): boolean =>
+  access.mayRecord || access.ownRecordingsOnly !== true;
+
+/**
  * The "Goes to" choices for a profile (SPEC 7.8). A collection-limited profile lists only its own
  * collections and starts on the first, without "Automatic" or "New collection…", because the
  * result would vanish from its own library. Returns `undefined` when the profile may not record,

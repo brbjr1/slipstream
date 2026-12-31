@@ -2,6 +2,7 @@ import { m } from "@slipstream/i18n";
 import type { BottomTabBarProps } from "expo-router/tabs";
 import { Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useOffersRecordings } from "../data/use-offers-recordings.ts";
 import { useFrame } from "../theme/frame.ts";
 import { RAIL_EM } from "../theme/palette.ts";
 import { useTheme } from "../theme/theme.ts";
@@ -24,6 +25,7 @@ export const PhoneTabBar = ({ state, navigateToTab }: BottomTabBarProps) => {
   const { colors, em, fonts } = useTheme();
   const insets = useSafeAreaInsets();
   const { wide } = useFrame();
+  const recordings = useOffersRecordings();
   return (
     <View
       accessibilityRole="tablist"
@@ -48,7 +50,7 @@ export const PhoneTabBar = ({ state, navigateToTab }: BottomTabBarProps) => {
       {state.routes.map((route, index) => {
         const tab = tabs[route.name];
         // Every tab has an entry; a route without one draws nothing.
-        if (tab === undefined) return null;
+        if (tab === undefined || (route.name === "recordings" && !recordings)) return null;
         const active = index === state.index;
         return (
           <Pressable
