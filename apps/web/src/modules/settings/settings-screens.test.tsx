@@ -23,6 +23,9 @@ const alex: User = {
   createdAt: DateTime.makeUnsafe(0),
 };
 
+const kimId = UserId.make("kim");
+const username = () => document.querySelector<HTMLInputElement>("#profile-username");
+
 let cleanup: (() => Promise<void>) | undefined;
 afterEach(async () => {
   await cleanup?.();
@@ -121,6 +124,31 @@ describe("Users & devices", () => {
     // The channels picked before stay picked.
     expect(view.server.data.household.access.get(kim)?.channelIds).toEqual(["das-erste", "zdf"]);
     await view.waitFor(() => expect(view.text()).toContain("sees tvproxy"));
+  });
+
+  it("shows a profile's own sign-in and takes it away when switched off", async () => {
+    const view = await mountWithMock(
+      <UsersSection me={alex} channels={[]} collections={[]} />,
+      "/?dlg=profile:kim",
+    );
+    cleanup = view.cleanup;
+    await view.waitFor(() => expect(username()?.value).toBe("kim"));
+    await view.click(document.querySelector<HTMLElement>('[aria-labelledby="login-switch-label"]'));
+    await view.waitFor(() => expect(username()).toBeNull());
+    await view.click(button("Save"));
+    await view.waitFor(() => expect(view.server.data.household.withoutLogin.has(kimId)).toBe(true));
+  });
+
+  it("keeps the sign-in as it is when nothing about it changed", async () => {
+    const view = await mountWithMock(
+      <UsersSection me={alex} channels={[]} collections={[]} />,
+      "/?dlg=profile:kim",
+    );
+    cleanup = view.cleanup;
+    await view.waitFor(() => expect(document.querySelector("#profile-username")).not.toBeNull());
+    await view.click(button("Save"));
+    await view.waitFor(() => expect(document.querySelector("#profile-username")).toBeNull());
+    expect(view.server.data.household.withoutLogin.has(kimId)).toBe(false);
   });
 
   it("opens the invite dialog from the URL", async () => {

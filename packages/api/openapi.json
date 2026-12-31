@@ -15123,6 +15123,9 @@
           "hasPin": {
             "type": "boolean"
           },
+          "username": {
+            "type": "string"
+          },
           "access": {
             "$ref": "#/components/schemas/AccessPolicy"
           },
@@ -15384,6 +15387,9 @@
           "hasPin": {
             "type": "boolean"
           },
+          "username": {
+            "type": "string"
+          },
           "access": {
             "$ref": "#/components/schemas/AccessPolicy"
           },
@@ -15451,9 +15457,16 @@
             "maxLength": 128
           },
           "password": {
-            "type": "string",
-            "minLength": 5,
-            "maxLength": 1024
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 5,
+                "maxLength": 1024
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "currentPassword": {
             "type": "string",

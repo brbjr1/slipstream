@@ -187,12 +187,13 @@ export const GoesToOptions = Schema.Struct({
 }).annotate({ identifier: "GoesToOptions" });
 export type GoesToOptions = typeof GoesToOptions.Type;
 
-/**
- * Whether the menu offers Recordings: not to a profile that may not record and sees only its own,
- * which has none.
- */
-export const offersRecordings = (access: AccessPolicy): boolean =>
-  access.mayRecord || access.ownRecordingsOnly !== true;
+/** Whether a profile may not record and sees only its own recordings: from before, if any. */
+export const seesOnlyOldRecordings = (access: AccessPolicy): boolean =>
+  !access.mayRecord && access.ownRecordingsOnly === true;
+
+/** Whether the menu offers Recordings: not to a profile that has none and can get none. */
+export const offersRecordings = (access: AccessPolicy, hasRecordings: boolean): boolean =>
+  hasRecordings || !seesOnlyOldRecordings(access);
 
 /**
  * The "Goes to" choices for a profile (SPEC 7.8). A collection-limited profile lists only its own
@@ -228,7 +229,8 @@ export const goesToOptions = (
 
 /**
  * One person as the household sees them: in the avatar menu's profile switcher, in Settings ›
- * Users & devices and on a TV's profile picker. No username and nothing to sign in with.
+ * Users & devices and on a TV's profile picker. Nothing to sign in with, and only admins are told
+ * the username.
  */
 export const Profile = Schema.Struct({
   id: UserId,
@@ -238,6 +240,8 @@ export const Profile = Schema.Struct({
   avatarTone: AvatarTone,
   /** Switching to this profile asks for its PIN (the lock icon in the menu). */
   hasPin: Schema.Boolean,
+  /** The name this profile signs in with, in the list admins get; absent when it has no sign-in. */
+  username: Schema.optionalKey(Schema.String),
   access: AccessPolicy,
   /** Which groups this profile's guides offer; absent while it sees them all. */
   guideFilters: Schema.optionalKey(GuideFilters),

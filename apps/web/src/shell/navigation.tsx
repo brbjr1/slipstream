@@ -1,7 +1,6 @@
 import { Link, useRouterState } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { m } from "@slipstream/i18n";
-import { useViewer } from "~/api/viewer.ts";
 import { Icon } from "~/ui/icon.tsx";
 import { SearchIcon, SettingsIcon } from "~/ui/icons.ts";
 import { useOverlay } from "~/ui/overlay/use-overlay.tsx";
@@ -9,7 +8,7 @@ import { isApplePlatform } from "~/ui/platform.ts";
 import { IconButton } from "~/ui/primitives/button.tsx";
 import { AccountMenu } from "./account-menu.tsx";
 import { Lockup, Mark } from "./logo.tsx";
-import { isCurrent, type NavItem, navItemsFor } from "./nav.ts";
+import { isCurrent, type NavItem, useNavItems } from "./nav.ts";
 import { RecordingPill } from "./recording-pill.tsx";
 
 /** What the problem counts are: recordings that failed, and channels left without a stream. */
@@ -45,7 +44,7 @@ const usePathname = () => useRouterState({ select: (state) => state.location.pat
  */
 export function TopBar({ problems, under }: { problems: NavProblems; under: boolean }) {
   const pathname = usePathname();
-  const items = navItemsFor(useViewer().access);
+  const items = useNavItems();
   const overlay = useOverlay();
   const scrolled = useScrolledPast(40, under);
   const over = under && !scrolled;
@@ -109,7 +108,7 @@ export function TopBar({ problems, under }: { problems: NavProblems; under: bool
 /** The tablet rail (768 to 1099 px) and the compact rail in short landscape: five labelled items. */
 export function Rail({ problems }: { problems: NavProblems }) {
   const pathname = usePathname();
-  const items = navItemsFor(useViewer().access);
+  const items = useNavItems();
   return (
     <nav className="shell-rail" aria-label={m.shell_nav_label()}>
       <Link to="/" className="shell-logo" aria-label={m.shell_home_label()}>
@@ -137,7 +136,7 @@ export function Rail({ problems }: { problems: NavProblems }) {
 /** The phone tab bar (under 768 px, not in short landscape): five tabs, 64 px plus the safe area. */
 export function TabBar({ problems }: { problems: NavProblems }) {
   const pathname = usePathname();
-  const items = navItemsFor(useViewer().access);
+  const items = useNavItems();
   return (
     <nav className="shell-tabbar" aria-label={m.shell_nav_label()}>
       {items.map((item) => (

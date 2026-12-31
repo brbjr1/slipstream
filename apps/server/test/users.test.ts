@@ -35,6 +35,12 @@ const signIn = async (username: string, secret: string) => {
   return { browser, status: result.status };
 };
 
+/** The usernames in the profiles list, as this browser is told them. */
+const names = async (browser: Browser) =>
+  ((await browser.request("GET", "/api/profiles")).json as Array<{ username?: string }>).map(
+    (profile) => profile.username,
+  );
+
 let kidId: string;
 
 describe("profiles as accounts", () => {
@@ -160,6 +166,66 @@ describe("profiles as accounts", () => {
     expect((await admin.request("DELETE", path)).status).toBe(204);
   });
 
+  it("tells admins who signs in on their own, and nobody else", async () => {
+    const made = await admin.request("POST", "/api/profiles", {
+      displayName: "Switched to only",
+      avatarTone: "teal",
+    });
+    expect(await names(admin)).toEqual(["admin", "kid", undefined]);
+    const { browser: kid } = await signIn("kid", "kid password 3");
+    expect(await names(kid)).toEqual([undefined, undefined, undefined]);
+    await admin.request("DELETE", `/api/profiles/${(made.json as { id: string }).id}`);
+  });
+
+  it("takes a sign-in away: browsers end, paired devices stay", async () => {
+    const login = { username: "dana", password: "dana password" };
+    const made = await admin.request("POST", "/api/profiles", {
+      displayName: "Dana",
+      avatarTone: "teal",
+      login,
+    });
+    const path = `/api/profiles/${(made.json as { id: string }).id}`;
+    const { browser: dana } = await signIn(login.username, login.password);
+    const paired = await new Browser(server.url).request("POST", "/api/auth/login", {
+      ...login,
+      device: { name: "Dana's TV", kind: "tv" },
+    });
+    const me = () =>
+      fetch(`${server.url}/api/auth/me`, {
+        headers: { authorization: `Bearer ${(paired.json as { token: string }).token}` },
+      });
+    // Only an admin, and never one's own.
+    expect((await dana.request("PATCH", path, { password: null })).status).toBe(403);
+    expect(
+      (await admin.request("PATCH", `/api/profiles/${adminId}`, { password: null })).status,
+    ).toBe(403);
+
+    expect((await admin.request("PATCH", path, { password: null })).status).toBe(200);
+    expect((await dana.request("GET", "/api/auth/me")).status).toBe(401);
+    expect((await signIn(login.username, login.password)).status).toBe(401);
+    expect((await me()).status).toBe(200);
+    // The username is free again, and a new sign-in can follow.
+    expect((await admin.request("PATCH", path, login)).status).toBe(200);
+    expect((await signIn(login.username, login.password)).status).toBe(200);
+    expect((await admin.request("DELETE", path)).status).toBe(204);
+  });
+
+  it("keeps an admin's sign-in while no PIN could take its place", async () => {
+    const made = await admin.request("POST", "/api/profiles", {
+      displayName: "Boss",
+      avatarTone: "rose",
+      role: "admin",
+      login: { username: "boss", password: "boss password" },
+    });
+    const path = `/api/profiles/${(made.json as { id: string }).id}`;
+    expect((await admin.request("PATCH", path, { password: null })).json).toMatchObject({
+      problems: [{ path: "pin", code: "requiredForAdmin" }],
+    });
+    expect((await admin.request("PUT", `${path}/pin`, { pin: "1234" })).status).toBe(204);
+    expect((await admin.request("PATCH", path, { password: null })).status).toBe(200);
+    expect((await admin.request("DELETE", path)).status).toBe(204);
+  });
+
   it("keeps the last admin and refuses deleting oneself", async () => {
     const demote = await admin.request("PATCH", `/api/profiles/${adminId}`, { role: "user" });
     expect(demote.json).toMatchObject({ _tag: "Conflict", code: "lastAdmin" });
@@ -214,6 +280,13 @@ describe("device-code sign-in as another profile", () => {
       userId: adminId,
     });
     expect(forbidden.status).toBe(403);
+    // Nor for everyone, which would open the other profiles.
+    const everyone = await kid.request("POST", "/api/auth/device-code/approve", {
+      userCode,
+      approve: true,
+      household: true,
+    });
+    expect(everyone.status).toBe(403);
     const blocked = await kid.request("POST", "/api/auth/device-code/approve", {
       userCode,
       approve: false,

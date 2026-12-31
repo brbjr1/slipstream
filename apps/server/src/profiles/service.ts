@@ -74,6 +74,9 @@ type UserRow = typeof users.$inferSelect;
  */
 export const NO_PASSWORD = "!";
 
+/** The username of a profile that has no sign-in. */
+const placeholderUsername = (userId: string) => `profile-${userId}`;
+
 /** A user row as the household sees it. */
 export const toProfile = (row: UserRow): Profile => {
   // Guests are never admins (a row saying otherwise does not make them one).
@@ -216,7 +219,12 @@ const makeProfiles = Effect.gen(function* () {
         .where(viewer.kind === "guest" ? eq(users.id, actor.id) : eq(users.kind, "household"))
         .orderBy(users.createdAt)
         .pipe(Effect.orDie);
-      return rows.map(toProfile);
+      return rows.map((row) => ({
+        ...toProfile(row),
+        ...(actor.role === "admin" && row.passwordHash !== NO_PASSWORD
+          ? { username: row.username }
+          : {}),
+      }));
     });
 
   const me = (actor: User) =>
@@ -247,7 +255,7 @@ const makeProfiles = Effect.gen(function* () {
     const id = newId();
     const row: UserRow = {
       id,
-      username: username ?? `profile-${id}`,
+      username: username ?? placeholderUsername(id),
       displayName,
       role,
       passwordHash:
@@ -292,6 +300,9 @@ const makeProfiles = Effect.gen(function* () {
     if (patch.role === "admin" && row.kind === "guest") {
       return yield* new InvalidInput({ problems: [{ path: "role", code: "guestAdmin" }] });
     }
+    const removesLogin = patch.password === null;
+    // Never your own, and a guest has no other way in.
+    if (removesLogin && (self || row.kind === "guest")) return yield* new Forbidden();
     // Your own password needs the current one; admins reset other people's without it.
     if (patch.password !== undefined && self) {
       if (patch.currentPassword === undefined) {
@@ -308,10 +319,18 @@ const makeProfiles = Effect.gen(function* () {
       );
     }
     const displayName = patch.displayName?.trim();
-    const username = patch.username === undefined ? undefined : normaliseUsername(patch.username);
+    const username = removesLogin
+      ? placeholderUsername(row.id)
+      : patch.username === undefined
+        ? undefined
+        : normaliseUsername(patch.username);
     const problems: Array<InputProblem> = [];
     if (username === "") problems.push({ path: "username", code: "required" });
     if (displayName === "") problems.push({ path: "displayName", code: "required" });
+    // As in `create`: without a password an admin profile needs a PIN.
+    if (removesLogin && (patch.role ?? row.role) === "admin" && row.pinHash === null) {
+      problems.push({ path: "pin", code: "requiredForAdmin" });
+    }
     if (patch.access !== undefined) {
       problems.push(...(yield* accessProblems(read, patch.access, row.access)));
     }
@@ -331,14 +350,17 @@ const makeProfiles = Effect.gen(function* () {
       ...(patch.guideFilters === undefined ? {} : { guideFilters: patch.guideFilters }),
       ...(patch.password === undefined
         ? {}
-        : { passwordHash: yield* hashPassword(patch.password) }),
+        : {
+            passwordHash:
+              patch.password === null ? NO_PASSWORD : yield* hashPassword(patch.password),
+          }),
     };
     if (Object.keys(changes).length > 0) {
       yield* write
         .transaction((tx) =>
           Effect.gen(function* () {
             yield* tx.update(users).set(changes).where(eq(users.id, userId));
-            // Someone else reset the password: their browser sessions end; paired devices stay.
+            // Someone else reset the password or took it away: their browser sessions end; paired devices stay.
             if (patch.password !== undefined && !self) {
               yield* tx
                 .delete(sessions)
@@ -500,9 +522,9 @@ const makeProfiles = Effect.gen(function* () {
     if (viewer.kind !== "household") return yield* new Forbidden();
     const target = yield* findRow(userId);
     if (target.kind !== "household") return yield* new Forbidden();
-    // Somebody's own phone or tablet stays theirs; only an admin may add another profile to it.
-    const personal = principal.deviceId !== undefined && !principal.household;
-    if (personal) yield* requireAdmin(actor);
+    // A sign-in of your own opens only your profile, on a device or in a browser. Others are for
+    // admins, and for a device an admin signed in for everyone.
+    if (!principal.household) yield* requireAdmin(actor);
     const lock = lockOf(actor, target);
     if (lock !== undefined) {
       if (secret === undefined || secret === "") {
@@ -518,7 +540,7 @@ const makeProfiles = Effect.gen(function* () {
       return issued;
     }
     const deviceId = principal.deviceId;
-    if (personal) {
+    if (!principal.household) {
       const [own] = yield* read
         .select()
         .from(devices)

@@ -57,8 +57,9 @@ export type ProfileInput = typeof ProfileInput.Type;
  * sessions. A new password of your own ends your other sessions and revokes your other devices;
  * wrong current passwords count against the sign-in rate limit (`RateLimited`). `username` is for
  * admins too: with a password it gives a profile its own sign-in; a taken one answers `Conflict`
- * with code `usernameTaken`. Guests never
- * become admins. Demoting the last admin answers `Conflict` with code `lastAdmin`.
+ * with code `usernameTaken`. An admin's `password: null` takes another profile's sign-in away: its
+ * browser sessions end, its devices stay; an admin profile needs a PIN first. Guests never become
+ * admins. Demoting the last admin answers `Conflict` with code `lastAdmin`.
  */
 export const ProfileUpdate = Schema.Struct({
   displayName: Schema.optionalKey(Name),
@@ -68,7 +69,8 @@ export const ProfileUpdate = Schema.Struct({
   /** `null` offers every group again. */
   guideFilters: Schema.optionalKey(Schema.NullOr(GuideFilters)),
   username: Schema.optionalKey(Name),
-  password: Schema.optionalKey(Password),
+  /** `null` takes the profile's own sign-in away. */
+  password: Schema.optionalKey(Schema.NullOr(Password)),
   /** Required when someone changes their own password; ignored for admins changing others'. */
   currentPassword: Schema.optionalKey(Secret),
 }).annotate({ identifier: "ProfileUpdate" });
@@ -108,10 +110,10 @@ const params = { userId: UserId };
  * - `create`, `remove`, role and access changes: admins. Removing a profile or guest revokes
  *   its devices and sessions and takes its rules with it; recordings it shares with others
  *   stay theirs. Admins cannot remove themselves or the last admin.
- * - `switch`: answers like `auth.login`; browsers get a new session cookie, a household device
- *   keeps its token and now acts as the profile. An admin's own device keeps its sign-in and
- *   gets a token for the profile beside it; anyone else's own device, and guests, cannot switch
- *   (`Forbidden`); wrong secrets count against the same rate limit as logins.
+ * - `switch`: for admins and household devices, everyone else has only their own profile
+ *   (`Forbidden`). Answers like `auth.login`; an admin's browser gets a new session cookie and is
+ *   the profile's from then on, a household device keeps its token and now acts as the profile. An
+ *   admin's own device keeps its sign-in and gets a token for the profile beside it; wrong secrets count against the same rate limit as logins.
  */
 export class ProfilesGroup extends HttpApiGroup.make("profiles")
   .add(

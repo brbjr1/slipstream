@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { navItemsFor } from "./nav.ts";
 
-const places = (access: Parameters<typeof navItemsFor>[0]) =>
-  navItemsFor(access).map((item) => item.key);
+const places = (access: Parameters<typeof navItemsFor>[0], hasRecordings = false) =>
+  navItemsFor(access, hasRecordings).map((item) => item.key);
 
 describe("navItemsFor", () => {
   it("shows only what the profile can use", () => {
@@ -21,5 +21,7 @@ describe("navItemsFor", () => {
       "guide",
       "settings",
     ]);
+    // The same, with recordings from when it might still record.
+    expect(places({ mayRecord: false, ownRecordingsOnly: true }, true)).toContain("recordings");
   });
 });

@@ -3,7 +3,6 @@ import { type KeyboardEvent, type RefObject, useId, useRef, useState } from "rea
 import { channelNumberLabel, epochMs, searchesGuide } from "@slipstream/domain";
 import { m } from "@slipstream/i18n";
 import { useQueries } from "~/api/hooks.ts";
-import { useViewer } from "~/api/viewer.ts";
 import { Dialog } from "~/ui/dialog.tsx";
 import { Icon } from "~/ui/icon.tsx";
 import {
@@ -18,7 +17,7 @@ import { useOverlay, useOverlayBinding } from "~/ui/overlay/use-overlay.tsx";
 import { rovingIndex } from "~/ui/roving.ts";
 import { useDebouncedValue } from "~/ui/use-debounced-value.ts";
 import { useNow } from "~/ui/use-now.ts";
-import { navItemsFor } from "./nav.ts";
+import { useNavItems } from "./nav.ts";
 import { filterOptions, groupOrder, type PaletteOption } from "./palette-options.ts";
 
 const groupLabel = (group: PaletteOption["group"]): string => {
@@ -82,7 +81,7 @@ function PaletteBody({ inputRef }: { inputRef: RefObject<HTMLInputElement | null
   const now = useNow(30_000);
 
   const options: PaletteOption[] = [
-    ...navItemsFor(useViewer().access).map((item): PaletteOption => ({
+    ...useNavItems().map((item): PaletteOption => ({
       id: `go-${item.key}`,
       group: "actions",
       title: m.palette_go_to({ place: item.label() }),

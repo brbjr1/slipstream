@@ -51,7 +51,12 @@ export const profilesGroup = (ctx: MockContext) => {
           if (state.guests.has(me.id)) return [profileOf(state, me)];
           return data.users
             .filter((user) => !state.guests.has(user.id))
-            .map((user) => profileOf(state, user));
+            .map((user) => ({
+              ...profileOf(state, user),
+              ...(me.role === "admin" && !state.withoutLogin.has(user.id)
+                ? { username: user.username }
+                : {}),
+            }));
         }),
       )
       .handle("me", () =>
@@ -78,7 +83,8 @@ export const profilesGroup = (ctx: MockContext) => {
           data.users = [...data.users, created];
           state.tones.set(id, payload.avatarTone);
           if (payload.pin !== undefined) state.pins.set(id, payload.pin);
-          if (payload.login !== undefined) passwords.set(id, payload.login.password);
+          if (payload.login === undefined) state.withoutLogin.add(id);
+          else passwords.set(id, payload.login.password);
           state.access.set(id, payload.access ?? fullAccess);
           return profileOf(state, created);
         }),
@@ -126,7 +132,11 @@ export const profilesGroup = (ctx: MockContext) => {
           else if (payload.guideFilters !== undefined) {
             state.guideFilters.set(found.id, payload.guideFilters);
           }
-          if (payload.password !== undefined) passwords.set(found.id, payload.password);
+          if (payload.password === null) state.withoutLogin.add(found.id);
+          else if (payload.password !== undefined) {
+            state.withoutLogin.delete(found.id);
+            passwords.set(found.id, payload.password);
+          }
           return profileOf(state, updated);
         }),
       )
@@ -160,7 +170,7 @@ export const profilesGroup = (ctx: MockContext) => {
       .handle("verifyPin", () => notInMock)
       .handle("switch", ({ params, payload }) =>
         Effect.gen(function* () {
-          const me = yield* CurrentUser;
+          const me = yield* requireAdmin;
           const target = yield* findUser(params.userId);
           if (state.guests.has(me.id) || state.guests.has(target.id)) {
             return yield* Effect.fail(new Forbidden());

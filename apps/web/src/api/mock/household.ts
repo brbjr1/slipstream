@@ -38,6 +38,8 @@ export interface HouseholdState {
   invites: Array<{ readonly invite: GuestInvite; readonly token: string; used: boolean }>;
   /** Tokens of invites that were used or revoked, for the "no longer valid" answers. */
   readonly spent: Map<string, "used" | "revoked">;
+  /** Profiles without a sign-in of their own: added without one, or an admin took it away. */
+  readonly withoutLogin: Set<UserId>;
   recording: RecordingSettings;
   /** Live TV after its viewers leave (Settings › Recording). */
   live: LiveKeep;
@@ -111,6 +113,7 @@ export const makeHousehold = (now: number, admin: UserId): HouseholdState => {
     lastSeen: new Map([[tom.id, { at: now - 8 * DAY, from: "away" as const }]]),
     invites: [{ invite: lisa, token: mockInviteToken, used: false }],
     spent: new Map(),
+    withoutLogin: new Set(),
     tmdb: false,
     live: initialLiveKeep,
     recording: {

@@ -503,8 +503,8 @@ const makeAuth = Effect.gen(function* () {
     }
     const userId = request.userId ?? approver.id;
     const household = request.household === true;
-    // Signing a TV in as another household profile is for admins.
-    if (userId !== approver.id) yield* requireAdmin(approver);
+    // Signing a TV in as another profile, or for everyone, is for admins.
+    if (userId !== approver.id || household) yield* requireAdmin(approver);
     const [target] = yield* read
       .select({ id: users.id, kind: users.kind, role: users.role })
       .from(users)

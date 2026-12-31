@@ -1,5 +1,8 @@
-import { type AccessPolicy, offersRecordings } from "@slipstream/domain";
+import { type AccessPolicy, offersRecordings, seesOnlyOldRecordings } from "@slipstream/domain";
 import { m } from "@slipstream/i18n";
+import { useQuery } from "@tanstack/react-query";
+import { useQueries } from "~/api/hooks.ts";
+import { useViewer } from "~/api/viewer.ts";
 import type { IconSvgElement } from "~/ui/icon.tsx";
 import { GuideIcon, HomeIcon, RecordingsIcon, RulesIcon, SettingsIcon } from "~/ui/icons.ts";
 
@@ -38,13 +41,23 @@ export const navItems: readonly NavItem[] = [
   },
 ];
 
-/** The places a profile can use: a profile that may not record gets no Series ({@link offersRecordings}). */
-export const navItemsFor = (access: AccessPolicy): readonly NavItem[] =>
+/** The places a profile can use: one that may not record gets no Series ({@link offersRecordings}). */
+export const navItemsFor = (access: AccessPolicy, hasRecordings: boolean): readonly NavItem[] =>
   navItems.filter(
     (item) =>
       (item.key !== "series" || access.mayRecord) &&
-      (item.key !== "recordings" || offersRecordings(access)),
+      (item.key !== "recordings" || offersRecordings(access, hasRecordings)),
   );
+
+/** The places this viewer can use. */
+export const useNavItems = (): readonly NavItem[] => {
+  const { access } = useViewer();
+  const recordings = useQuery({
+    ...useQueries().recordings(),
+    enabled: seesOnlyOldRecordings(access),
+  });
+  return navItemsFor(access, (recordings.data?.length ?? 0) > 0);
+};
 
 /** Whether a nav item is the current place for a path (Home only on `/`). */
 export const isCurrent = (item: NavItem, pathname: string): boolean =>

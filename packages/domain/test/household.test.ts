@@ -62,11 +62,13 @@ describe("access policy", () => {
 });
 
 describe("the menu", () => {
-  it("offers recordings unless the profile can neither record nor see anyone else's", () => {
-    expect(offersRecordings(fullAccess)).toBe(true);
-    expect(offersRecordings({ mayRecord: true, ownRecordingsOnly: true })).toBe(true);
-    expect(offersRecordings({ mayRecord: false })).toBe(true);
-    expect(offersRecordings({ mayRecord: false, ownRecordingsOnly: true })).toBe(false);
+  it("offers recordings unless the profile has none and can get none", () => {
+    expect(offersRecordings(fullAccess, false)).toBe(true);
+    expect(offersRecordings({ mayRecord: true, ownRecordingsOnly: true }, false)).toBe(true);
+    expect(offersRecordings({ mayRecord: false }, false)).toBe(true);
+    expect(offersRecordings({ mayRecord: false, ownRecordingsOnly: true }, false)).toBe(false);
+    // Recorded some before it might no longer.
+    expect(offersRecordings({ mayRecord: false, ownRecordingsOnly: true }, true)).toBe(true);
   });
 });
 

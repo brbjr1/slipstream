@@ -46,12 +46,14 @@ export function AccountMenu() {
   const language = useLanguageChoice();
   const fine = useMediaQuery(media.finePointer);
   const admin = me.role === "admin";
-  // Household profiles switch on this device; a guest's list holds only themselves.
+  // A browser switches profiles for admins only; everyone else has their own.
   const profiles = useQuery(queries.profiles());
   const mine = profiles.data?.find((profile) => profile.id === me.id);
-  const others = (profiles.data ?? []).filter(
-    (profile) => profile.id !== me.id && profile.kind === "household",
-  );
+  const others = admin
+    ? (profiles.data ?? []).filter(
+        (profile) => profile.id !== me.id && profile.kind === "household",
+      )
+    : [];
 
   return (
     <ResponsiveMenu

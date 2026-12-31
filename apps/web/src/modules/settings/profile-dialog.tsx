@@ -111,8 +111,9 @@ function ProfileForm({ profile, me, channels, collections, onDone, nameRef }: Pr
   const [pinMode, setPinMode] = useState<PinMode>("keep");
   const [pin, setPinValue] = useState("");
   const [currentPin, setCurrentPin] = useState("");
-  const [ownLogin, setOwnLogin] = useState(false);
-  const [username, setUsername] = useState("");
+  const hadLogin = profile?.username !== undefined;
+  const [ownLogin, setOwnLogin] = useState(hadLogin);
+  const [username, setUsername] = useState(profile?.username ?? "");
   const [password, setPassword] = useState("");
   const [errors, setErrors] = useState<{
     name?: string;
@@ -148,12 +149,13 @@ function ProfileForm({ profile, me, channels, collections, onDone, nameRef }: Pr
     if (trimmed === "") next.name = m.profile_name_missing();
     if (pinMode === "set" && !isPin(pin)) next.pin = m.profile_pin_invalid();
     if (ownLogin && username.trim() === "") next.username = m.profile_username_missing();
-    if (ownLogin && password.length < passwordMinLength) {
+    if (ownLogin && !(hadLogin && password === "") && password.length < passwordMinLength) {
       next.password = m.setup_password_hint({ min: passwordMinLength });
     }
+    const removesLogin = hadLogin && !ownLogin;
+    if (removesLogin && role === "admin" && !pinOn) next.pin = m.profile_login_needs_pin();
     setErrors(next);
     if (Object.keys(next).length > 0) return;
-    const login = ownLogin ? { username: username.trim(), password } : undefined;
     const access = editsAccess
       ? accessFromTokens(tokens, {
           ownRecordingsOnly: ownOnly,
@@ -169,9 +171,15 @@ function ProfileForm({ profile, me, channels, collections, onDone, nameRef }: Pr
           role,
           ...(pinMode === "set" && isPin(pin) ? { pin } : {}),
           ...(access === undefined ? {} : { access }),
-          ...(login === undefined ? {} : { login }),
+          ...(ownLogin ? { login: { username: username.trim(), password } } : {}),
         });
       } else {
+        const change = pinChange({ mode: pinMode, pin, currentPin, needsCurrent: self && hadPin });
+        const savePin = async () => {
+          if (change !== undefined) await setPin.mutateAsync({ id: profile.id, ...change });
+        };
+        // A new PIN can take the sign-in's place, so it goes first then.
+        if (removesLogin) await savePin();
         await update.mutateAsync({
           id: profile.id,
           update: {
@@ -179,11 +187,14 @@ function ProfileForm({ profile, me, channels, collections, onDone, nameRef }: Pr
             avatarTone: tone,
             ...(admin && !self && profile.kind === "household" ? { role } : {}),
             ...(access === undefined ? {} : { access }),
-            ...login,
+            ...(removesLogin ? { password: null } : {}),
+            ...(ownLogin && username.trim() !== profile.username
+              ? { username: username.trim() }
+              : {}),
+            ...(ownLogin && password !== "" ? { password } : {}),
           },
         });
-        const change = pinChange({ mode: pinMode, pin, currentPin, needsCurrent: self && hadPin });
-        if (change !== undefined) await setPin.mutateAsync({ id: profile.id, ...change });
+        if (!removesLogin) await savePin();
       }
       toast({ title: m.toast_saved_named({ name: trimmed }) });
       onDone();
@@ -327,8 +338,12 @@ function ProfileForm({ profile, me, channels, collections, onDone, nameRef }: Pr
                 />
               </Field>
               <Field
-                label={m.signin_password()}
-                hint={m.setup_password_hint({ min: passwordMinLength })}
+                label={hadLogin ? m.profile_password_new() : m.signin_password()}
+                hint={
+                  hadLogin
+                    ? m.profile_password_keep()
+                    : m.setup_password_hint({ min: passwordMinLength })
+                }
                 htmlFor="profile-password"
                 {...(errors.password === undefined ? {} : { error: errors.password })}
               >
