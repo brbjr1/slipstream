@@ -10,12 +10,10 @@ import {
   type AccessPolicy,
   type AccountKind,
   canSeeChannel,
-  canSeeDestination,
   canSeeOwners,
   type ChannelId,
   type CollectionId,
   type CollectionSubject,
-  type Destination,
   fullAccess,
   isSourceLimited,
   placeInCollection,
@@ -36,6 +34,11 @@ export interface Viewer {
    * its sources too ({@link withSourceChannels}).
    */
   readonly access: AccessPolicy;
+  /**
+   * Channels no source carries any more, for a profile limited to sources: it sees its own
+   * recordings there and nothing else, or they would vanish from its library with the channel.
+   */
+  readonly droppedChannels?: ReadonlySet<string>;
 }
 
 /** The effective policy of an account row: admins are never restricted. */
@@ -46,12 +49,11 @@ export const effectiveAccess = (
 
 /**
  * The policy with the channels its sources carry now among its `channelIds`, so every check goes
- * by channels alone. A channel no source carries any more stays for whoever owns a recording on
- * it, or the recording would vanish from their library with the channel.
+ * by channels alone; with the {@link Viewer.droppedChannels} the profile has recordings on.
  */
 const withSourceChannels = (db: Database | Transaction, userId: string, access: AccessPolicy) =>
   Effect.gen(function* () {
-    if (!isSourceLimited(access)) return access;
+    if (!isSourceLimited(access)) return { access };
     const carried = yield* db
       .selectDistinct({ id: channelStreams.channelId })
       .from(channelStreams)
@@ -72,9 +74,22 @@ const withSourceChannels = (db: Database | Transaction, userId: string, access: 
           ),
         ),
       );
-    const ids = [...carried, ...dropped].map((row) => row.id as ChannelId);
-    return { ...access, channelIds: [...new Set([...(access.channelIds ?? []), ...ids])] };
+    const ids = carried.map((row) => row.id as ChannelId);
+    return {
+      access: { ...access, channelIds: [...new Set([...(access.channelIds ?? []), ...ids])] },
+      droppedChannels: new Set<string>(dropped.map((row) => row.id)),
+    };
   });
+
+/** Whether someone sees recordings of these owners on the channel. */
+const seesOnChannel = (
+  { access, droppedChannels }: Pick<Viewer, "access" | "droppedChannels">,
+  userId: UserId,
+  recording: { readonly channelId: ChannelId; readonly ownerIds: ReadonlyArray<UserId> },
+): boolean =>
+  canSeeChannel(access, recording.channelId)
+    ? canSeeOwners(access, userId, recording.ownerIds)
+    : droppedChannels?.has(recording.channelId) === true && recording.ownerIds.includes(userId);
 
 /** Loads the caller's kind and access. A user deleted mid-request counts as a guest without access. */
 export const loadViewer = (db: Database, user: User): Effect.Effect<Viewer> =>
@@ -90,17 +105,13 @@ export const loadViewer = (db: Database, user: User): Effect.Effect<Viewer> =>
         access: { channelIds: [], collectionIds: [], mayRecord: false },
       };
     }
-    const access = yield* withSourceChannels(db, user.id, effectiveAccess(user.role, row.access));
-    return { user, kind: row.kind, access };
+    const seen = yield* withSourceChannels(db, user.id, effectiveAccess(user.role, row.access));
+    return { user, kind: row.kind, ...seen };
   }).pipe(Effect.orDie);
 
 /** Whether the viewer sees the channel. */
 export const seesChannel = (viewer: Viewer, channelId: string): boolean =>
   canSeeChannel(viewer.access, channelId as ChannelId);
-
-/** Whether the viewer sees something that lands at `destination`. */
-export const seesDestination = (viewer: Viewer, destination: Destination): boolean =>
-  canSeeDestination(viewer.access, destination);
 
 /** Whether the viewer sees the collection in the library. */
 export const seesCollection = (viewer: Viewer, collectionId: string): boolean =>
@@ -162,16 +173,13 @@ export const visibleRecordings = <A extends HasRecording>(
     if (seesAllRecordings(viewer)) return [...list];
     const onSeenChannels = list.filter((item) => {
       const recording = recordingOf(item);
-      return seesChannel(viewer, recording.channelId) && seesOwners(viewer, recording.ownerIds);
+      return seesOnChannel(viewer, viewer.user.id, recording);
     });
     if (viewer.access.collectionIds === undefined) return onSeenChannels;
     const placed = yield* placedCollections(db, onSeenChannels.map(recordingOf), timeZone);
     return onSeenChannels.filter((item) => {
-      const recording = recordingOf(item);
-      return seesDestination(viewer, {
-        channelId: recording.channelId,
-        collectionId: placed.get(recording.id),
-      });
+      const collectionId = placed.get(recordingOf(item).id);
+      return collectionId !== undefined && seesCollection(viewer, collectionId);
     });
   }).pipe(Effect.orDie);
 
@@ -193,22 +201,21 @@ export const loadRecordingSeer = (db: Database | Transaction, timeZone: string) 
     const rows = yield* db
       .select({ id: users.id, role: users.role, access: users.access })
       .from(users);
-    const accessOf = new Map<string, AccessPolicy>();
+    const seenBy = new Map<string, Pick<Viewer, "access" | "droppedChannels">>();
     for (const row of rows) {
       const access = effectiveAccess(row.role, row.access);
-      accessOf.set(row.id, yield* withSourceChannels(db, row.id, access));
+      seenBy.set(row.id, yield* withSourceChannels(db, row.id, access));
     }
     const all = yield* loadCollections(db);
     const byRule = yield* loadRuleCollections(db);
     const seesChannelOf = (userId: string, channelId: ChannelId): boolean => {
-      const access = accessOf.get(userId);
-      return access !== undefined && canSeeChannel(access, channelId);
+      const seen = seenBy.get(userId);
+      return seen !== undefined && canSeeChannel(seen.access, channelId);
     };
     const sees = (userId: string, recording: SeenSubject): boolean => {
-      const access = accessOf.get(userId);
-      if (access === undefined) return false;
-      if (!canSeeChannel(access, recording.channelId)) return false;
-      if (!canSeeOwners(access, userId as UserId, recording.ownerIds)) return false;
+      const seen = seenBy.get(userId);
+      if (seen === undefined || !seesOnChannel(seen, userId as UserId, recording)) return false;
+      const { access } = seen;
       if (access.collectionIds === undefined) return true;
       const placed = placeInCollection(
         all,
@@ -219,10 +226,7 @@ export const loadRecordingSeer = (db: Database | Transaction, timeZone: string) 
             recording.ruleId === undefined ? undefined : byRule.get(recording.ruleId),
         },
       );
-      return canSeeDestination(access, {
-        channelId: recording.channelId,
-        collectionId: placed?.collection.id,
-      });
+      return placed !== undefined && access.collectionIds.includes(placed.collection.id);
     };
     return { sees, seesChannel: seesChannelOf };
   }).pipe(Effect.orDie);

@@ -225,32 +225,38 @@ describe("a profile limited to sources", () => {
     const start = Date.now() - 7_200_000;
     await server.run(
       Effect.gen(function* () {
-        yield* server.db.write.insert(recordings).values({
-          id: "kept-one",
-          channelId: news.id,
-          start,
-          end: start + 3_600_000,
-          title: "Kept one",
-          categories: [],
-          repeat: false,
-          live: false,
-          paddingBeforeMinutes: 0,
-          paddingAfterMinutes: 0,
-          state: "completed",
-          problems: [],
-          protected: false,
-          createdAt: start,
-        });
-        yield* server.db.write
-          .insert(recordingOwners)
-          .values({ recordingId: "kept-one", userId: mine.id, addedAt: start });
+        for (const [id, userId] of [
+          ["kept-one", mine.id],
+          ["kept-two", others.id],
+        ] as const) {
+          yield* server.db.write.insert(recordings).values({
+            id,
+            channelId: news.id,
+            start,
+            end: start + 3_600_000,
+            title: id,
+            categories: [],
+            repeat: false,
+            live: false,
+            paddingBeforeMinutes: 0,
+            paddingAfterMinutes: 0,
+            state: "completed",
+            problems: [],
+            protected: false,
+            createdAt: start,
+          });
+          yield* server.db.write
+            .insert(recordingOwners)
+            .values({ recordingId: id, userId, addedAt: start });
+        }
       }).pipe(Effect.orDie),
     );
     expect(await library(mine.browser)).toContain("kept-one");
     expect(await library(others.browser)).toContain("kept-one");
     expect((await admin.request("DELETE", `/api/channels/${news.id}`)).status).toBeLessThan(300);
-    expect(await library(mine.browser)).toContain("kept-one");
-    expect(await library(others.browser)).not.toContain("kept-one");
+    expect(await library(mine.browser)).toEqual(["kept-one"]);
+    expect(await library(others.browser)).toEqual(["kept-two"]);
+    expect((await mine.browser.request("GET", "/api/recordings/kept-two")).status).toBe(404);
     expect(await seen(mine.browser)).not.toContain(news.id);
   });
 
