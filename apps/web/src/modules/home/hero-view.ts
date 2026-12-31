@@ -104,6 +104,8 @@ export interface HeroContext {
   readonly channels: readonly Channel[];
   /** The household's zone, which the eyebrow's day ("Today 23", "Sun 22") is counted in. */
   readonly timeZone: string;
+  /** Whether the profile may record: without it a live programme offers no recording options. */
+  readonly mayRecord: boolean;
 }
 
 const date = (millis: number) => new Date(millis);
@@ -404,12 +406,16 @@ const liveView = (programme: Programme, context: HeroContext): HeroView => {
         icon: "liveDot",
         target: { to: "live", channel: programme.channelId },
       },
-      {
-        kind: "glass",
-        label: m.home_recording_options(),
-        icon: "none",
-        target: { to: "sheet", programmeId: programme.id },
-      },
+      ...(context.mayRecord
+        ? [
+            {
+              kind: "glass",
+              label: m.home_recording_options(),
+              icon: "none",
+              target: { to: "sheet", programmeId: programme.id },
+            } as const,
+          ]
+        : []),
     ],
     art: programmeSubject(programme, channel),
   };

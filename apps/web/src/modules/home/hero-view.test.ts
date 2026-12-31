@@ -13,6 +13,7 @@ const context: HeroContext = {
   now: NOW,
   channels: data.channels,
   timeZone: "Europe/Berlin",
+  mayRecord: true,
 };
 const entry = (id: string, fields: Partial<RecordingEntry> = {}): RecordingEntry => {
   const found = data.recordings.find((candidate) => candidate.id === id);
@@ -70,6 +71,14 @@ describe("hero copy (SPEC §8.1, §7.9)", () => {
     expect(view.timeline?.playhead).toBeUndefined();
     expect(view.actions[0]).toMatchObject({ kind: "primary", label: "Recording options" });
     expect(view.actions[1]?.label).toBe("Watch Das Erste now");
+  });
+
+  it("offers recording options for a live programme only to who may record", () => {
+    const hero = { kind: "live", programme: data.programmes[0]! } as const;
+    const targets = (mayRecord: boolean) =>
+      heroView(hero, 0, { ...context, mayRecord }).actions.map((action) => action.target.to);
+    expect(targets(true)).toEqual(["live", "sheet"]);
+    expect(targets(false)).toEqual(["live"]);
   });
 
   it("names days in the eyebrow as the guide's pills do (decision 11)", () => {

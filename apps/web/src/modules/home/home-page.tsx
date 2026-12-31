@@ -3,6 +3,7 @@ import { useRouteContext } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { User } from "@slipstream/domain";
 import { useHouseholdTimeZone, useQueries } from "~/api/hooks.ts";
+import { useViewer } from "~/api/viewer.ts";
 import { shapes } from "~/api/shape-cache.ts";
 import { m } from "@slipstream/i18n";
 import { upcomingWindow } from "~/modules/library/conflicts.ts";
@@ -61,6 +62,7 @@ export function HomePage() {
 export function HomeScreen({ me }: { me: Pick<User, "id" | "displayName" | "role"> }) {
   const queries = useQueries();
   const admin = me.role === "admin";
+  const { mayRecord } = useViewer().access;
   const now = useNow(30_000);
   const { from, to } = upcomingWindow(now);
   const [shape] = useState(readShape);
@@ -115,7 +117,7 @@ export function HomeScreen({ me }: { me: Pick<User, "id" | "displayName" | "role
   const view =
     loading || timeZone === undefined
       ? skeletonHero(shape.hero, shape.heroText)
-      : heroView(hero, selected, { now, timeZone, channels: data.channels });
+      : heroView(hero, selected, { now, timeZone, channels: data.channels, mayRecord });
 
   const onboarding = hero.kind === "onboarding";
   const issues = onboarding
