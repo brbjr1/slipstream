@@ -118,7 +118,7 @@ describe("recording detail of a running recording", () => {
     await view.waitFor(() => expect(view.text()).toContain("so far"));
     expect(view.host.querySelector(".badge-live")?.textContent).toBe("Rec");
     expect(view.text()).toContain("When the recording ends, as");
-    expect(view.text()).toContain("Formel 1/2026/GP Las Vegas/Rennen.ts");
+    expect(view.text()).toContain(`Formel 1/${new Date().getFullYear()}/GP Las Vegas/Rennen.ts`);
     await view.click(view.button("Watch"));
     await view.waitFor(() => expect(view.search()["choice"]).toBe("rennen-las-vegas"));
   });
