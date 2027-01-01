@@ -383,11 +383,24 @@ describe("what a player asks for", () => {
   });
 
   it("keeps its password out of the log, and compresses nothing with it", async () => {
-    expect(loggedPath("/live/ann/secret/7.ts")).toBe("/live/*/*/7.ts");
-    expect(loggedPath("//live/ann/secret/7.ts")).toBe("/live/*/*/7.ts");
-    expect(loggedPath("/live/ann/secret")).toBe("/live/*/*");
-    expect(loggedPath("/hls/live/channel/original.m3u8")).toBe("/hls/live/channel/original.m3u8");
-    expect(loggedPath("/get.php?username=ann&password=secret")).toBe("/get.php");
+    for (const path of [
+      "/live/ann/secret/7.ts",
+      "//live/ann/secret/7.ts",
+      "/live/ann/secret",
+      "/%6Cive/ann/secret/7.ts",
+      "/movie/ann/secret/7.mp4",
+      "/timeshift/ann/secret/60/2027-01-01:20-00/7.ts",
+      "/ann/secret/7",
+      "http://tv.example/live/ann/secret/7.ts",
+      "/get.php?username=ann&password=secret",
+    ]) {
+      expect(loggedPath(path)).not.toContain("secret");
+    }
+    expect(loggedPath("/live/ann/secret/7.ts")).toBe("/live/*");
+    expect(loggedPath("/guide")).toBe("/guide");
+    for (const path of ["/api/channels/7", "/hls/live/channel/original.m3u8", "/assets/a.js"]) {
+      expect(loggedPath(path)).toBe(path);
+    }
     expect(compressiblePath("/player_api.php")).toBe(false);
     expect(compressiblePath("/get.php")).toBe(false);
     const written: Array<string> = [];
@@ -402,6 +415,9 @@ describe("what a player asks for", () => {
         "/live/ann/hush-hush",
         "/get.php?username=ann&password=hush-hush",
         "/player_api.php?username=ann&password=hush-hush",
+        "/movie/ann/hush-hush/7.mp4",
+        "/ann/hush-hush/7",
+        "/unknown.php?username=ann&password=hush-hush",
       ]) {
         // Not `fetch`, which tidies addresses.
         await new Promise<void>((resolve, reject) => {
@@ -415,7 +431,7 @@ describe("what a player asks for", () => {
       await loud.close();
       log.mockRestore();
     }
-    expect(written.join("\n")).toContain("/live/*/*/7.ts");
+    expect(written.join("\n")).toContain("GET /live/* 401");
     expect(written.join("\n")).not.toContain("hush-hush");
   });
 });

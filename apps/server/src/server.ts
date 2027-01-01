@@ -109,14 +109,20 @@ const WebRoutes = Layer.unwrap(
   ),
 );
 
+/** The server's own addresses, which hold no password in their path. */
+const ownPath = /^\/(?:api|hls|assets)\//u;
+
 /**
- * A request's address as the log may show it: no query (HLS tokens, player logins), and the
- * username and password in a player's `/live/USER/PASS/ID.ts` masked.
+ * A request's address as the log may show it: no query (HLS tokens, player logins), and of an
+ * address that isn't the server's own only the first part. Other players put a username and
+ * password in the path in several ways (`/live/USER/PASS/ID.ts`, `/movie/...`, `/USER/PASS/ID`).
  */
-export const loggedPath = (url: string): string =>
-  (url.split("?")[0] ?? "").replace(/^\/+live(?:\/+[^/]+){1,2}/iu, (live) =>
-    live.split(/\/+/u).length > 3 ? "/live/*/*" : "/live/*",
-  );
+export const loggedPath = (url: string): string => {
+  const path = url.split("?")[0] ?? "";
+  if (ownPath.test(path)) return path;
+  const [first = "", ...rest] = path.split("/").filter((part) => part !== "");
+  return rest.length === 0 ? `/${first}` : `/${first}/*`;
+};
 
 /**
  * Logs method, path and status. Query strings are left out on purpose: HLS URLs carry tokens.
@@ -146,7 +152,7 @@ const logRequests = HttpMiddleware.make((app) =>
           return Effect.logDebug(`${request.method} ${path} ended: the client went away`);
         }
         // The cause may name the whole address, and with it a player's password.
-        if (path.startsWith("/live/*")) return Effect.logError(`${request.method} ${path} failed`);
+        if (!ownPath.test(path)) return Effect.logError(`${request.method} ${path} failed`);
         return Effect.logError(`${request.method} ${path} failed`, reported.value);
       }),
     );
