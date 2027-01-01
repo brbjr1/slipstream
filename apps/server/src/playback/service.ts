@@ -1318,19 +1318,20 @@ const makePlayback = Effect.gen(function* () {
   const close = (sessionId: string) =>
     locked(sessionId)(
       Effect.gen(function* () {
-        const session = yield* Ref.modify(sessions, (map) => {
-          const open = map.get(sessionId);
-          if (open === undefined) return [undefined, map] as const;
+        yield* Ref.update(sessions, (map) => {
+          if (!map.has(sessionId)) return map;
           const next = new Map(map);
           next.delete(sessionId);
-          return [open, next] as const;
+          return next;
         });
         yield* write
           .delete(playbackSessions)
           .where(eq(playbackSessions.id, sessionId))
           .pipe(Effect.orDie);
         yield* transcoder.release(sessionId);
-        if (session?.holds !== undefined) yield* recorder.releaseLive(sessionId);
+        // Also one that failed or was left while it opened: it holds its capture before it is
+        // in `sessions`.
+        yield* recorder.releaseLive(sessionId);
       }),
     );
 
@@ -1559,7 +1560,7 @@ const makePlayback = Effect.gen(function* () {
    * still there (not signed out, expired or a revoked device), its user still exists, and still
    * sees the channel or recording.
    */
-  const admits = (grant: HlsGrant, target: HlsTarget) =>
+  const admits = (grant: Pick<HlsGrant, "sid" | "u">, target: HlsTarget) =>
     Effect.gen(function* () {
       const user = yield* signedInAs(grant);
       if (user === undefined) return false;
@@ -1576,7 +1577,7 @@ const makePlayback = Effect.gen(function* () {
     });
 
   /** The user a grant's sign-in still signs in, if it is the grant's user. */
-  const signedInAs = (grant: HlsGrant) =>
+  const signedInAs = (grant: Pick<HlsGrant, "sid" | "u">) =>
     Effect.gen(function* () {
       const user = yield* auth.sessionUser(grant.sid);
       return user !== undefined && user.id === grant.u ? user : undefined;
