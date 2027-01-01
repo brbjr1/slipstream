@@ -4,7 +4,7 @@
  */
 import { eq } from "drizzle-orm";
 import { Effect, Result } from "effect";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { startFakeSource, type RunningFakeSource } from "@slipstream/fake-source";
 import type { User } from "@slipstream/domain";
 import { seed } from "../../../scripts/dev-seed.ts";
@@ -156,5 +156,50 @@ describe("a player login", () => {
     const rows = await server.run(server.db.read.select().from(playerLogins).pipe(Effect.orDie));
     expect(rows.length).toBeGreaterThan(0);
     for (const row of rows) expect(row.sealedPassword).toMatch(/^v1:/);
+  });
+});
+
+describe("player logins over the API", () => {
+  it("are set, read and taken away", async () => {
+    const ida = await profile("ida");
+    const path = `/api/profiles/${ida.id}/player`;
+    const login = { username: "ida-tv", password: "secret1" };
+    expect((await admin.request("GET", path)).json).toBeNull();
+    const put = await admin.request("PUT", path, login);
+    expect([put.status, put.json]).toEqual([200, login]);
+    expect((await admin.request("GET", path)).json).toEqual(login);
+    expect((await admin.request("DELETE", path)).status).toBe(204);
+    expect((await admin.request("GET", path)).json).toBeNull();
+  });
+
+  it("are closed to everyone who isn't an admin", async () => {
+    const joe = await profile("joe");
+    const browser = new Browser(server.url);
+    await browser.request("POST", "/api/auth/login", {
+      username: "joe",
+      password: "joe password 1",
+    });
+    expect((await browser.request("GET", `/api/profiles/${joe.id}/player`)).status).toBe(403);
+  });
+
+  it("take only what fits in an address, and never log what was sent", async () => {
+    const kim = await profile("kim");
+    const path = `/api/profiles/${kim.id}/player`;
+    const written: Array<string> = [];
+    const log = vi.spyOn(console, "log").mockImplementation((...line) => {
+      written.push(line.join(" "));
+    });
+    for (const login of [
+      { username: "a b", password: "hush-hush" },
+      { username: "a/b", password: "hush-hush" },
+      { username: "..", password: "hush-hush" },
+      { username: "kim-tv", password: "hush/hush" },
+      { username: "kim-tv", password: "five5" },
+    ]) {
+      expect((await admin.request("PUT", path, login)).status).toBe(400);
+    }
+    log.mockRestore();
+    expect(written.join("\n")).not.toMatch(/hush|five5/u);
+    expect((await admin.request("GET", path)).json).toBeNull();
   });
 });

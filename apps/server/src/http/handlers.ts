@@ -21,6 +21,7 @@ import { Guide } from "../guide/service.ts";
 import { KeptShows } from "../kept/service.ts";
 import { Planning } from "../planning/service.ts";
 import { Playback } from "../playback/service.ts";
+import { PlayerLogins } from "../player/service.ts";
 import { Profiles } from "../profiles/service.ts";
 import { Programmes } from "../programmes/service.ts";
 import { Recordings } from "../recordings/service.ts";
@@ -394,7 +395,14 @@ const PlaybackHandlers = HttpApiBuilder.group(SlipstreamApi, "playback", (handle
 const ProfilesHandlers = HttpApiBuilder.group(SlipstreamApi, "profiles", (handlers) =>
   Effect.gen(function* () {
     const profiles = yield* Profiles;
+    const players = yield* PlayerLogins;
     return handlers.handleAll({
+      getPlayer: ({ params }) =>
+        Effect.flatMap(CurrentUser, (user) => players.get(user, params.userId)),
+      setPlayer: ({ params, payload }) =>
+        Effect.flatMap(CurrentUser, (user) => players.set(user, params.userId, payload)),
+      removePlayer: ({ params }) =>
+        Effect.flatMap(CurrentUser, (user) => players.remove(user, params.userId)),
       list: () => Effect.flatMap(CurrentUser, profiles.list),
       me: () => Effect.flatMap(CurrentUser, profiles.me),
       create: ({ payload }) =>

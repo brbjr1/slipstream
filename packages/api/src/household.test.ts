@@ -96,6 +96,9 @@ const ProfilesHandlers = HttpApiBuilder.group(SlipstreamApi, "profiles", (handle
     update: ({ params }) => Effect.fail(new NotFound({ entity: "user", id: params.userId })),
     remove: () => Effect.fail(new Forbidden()),
     setPin: () => Effect.fail(new Forbidden()),
+    getPlayer: () => Effect.succeed(null),
+    setPlayer: () => Effect.fail(new Forbidden()),
+    removePlayer: () => Effect.fail(new Forbidden()),
     verifyPin: ({ params, payload }) =>
       pins.get(params.userId) === payload.pin ? Effect.void : Effect.fail(new InvalidCredentials()),
     switch: ({ params, payload }) => {

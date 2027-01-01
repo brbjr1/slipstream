@@ -127,6 +127,9 @@ const params = { userId: UserId };
  *   (`Forbidden`). Answers like `auth.login`; an admin's browser gets a new session cookie and is
  *   the profile's from then on, a household device keeps its token and now acts as the profile. An
  *   admin's own device keeps its sign-in and gets a token for the profile beside it; wrong secrets count against the same rate limit as logins.
+ * - `getPlayer`, `setPlayer`, `removePlayer`: the profile's player login (`null` without one), for
+ *   admins; guests can't have one. Setting one always replaces the old and ends what plays with
+ *   it; a username another player login has answers `Conflict` with code `usernameTaken`.
  */
 export class ProfilesGroup extends HttpApiGroup.make("profiles")
   .add(
@@ -165,6 +168,22 @@ export class ProfilesGroup extends HttpApiGroup.make("profiles")
       payload: ProfileSwitch,
       success: LoginResult,
       error: [NotFound, ProfileLocked, InvalidCredentials, RateLimited, Forbidden],
+    }),
+    HttpApiEndpoint.get("getPlayer", "/:userId/player", {
+      params,
+      success: Schema.NullOr(PlayerLogin),
+      error: [NotFound, Forbidden],
+    }),
+    HttpApiEndpoint.put("setPlayer", "/:userId/player", {
+      params,
+      payload: PlayerLogin,
+      success: PlayerLogin,
+      error: [NotFound, Conflict, Forbidden],
+    }),
+    HttpApiEndpoint.delete("removePlayer", "/:userId/player", {
+      params,
+      success: HttpApiSchema.NoContent,
+      error: [NotFound, Forbidden],
     }),
   )
   .middleware(Authentication)

@@ -191,6 +191,32 @@ export const profilesGroup = (ctx: MockContext) => {
           if (ctx.autoUser !== undefined) ctx.autoUser = target.id;
           return yield* signIn(target);
         }),
+      )
+      .handle("getPlayer", ({ params }) =>
+        Effect.gen(function* () {
+          yield* requireAdmin;
+          return state.players.get(params.userId) ?? null;
+        }),
+      )
+      .handle("setPlayer", ({ params, payload }) =>
+        Effect.gen(function* () {
+          yield* requireAdmin;
+          const found = yield* findUser(params.userId);
+          if (state.guests.has(found.id)) return yield* Effect.fail(new Forbidden());
+          for (const [id, login] of state.players) {
+            if (id !== found.id && login.username === payload.username) {
+              return yield* conflict("usernameTaken");
+            }
+          }
+          state.players.set(found.id, payload);
+          return payload;
+        }),
+      )
+      .handle("removePlayer", ({ params }) =>
+        Effect.gen(function* () {
+          yield* requireAdmin;
+          state.players.delete(params.userId);
+        }),
       ),
   );
 };
