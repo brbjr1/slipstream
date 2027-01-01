@@ -163,6 +163,9 @@ const element = (name: string, text: string | undefined) =>
 const icon = (url: string | undefined) => (url === undefined ? "" : `<icon src="${xml(url)}"/>`);
 const pad = (value: number) => String(value).padStart(2, "0");
 
+/** A season or episode number as `xmltv_ns` counts, from 0. */
+const index = (value: number | undefined) => (value === undefined ? "" : value - 1);
+
 /** `YYYYMMDDHHMMSS +0000`. */
 const xmltvTime = (at: DateTime.Utc) =>
   `${DateTime.toDateUtc(at).toISOString().slice(0, 19).replaceAll(/[-:T]/gu, "")} +0000`;
@@ -180,7 +183,6 @@ export const xmltvHead = (channels: ReadonlyArray<PlayerChannel>): string =>
 /** One programme of the channel numbered `streamId`, its elements in the order the DTD asks. */
 export const xmltvProgramme = (streamId: number, programme: Programme): string => {
   const { originalAirDate: date, episode } = programme;
-  const index = (value: number | undefined) => (value === undefined ? "" : value - 1);
   return [
     `<programme start="${xmltvTime(programme.start)}" stop="${xmltvTime(programme.end)}" channel="${streamId}">`,
     element("title", programme.title),

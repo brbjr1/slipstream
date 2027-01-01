@@ -63,10 +63,10 @@ describe("the playlist", () => {
   });
 });
 
-describe("Xtream answers", () => {
-  const ask = (action: string, base = "https://tv.example") =>
-    xtream(action, base, account, [espn], now);
+const ask = (action: string, base = "https://tv.example") =>
+  xtream(action, base, account, [espn], now);
 
+describe("Xtream answers", () => {
   test("describe the account and the server", () => {
     expect(ask("")).toMatchObject({
       user_info: {

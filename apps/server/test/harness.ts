@@ -6,7 +6,17 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Clock, Context, Duration, Effect, Exit, Layer, References, Scope } from "effect";
+import {
+  Clock,
+  Context,
+  Duration,
+  Effect,
+  Exit,
+  Layer,
+  type LogLevel,
+  References,
+  Scope,
+} from "effect";
 import { HttpServer } from "effect/http";
 import { OnlineArtwork } from "../src/artwork/online-artwork.ts";
 import { findBreaks } from "../src/recordings/breaks.ts";
@@ -51,6 +61,8 @@ export interface TestServerOptions {
   readonly root?: string;
   /** Starts the clock this far ahead of the real one (`advance` moves it on). */
   readonly clockOffset?: number;
+  /** What the server logs; only errors by default. */
+  readonly logLevel?: LogLevel.LogLevel;
 }
 
 /** A clock `shift.offset` ahead of the real one; sleeps take real time. */
@@ -78,7 +90,7 @@ export const startTestServer = async (
 ): Promise<TestServer> => {
   const root = options.root ?? mkdtempSync(join(tmpdir(), "slipstream-http-"));
   const scope = Scope.makeUnsafe();
-  const quiet = Layer.succeed(References.MinimumLogLevel, "Error");
+  const quiet = Layer.succeed(References.MinimumLogLevel, options.logLevel ?? "Error");
   const shift = { offset: options.clockOffset ?? 0 };
   const clock = shiftedClock(shift);
   const stop = () => Effect.runPromise(Scope.close(scope, Exit.void));

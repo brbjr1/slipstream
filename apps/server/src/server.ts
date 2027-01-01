@@ -42,6 +42,7 @@ import { Hls } from "./hls/service.ts";
 import { AuthenticationLive } from "./http/authentication.ts";
 import { ApiHandlers } from "./http/handlers.ts";
 import { HlsRoutes } from "./http/hls.ts";
+import { PlayerRoutes } from "./http/player.ts";
 import { KeptShows } from "./kept/service.ts";
 import { Planning } from "./planning/service.ts";
 import { Playback } from "./playback/service.ts";
@@ -109,6 +110,15 @@ const WebRoutes = Layer.unwrap(
 );
 
 /**
+ * A request's address as the log may show it: no query (HLS tokens, player logins), and the
+ * username and password in a player's `/live/USER/PASS/ID.ts` masked.
+ */
+export const loggedPath = (url: string): string =>
+  (url.split("?")[0] ?? "").replace(/^\/+live(?:\/+[^/]+){1,2}/iu, (live) =>
+    live.split(/\/+/u).length > 3 ? "/live/*/*" : "/live/*",
+  );
+
+/**
  * Logs method, path and status. Query strings are left out on purpose: HLS URLs carry tokens.
  * Segment and playlist requests log at debug level, they arrive every few seconds per viewer.
  */
@@ -116,7 +126,7 @@ const logRequests = HttpMiddleware.make((app) =>
   Effect.gen(function* () {
     const request = yield* HttpServerRequest.HttpServerRequest;
     const started = yield* Clock.currentTimeMillis;
-    const path = new URL(request.url, "http://localhost").pathname;
+    const path = loggedPath(request.url);
     return yield* app.pipe(
       Effect.tap((response) =>
         Effect.flatMap(Clock.currentTimeMillis, (ended) => {
@@ -135,6 +145,8 @@ const logRequests = HttpMiddleware.make((app) =>
         if (Cause.hasInterruptsOnly(reported.value)) {
           return Effect.logDebug(`${request.method} ${path} ended: the client went away`);
         }
+        // The cause may name the whole address, and with it a player's password.
+        if (path.startsWith("/live/*")) return Effect.logError(`${request.method} ${path} failed`);
         return Effect.logError(`${request.method} ${path} failed`, reported.value);
       }),
     );
@@ -186,14 +198,17 @@ const compressibleType = (contentType: string): boolean => {
   );
 };
 
+const playerPath = /^\/(?:live\/|(?:get|player_api|xmltv)\.php$)/u;
+
 /**
  * Whether the answer to `path` may be compressed: the web app's own files and the API areas in
- * {@link compressedApi}. Never HLS (video is compressed already, playlists carry tokens).
+ * {@link compressedApi}. Never HLS (video is compressed already, playlists carry tokens), nor what
+ * other players ask for (it carries their password).
  */
 export const compressiblePath = (path: string): boolean =>
   path.startsWith("/api/")
     ? compressedApi.some((prefix) => path === prefix || path.startsWith(`${prefix}/`))
-    : !path.startsWith("/hls/");
+    : !path.startsWith("/hls/") && !playerPath.test(path);
 
 /**
  * Compresses what {@link compressiblePath} allows with Brotli or gzip, as the client accepts:
@@ -226,7 +241,7 @@ const limitBodies = HttpMiddleware.make((app) =>
 /** All routes, served by an `HttpServer` from the context. */
 export const HttpLive = Layer.unwrap(
   Effect.map(ServerConfig, (config) =>
-    HttpRouter.serve(Layer.mergeAll(ApiRoutes, HlsRoutes, WebRoutes), {
+    HttpRouter.serve(Layer.mergeAll(ApiRoutes, HlsRoutes, PlayerRoutes, WebRoutes), {
       disableLogger: true,
       middleware: (app) =>
         logRequests(
