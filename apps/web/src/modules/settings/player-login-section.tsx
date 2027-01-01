@@ -65,6 +65,8 @@ export function PlayerLoginSection({ profile }: { profile: Profile }) {
   const save = useSetPlayerLogin();
   const remove = useRemovePlayerLogin();
   const [draft, setDraft] = useState<PlayerLogin>();
+  /** The login just turned off: on again brings it back, so a slip doesn't cut players off. */
+  const [removed, setRemoved] = useState<PlayerLogin>();
   const [errors, setErrors] = useState<{ username?: string; password?: string; form?: string }>({});
   const login = stored.data ?? undefined;
   const shown = draft ?? login;
@@ -100,6 +102,7 @@ export function PlayerLoginSection({ profile }: { profile: Profile }) {
     setDraft(undefined);
     setErrors({});
     if (login === undefined) return;
+    setRemoved(login);
     remove.mutate(profile.id, { onError: () => setErrors({ form: m.state_not_saved() }) });
   };
 
@@ -135,7 +138,9 @@ export function PlayerLoginSection({ profile }: { profile: Profile }) {
           checked={shown !== undefined}
           disabled={stored.data === undefined || busy}
           aria-labelledby="player-switch-label"
-          onCheckedChange={(on) => (on ? submit(suggested(profile.displayName)) : turnOff())}
+          onCheckedChange={(on) =>
+            on ? submit(removed ?? suggested(profile.displayName)) : turnOff()
+          }
         />
       </div>
       {shown === undefined ? null : (

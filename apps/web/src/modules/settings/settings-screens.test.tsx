@@ -186,9 +186,15 @@ describe("Users & devices", () => {
     await view.waitFor(() => expect(playerSwitch()?.getAttribute("aria-disabled")).toBeNull());
     await view.click(playerSwitch());
     await view.waitFor(() => expect(field("player-playlist")).not.toBeNull());
+    const before = view.server.data.household.players.get(kimId);
     await view.click(playerSwitch());
     await view.waitFor(() => expect(field("player-playlist")).toBeNull());
-    expect(view.server.data.household.players.has(kimId)).toBe(false);
+    const { players } = view.server.data.household;
+    expect(players.has(kimId)).toBe(false);
+    // Turned off by mistake: on again gives the same login, so players go on.
+    await view.click(playerSwitch());
+    await view.waitFor(() => expect(field("player-playlist")).not.toBeNull());
+    expect(players.get(kimId)).toEqual(before);
   });
 
   it("a taken username says so", async () => {

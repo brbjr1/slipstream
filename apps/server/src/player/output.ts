@@ -163,8 +163,8 @@ const element = (name: string, text: string | undefined) =>
 const icon = (url: string | undefined) => (url === undefined ? "" : `<icon src="${xml(url)}"/>`);
 const pad = (value: number) => String(value).padStart(2, "0");
 
-/** A season or episode number as `xmltv_ns` counts, from 0. */
-const index = (value: number | undefined) => (value === undefined ? "" : value - 1);
+/** A season or episode number as `xmltv_ns` counts, from 0; a special's season 0 has none. */
+const index = (value = 0) => (value < 1 ? "" : value - 1);
 
 /** `YYYYMMDDHHMMSS +0000`. */
 const xmltvTime = (at: DateTime.Utc) =>

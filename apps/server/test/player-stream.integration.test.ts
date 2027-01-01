@@ -264,6 +264,20 @@ describe.skipIf(!hasFfmpeg)("a live stream for another player", { timeout: 90_00
     await quiet();
   });
 
+  it("frees its stream at once, also in the middle of sending", async () => {
+    await player("dora");
+    const { response, close } = await open("dora", "Sportkanal F1 HD");
+    expect(response.status).toBe(200);
+    // Nobody reads the body, so the joining ffmpeg comes to wait with output it can't write.
+    await sleep(15_000);
+    expect(await holders()).toHaveLength(1);
+    const from = Date.now();
+    close();
+    await expect.poll(holders, { timeout: 5000, interval: 50 }).toEqual([]);
+    expect(Date.now() - from).toBeLessThan(1000);
+    await quiet();
+  });
+
   it("a second stream over the limit gets 429, and plays once the first closed", async () => {
     await player("eve", { maxStreams: 1 });
     const first = await open("eve", "Serienwelt HD");
@@ -284,6 +298,19 @@ describe.skipIf(!hasFfmpeg)("a live stream for another player", { timeout: 90_00
     const { response } = await open("finn", "Serienwelt HD");
     expect(response.status).toBe(200);
     expect((await admin.request("DELETE", path)).status).toBe(204);
+    const from = Date.now();
+    await response.arrayBuffer().catch(() => undefined);
+    expect(Date.now() - from).toBeLessThan(15_000);
+    await quiet();
+  });
+
+  it("a channel taken from the profile ends within 15 s", async () => {
+    const path = await player("fay");
+    const { response } = await open("fay", "Serienwelt HD");
+    expect(response.status).toBe(200);
+    const access = { mayRecord: false, channelIds: [await channelId("Kunterbunt")] };
+    const changed = await admin.request("PATCH", path.replace(/\/player$/u, ""), { access });
+    expect(changed.status).toBe(200);
     const from = Date.now();
     await response.arrayBuffer().catch(() => undefined);
     expect(Date.now() - from).toBeLessThan(15_000);

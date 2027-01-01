@@ -231,7 +231,11 @@ export const playerStream = (
       ),
       Stream.catch(() => Stream.empty),
     );
-    const ffmpeg = yield* Effect.orDie(spawnScoped(ffmpegPath, joinArgs, { stdin: input }));
+    // Asked to stop, ffmpeg would wait to write what nobody reads any more, and hold the session
+    // (one of the profile's streams) until it is killed anyway.
+    const ffmpeg = yield* Effect.orDie(
+      spawnScoped(ffmpegPath, joinArgs, { stdin: input, killSignal: "SIGKILL" }),
+    );
     yield* ffmpeg.stderr.pipe(
       Stream.runForEach((line) => Effect.logDebug(`Joining segments: ${line}`)),
       Effect.forkScoped,
@@ -250,6 +254,8 @@ export const playerStream = (
       mayGoOn.pipe(
         Effect.delay(CHECK_EVERY),
         Effect.repeat({ while: (goesOn) => goesOn }),
+        // A check that failed ends the stream too: it would go on unchecked.
+        Effect.exit,
         Effect.andThen(Effect.sync(() => sending.interruptUnsafe())),
         Effect.forkScoped,
       ),

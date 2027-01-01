@@ -39,6 +39,8 @@ export interface SpawnOptions {
   readonly cwd?: string;
   /** What the process reads on its standard input; its end closes the input. Default nothing. */
   readonly stdin?: Stream.Stream<Uint8Array>;
+  /** SIGKILL for a process with nothing to finish: it is gone at once. Default SIGTERM. */
+  readonly killSignal?: "SIGTERM" | "SIGKILL";
 }
 
 const nodeSpawner = NodeChildProcessSpawner.layer.pipe(
@@ -70,7 +72,7 @@ export const spawnScoped = (
         ChildProcess.make(binary, args, {
           cwd: options.cwd,
           stdin: options.stdin ?? "ignore",
-          killSignal: "SIGTERM",
+          killSignal: options.killSignal ?? "SIGTERM",
           forceKillAfter: KILL_AFTER,
         }),
       )

@@ -339,7 +339,9 @@ describe("what a player asks for", () => {
 
   it("gives the guide the same channels, with what is on", async () => {
     await player("pia");
-    const answer = await ask("/xmltv.php", "pia");
+    const answer = await ask("/xmltv.php", "pia", { "accept-encoding": "gzip" });
+    // Weeks of guide, and no password in it.
+    expect(answer.headers.get("content-encoding")).toBe("gzip");
     expect(answer.headers.get("content-type")).toContain("application/xml");
     const guide = await Effect.runPromise(
       collectXmltv(parseXmltvStream(Stream.make(await answer.text()))),
@@ -387,6 +389,7 @@ describe("what a player asks for", () => {
     expect(loggedPath("/hls/live/channel/original.m3u8")).toBe("/hls/live/channel/original.m3u8");
     expect(loggedPath("/get.php?username=ann&password=secret")).toBe("/get.php");
     expect(compressiblePath("/player_api.php")).toBe(false);
+    expect(compressiblePath("/get.php")).toBe(false);
     const written: Array<string> = [];
     const log = vi.spyOn(console, "log").mockImplementation((...line) => {
       written.push(line.join(" "));

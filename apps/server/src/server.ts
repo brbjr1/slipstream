@@ -185,7 +185,7 @@ const compressedApi = [
   "/api/programmes",
 ] as const;
 
-/** Text the browser and the app read whole: JSON, scripts, styles, HTML, SVG. */
+/** Text that is read whole: JSON, scripts, styles, HTML, SVG, the guide for other players. */
 const compressibleType = (contentType: string): boolean => {
   const type = contentType.split(";")[0]?.trim().toLowerCase() ?? "";
   return (
@@ -194,16 +194,17 @@ const compressibleType = (contentType: string): boolean => {
     type === "application/javascript" ||
     type === "text/css" ||
     type === "text/html" ||
-    type === "image/svg+xml"
+    type === "image/svg+xml" ||
+    type === "application/xml"
   );
 };
 
-const playerPath = /^\/(?:live\/|(?:get|player_api|xmltv)\.php$)/u;
+const playerPath = /^\/(?:live\/|(?:get|player_api)\.php$)/u;
 
 /**
  * Whether the answer to `path` may be compressed: the web app's own files and the API areas in
  * {@link compressedApi}. Never HLS (video is compressed already, playlists carry tokens), nor what
- * other players ask for (it carries their password).
+ * other players ask for, which carries their password (the guide, `/xmltv.php`, doesn't).
  */
 export const compressiblePath = (path: string): boolean =>
   path.startsWith("/api/")

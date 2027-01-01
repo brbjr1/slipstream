@@ -202,6 +202,9 @@ describe("the guide", () => {
       expect(guide.programmes[0]).toMatchObject({ previouslyShown: true, isNew: false });
       expect(guide.programmes[0]?.episode).toMatchObject({ season: undefined, episode: 4 });
       expect(text).not.toContain("undefined");
+      // A special's season 0 has no number in xmltv_ns, which counts from 0.
+      const special = xmltvProgramme(7, { ...plain, episode: { season: 0, episode: 5 } });
+      expect(special).toContain('<episode-num system="xmltv_ns">.4.</episode-num>');
     }),
   );
 });
