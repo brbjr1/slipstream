@@ -97,6 +97,19 @@ export const ProfileSwitch = Schema.Struct({
 }).annotate({ identifier: "ProfileSwitch" });
 export type ProfileSwitch = typeof ProfileSwitch.Type;
 
+/** What may be in a player login: its username and password sit in addresses as they are. */
+const addressText = Schema.isPattern(/^(?!\.{1,2}$)[A-Za-z0-9._~-]+$/u);
+
+/**
+ * The login other players (TiviMate, VLC) watch a profile's live TV with. It is no sign-in to
+ * Slipstream, and admins can read the password again: it is part of the player's links.
+ */
+export const PlayerLogin = Schema.Struct({
+  username: Schema.String.check(addressText, Schema.isMaxLength(64)),
+  password: Schema.String.check(addressText, Schema.isMinLength(6), Schema.isMaxLength(64)),
+}).annotate({ identifier: "PlayerLogin" });
+export type PlayerLogin = typeof PlayerLogin.Type;
+
 const params = { userId: UserId };
 
 /**

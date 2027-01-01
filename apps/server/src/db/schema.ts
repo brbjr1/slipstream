@@ -795,3 +795,27 @@ export const playbackSessions = table(
     index("playback_sessions_seen_idx").on(t.seenAt),
   ],
 );
+
+/**
+ * The login other players (TiviMate, VLC) watch a profile's live TV with. It plays as a device of
+ * the profile with its own sign-in: removing that device, or its sign-in ending, ends the login.
+ */
+export const playerLogins = table(
+  "player_logins",
+  {
+    userId: text()
+      .primaryKey()
+      .references(() => users.id, { onDelete: "cascade" }),
+    username: text().notNull(),
+    /** Sealed (sources/secret-box.ts), not hashed: admins copy the links with it again. */
+    sealedPassword: text().notNull(),
+    deviceId: text()
+      .notNull()
+      .references(() => devices.id, { onDelete: "cascade" }),
+    sessionId: text()
+      .notNull()
+      .references(() => sessions.id, { onDelete: "cascade" }),
+    createdAt: millis().notNull(),
+  },
+  (t) => [uniqueIndex("player_logins_username_unique").on(t.username)],
+);

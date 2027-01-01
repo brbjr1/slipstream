@@ -46,6 +46,7 @@ import { KeptShows } from "./kept/service.ts";
 import { Planning } from "./planning/service.ts";
 import { Playback } from "./playback/service.ts";
 import { Profiles } from "./profiles/service.ts";
+import { PlayerLogins } from "./player/service.ts";
 import { Programmes } from "./programmes/service.ts";
 import { FfmpegLive, FfmpegRunnerLive, Recorder } from "./recorder/engine.ts";
 import { Recordings } from "./recordings/service.ts";
@@ -73,6 +74,7 @@ export const ServicesLive = Layer.mergeAll(Streams.layer, Programmes.layer, Reco
       SystemInfoService.layer,
       Profiles.layer,
       Guests.layer,
+      PlayerLogins.layer,
       Artwork.layer,
       OnlineArtwork.layer.pipe(Layer.provide(FetchHttpClient.layer)),
     ),

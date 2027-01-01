@@ -151,14 +151,15 @@ const makeAuth = Effect.gen(function* () {
       Effect.orDie,
     );
 
-  /** Creates a session row and returns its secret. */
+  /** Creates a session row and returns its id and secret. */
   const createSession = (userId: string, deviceId: string | undefined, lifetime: number) =>
     Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis;
       const token = randomToken();
       const expiresAt = now + lifetime;
+      const id = newId();
       yield* write.insert(sessions).values({
-        id: newId(),
+        id,
         tokenHash: sha256(token),
         userId,
         deviceId: deviceId ?? null,
@@ -166,7 +167,7 @@ const makeAuth = Effect.gen(function* () {
         expiresAt,
         lastSeenAt: now,
       });
-      return { token, expiresAt };
+      return { id, token, expiresAt };
     }).pipe(Effect.orDie);
 
   const browserSession = (user: UserRow) =>
@@ -179,7 +180,8 @@ const makeAuth = Effect.gen(function* () {
         }) satisfies IssuedSession,
     );
 
-  const deviceSession = (user: UserRow, info: typeof DeviceInfo.Type, household = false) =>
+  /** Adds a device to a user and signs it in. */
+  const signInDevice = (user: UserRow, info: typeof DeviceInfo.Type, household = false) =>
     Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis;
       const row: DeviceRow = {
@@ -193,16 +195,32 @@ const makeAuth = Effect.gen(function* () {
         household,
       };
       yield* write.insert(devices).values(row).pipe(Effect.orDie);
-      const { token, expiresAt } = yield* createSession(user.id, row.id, DEVICE_TOKEN_MILLIS);
-      return {
-        result: {
-          user: toUser(user),
-          device: toDevice(row),
-          token,
-          expiresAt: toInstant(expiresAt),
-        },
-      } satisfies IssuedSession;
+      return { row, session: yield* createSession(user.id, row.id, DEVICE_TOKEN_MILLIS) };
     });
+
+  const deviceSession = (user: UserRow, info: typeof DeviceInfo.Type, household = false) =>
+    Effect.map(
+      signInDevice(user, info, household),
+      ({ row, session }) =>
+        ({
+          result: {
+            user: toUser(user),
+            device: toDevice(row),
+            token: session.token,
+            expiresAt: toInstant(session.expiresAt),
+          },
+        }) satisfies IssuedSession,
+    );
+
+  /**
+   * A device and sign-in for a player login (`player/service.ts`). Its token is never handed out,
+   * so nobody can use it as a sign-in to Slipstream itself.
+   */
+  const issuePlayer = (user: UserRow, name: string) =>
+    Effect.map(signInDevice(user, { name, kind: "tv" }), ({ row, session }) => ({
+      deviceId: row.id,
+      sessionId: session.id,
+    }));
 
   const issue = (user: UserRow, device: typeof DeviceInfo.Type | undefined) =>
     device === undefined ? browserSession(user) : deviceSession(user, device);
@@ -286,6 +304,48 @@ const makeAuth = Effect.gen(function* () {
   });
 
   /**
+   * Keeps when a sign-in, its device and its user were last seen, and extends a device's sign-in;
+   * answers when it ends now.
+   */
+  const seen = (
+    session: typeof sessions.$inferSelect,
+    user: UserRow,
+    origin: RequestOrigin | undefined,
+  ) =>
+    Effect.gen(function* () {
+      const now = yield* Clock.currentTimeMillis;
+      let expiresAt = session.expiresAt;
+      if (now - session.lastSeenAt > TOUCH_MILLIS) {
+        expiresAt = session.deviceId === null ? session.expiresAt : now + DEVICE_TOKEN_MILLIS;
+        yield* write
+          .update(sessions)
+          .set({ lastSeenAt: now, expiresAt })
+          .where(eq(sessions.id, session.id))
+          .pipe(Effect.orDie);
+        if (session.deviceId !== null) {
+          yield* write
+            .update(devices)
+            .set({ lastSeenAt: now })
+            .where(eq(devices.id, session.deviceId))
+            .pipe(Effect.orDie);
+        }
+      }
+      const userSeen = user.lastSeenAt;
+      if (
+        userSeen === null ||
+        now - userSeen > TOUCH_MILLIS ||
+        (origin !== undefined && origin !== user.lastSeenFrom)
+      ) {
+        yield* write
+          .update(users)
+          .set({ lastSeenAt: now, ...(origin === undefined ? {} : { lastSeenFrom: origin }) })
+          .where(eq(users.id, user.id))
+          .pipe(Effect.orDie);
+      }
+      return expiresAt;
+    });
+
+  /**
    * The principal behind a session or device secret. `origin` (home network or away) is kept
    * with the user's last-seen time, for "last seen Sat 14 Nov from outside your network".
    */
@@ -304,34 +364,7 @@ const makeAuth = Effect.gen(function* () {
       .pipe(Effect.orDie);
     if (row === undefined) return yield* new Unauthorized();
     const { session } = row;
-    let expiresAt = session.expiresAt;
-    if (now - session.lastSeenAt > TOUCH_MILLIS) {
-      expiresAt = session.deviceId === null ? session.expiresAt : now + DEVICE_TOKEN_MILLIS;
-      yield* write
-        .update(sessions)
-        .set({ lastSeenAt: now, expiresAt })
-        .where(eq(sessions.id, session.id))
-        .pipe(Effect.orDie);
-      if (session.deviceId !== null) {
-        yield* write
-          .update(devices)
-          .set({ lastSeenAt: now })
-          .where(eq(devices.id, session.deviceId))
-          .pipe(Effect.orDie);
-      }
-    }
-    const userSeen = row.user.lastSeenAt;
-    if (
-      userSeen === null ||
-      now - userSeen > TOUCH_MILLIS ||
-      (origin !== undefined && origin !== row.user.lastSeenFrom)
-    ) {
-      yield* write
-        .update(users)
-        .set({ lastSeenAt: now, ...(origin === undefined ? {} : { lastSeenFrom: origin }) })
-        .where(eq(users.id, row.user.id))
-        .pipe(Effect.orDie);
-    }
+    const expiresAt = yield* seen(session, row.user, origin);
     const household = row.household === true;
     return {
       user: actingUser(row.user, household),
@@ -363,6 +396,24 @@ const makeAuth = Effect.gen(function* () {
         .pipe(Effect.orDie);
       if (row === undefined || row.revokedAt !== null) return undefined;
       return actingUser(row.user, row.household === true);
+    });
+
+  /**
+   * `sessionUser` for a sign-in that is used without its token (a player login): it counts as
+   * seen from `origin`, like a request with the token does.
+   */
+  const touchSignIn = (sessionId: string, origin: RequestOrigin) =>
+    Effect.gen(function* () {
+      const user = yield* sessionUser(sessionId);
+      if (user === undefined) return undefined;
+      const [row] = yield* read
+        .select({ session: sessions, user: users })
+        .from(sessions)
+        .innerJoin(users, eq(users.id, sessions.userId))
+        .where(eq(sessions.id, sessionId))
+        .pipe(Effect.orDie);
+      if (row !== undefined) yield* seen(row.session, row.user, origin);
+      return user;
     });
 
   const logout = (token: string) =>
@@ -542,8 +593,10 @@ const makeAuth = Effect.gen(function* () {
     login,
     /** Signs a user row in: a browser session, or a new device with `device`. */
     issue,
+    issuePlayer,
     authenticate,
     sessionUser,
+    touchSignIn,
     logout,
     startDeviceCode,
     pollDeviceCode,

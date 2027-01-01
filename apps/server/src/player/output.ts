@@ -30,7 +30,7 @@ export interface PlayerAccount {
 export const playerNumber = (text: string): number => {
   let hash = 0x811c9dc5;
   for (const byte of new TextEncoder().encode(text)) hash = Math.imul(hash ^ byte, 0x01000193);
-  return (hash & 0x7fffffff) || 1;
+  return hash & 0x7fffffff || 1;
 };
 
 /**
@@ -165,10 +165,7 @@ const pad = (value: number) => String(value).padStart(2, "0");
 
 /** `YYYYMMDDHHMMSS +0000`. */
 const xmltvTime = (at: DateTime.Utc) =>
-  `${DateTime.toDateUtc(at)
-    .toISOString()
-    .slice(0, 19)
-    .replaceAll(/[-:T]/gu, "")} +0000`;
+  `${DateTime.toDateUtc(at).toISOString().slice(0, 19).replaceAll(/[-:T]/gu, "")} +0000`;
 
 /** The guide up to its first programme. */
 export const xmltvHead = (channels: ReadonlyArray<PlayerChannel>): string =>
