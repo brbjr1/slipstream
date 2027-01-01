@@ -23,10 +23,12 @@ export interface ProcessExit {
   readonly code: number | null;
 }
 
-/** A started process; each line stream can be consumed once. */
+/** A started process; each output can be consumed once. */
 export interface RunningProcess {
   readonly pid: number;
   readonly stdout: Stream.Stream<string>;
+  /** `stdout` as the bytes it is; use one or the other. */
+  readonly stdoutBytes: Stream.Stream<Uint8Array>;
   readonly stderr: Stream.Stream<string>;
   /** Completes when the process has exited. */
   readonly exit: Effect.Effect<ProcessExit>;
@@ -76,6 +78,7 @@ export const spawnScoped = (
     return {
       pid: handle.pid,
       stdout: linesOf(handle.stdout),
+      stdoutBytes: Stream.catch(handle.stdout, () => Stream.empty),
       stderr: linesOf(handle.stderr),
       exit: handle.exitCode.pipe(
         Effect.map((code): ProcessExit => ({ code })),

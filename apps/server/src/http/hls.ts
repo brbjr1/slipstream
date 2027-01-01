@@ -30,7 +30,13 @@ import { Hls, insideWindow, parseByteRange, scopes } from "../hls/service.ts";
 import { masterPlaylist } from "../hls/master.ts";
 import { type HlsTarget, Playback } from "../playback/service.ts";
 import { Settings } from "../settings/service.ts";
-import { atLiveEdge, conversionKey, liveStream, Transcoder } from "../transcode/service.ts";
+import {
+  atLiveEdge,
+  conversionKey,
+  liveStream,
+  type Requester,
+  Transcoder,
+} from "../transcode/service.ts";
 import {
   LADDER_PREFIX,
   ORIGINAL_RUNG,
@@ -163,6 +169,46 @@ const serveFile = (path: string, slice?: FileSlice) =>
     });
   });
 
+/**
+ * One stored segment converted as `variant` for `requester`: the converted file, `undefined` when
+ * it can't be had. A picture is slow to convert, so the segment after it starts meanwhile.
+ * `recordingId`: the recording it is played for.
+ */
+export const convertSegment = (
+  { name, variant }: { readonly name: string; readonly variant: Variant },
+  { captureId, sequence }: { readonly captureId: string; readonly sequence: number },
+  segment: { readonly input: string; readonly runId: string; readonly converted?: boolean },
+  requester: Requester,
+  recordingId?: string,
+) =>
+  Effect.gen(function* () {
+    const hls = yield* Hls;
+    const transcoder = yield* Transcoder;
+    const request = {
+      name,
+      variant,
+      // A converted file's picture is another one than the capture's: cached apart from it.
+      captureId: segment.converted === true ? `${captureId}-converted` : captureId,
+      sequence,
+      file: segment.input,
+      lookback: yield* hls.sameRunFile(captureId, sequence - 1, segment.runId, recordingId),
+    };
+    const file = yield* transcoder.segment(request, requester);
+    const next =
+      variant.video._tag === "Encode"
+        ? yield* hls.sameRunFile(captureId, sequence + 1, segment.runId, recordingId)
+        : undefined;
+    if (next !== undefined) {
+      yield* transcoder.warm({
+        ...request,
+        sequence: sequence + 1,
+        file: next,
+        lookback: segment.input,
+      });
+    }
+    return file;
+  });
+
 /** How long a session's "serving the original picture" note outlives its last use. */
 const SERVING_ORIGINAL_MILLIS = 10 * 60_000;
 
@@ -289,31 +335,13 @@ export const HlsRoutes = Layer.effectDiscard(
           yield* transcoder.fetchedStored(holder);
           return "stored" as const;
         }
-        const { name, variant } = served;
-        const request = {
-          name,
-          variant,
-          // A converted file's picture is another one than the capture's: cached apart from it.
-          captureId: segment.converted === true ? `${captureId}-converted` : captureId,
-          sequence,
-          file: segment.input,
-          lookback: yield* hls.sameRunFile(captureId, sequence - 1, segment.runId, grant.r),
-        };
-        const file = yield* transcoder.segment(request, { holder, stream, liveEdgeOf });
-        // A picture is slow to convert: the next segment starts while this one is sent.
-        const next =
-          variant.video._tag === "Encode"
-            ? yield* hls.sameRunFile(captureId, sequence + 1, segment.runId, grant.r)
-            : undefined;
-        if (next !== undefined) {
-          yield* transcoder.warm({
-            ...request,
-            sequence: sequence + 1,
-            file: next,
-            lookback: segment.input,
-          });
-        }
-        return file;
+        return yield* convertSegment(
+          served,
+          { captureId, sequence },
+          segment,
+          { holder, stream, liveEdgeOf },
+          grant.r,
+        ).pipe(Effect.provideService(Hls, hls), Effect.provideService(Transcoder, transcoder));
       });
 
     /**

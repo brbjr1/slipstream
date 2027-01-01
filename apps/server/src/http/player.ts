@@ -2,7 +2,8 @@
  * The addresses other players (TiviMate, VLC) use, as an Xtream panel has them: `/get.php` (M3U),
  * `/player_api.php` (channels and groups as JSON) and `/xmltv.php` (the guide). They sit outside
  * the JSON API because players know nothing else, and carry the profile's player login in the
- * address; live TV only. A proxy in front lets these and `/live/` through (docs/configuration.md).
+ * address; live TV only. `/live/` is a channel as one endless stream (`player/stream.ts`). A proxy
+ * in front lets these four through (docs/configuration.md).
  */
 import { and, eq } from "drizzle-orm";
 import { Clock, Effect, Layer, Stream } from "effect";
@@ -28,6 +29,7 @@ import {
   xtream,
 } from "../player/output.ts";
 import { PlayerLogins, type SignedPlayer } from "../player/service.ts";
+import { playerStream } from "../player/stream.ts";
 import { clientAddress, requestOrigin } from "./authentication.ts";
 
 /** How far back the guide reaches: what is on now may have begun long ago. */
@@ -54,11 +56,13 @@ const refused = (error: InvalidCredentials | RateLimited) =>
       : text("Wrong username or password", 401),
   );
 
+const noChannel = text("No such channel", 404);
+
 /** The group a player shows a channel in. */
 const groupName = (group: string | undefined) =>
   group === localGroup ? m.player_group_local() : (group ?? m.player_group_other());
 
-/** Registers `/get.php`, `/player_api.php` and `/xmltv.php`. */
+/** Registers `/get.php`, `/player_api.php`, `/xmltv.php` and `/live/<username>/<password>/<file>`. */
 export const PlayerRoutes = Layer.effectDiscard(
   Effect.gen(function* () {
     const router = yield* HttpRouter.HttpRouter;
@@ -187,7 +191,34 @@ export const PlayerRoutes = Layer.effectDiscard(
       );
     }).pipe(Effect.catchTags({ InvalidCredentials: refused, RateLimited: refused }));
 
+    const live = Effect.gen(function* () {
+      const { username = "", password = "", file = "" } = yield* HttpRouter.params;
+      const player = yield* signIn(username, password);
+      const number = /^(\d+)(?:\.[^.]*)?$/u.exec(file)?.[1];
+      if (number === undefined) return text("Ask for <number>.ts", 400);
+      const channel = (yield* playerChannels(player.user)).find(
+        ({ streamId }) => streamId === Number(number),
+      );
+      if (channel === undefined) return noChannel;
+      const stream = yield* playerStream(player, channel.channelId, yield* requestOrigin);
+      return HttpServerResponse.stream(stream, {
+        contentType: "video/mp2t",
+        // A proxy that buffers would hold the picture back.
+        headers: { ...noStore, "x-accel-buffering": "no" },
+      });
+    }).pipe(
+      Effect.catchTags({
+        InvalidCredentials: refused,
+        RateLimited: refused,
+        NotFound: () => Effect.succeed(noChannel),
+        Forbidden: () => Effect.succeed(noChannel),
+        StreamLimitReached: () => Effect.succeed(text("Every stream is in use", 429)),
+        NoPicture: () => Effect.succeed(text("No picture yet", 503, { "retry-after": "1" })),
+      }),
+    );
+
     yield* router.addAll([
+      HttpRouter.route("GET", "/live/:username/:password/:file", live),
       HttpRouter.route("GET", "/get.php", playlist),
       HttpRouter.route("GET", "/player_api.php", playerApi),
       HttpRouter.route("GET", "/xmltv.php", xmltv),
