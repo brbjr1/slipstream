@@ -30,6 +30,7 @@ import { Switch } from "~/ui/primitives/switch.tsx";
 import { toast } from "~/ui/toast-manager.ts";
 import { cn } from "~/ui/utils.ts";
 import { AccessField } from "./access-field.tsx";
+import { PlayerLoginSection } from "./player-login-section.tsx";
 import { profileWriteKey } from "./write-keys.ts";
 import { AccessOptions, RemoveConfirm } from "./access-options.tsx";
 import { problemOf } from "~/api/errors.ts";
@@ -359,6 +360,9 @@ function ProfileForm({ profile, me, channels, collections, onDone, nameRef }: Pr
             </>
           ) : null}
         </div>
+      ) : null}
+      {admin && profile !== undefined && profile.kind !== "guest" ? (
+        <PlayerLoginSection profile={profile} />
       ) : null}
       {editsAccess ? (
         <>

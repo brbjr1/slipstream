@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
   GuestInviteInput,
   GuestUpdate,
+  PlayerLogin,
   ProfileInput,
   ProfileUpdate,
   RecordingSettings,
@@ -67,6 +68,34 @@ export const useRemoveProfile = () => {
         client.invalidateQueries({ queryKey: keys.household }),
         client.invalidateQueries({ queryKey: keys.devices }),
       ]),
+  });
+};
+
+/** Gives a profile a player login, or changes it: its players are a device of the profile. */
+export const useSetPlayerLogin = () => {
+  const api = useApi();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { readonly id: UserId; readonly login: PlayerLogin }) =>
+      api.call((c) => c.profiles.setPlayer({ params: { userId: input.id }, payload: input.login })),
+    onSuccess: (login, { id }) => {
+      client.setQueryData(keys.playerLogin(id), login);
+      return client.invalidateQueries({ queryKey: keys.devices });
+    },
+  });
+};
+
+/** Takes a profile's player login away; what plays with it ends. */
+export const useRemovePlayerLogin = () => {
+  const api = useApi();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (id: UserId) =>
+      api.call((c) => c.profiles.removePlayer({ params: { userId: id } })),
+    onSuccess: (_, id) => {
+      client.setQueryData(keys.playerLogin(id), null);
+      return client.invalidateQueries({ queryKey: keys.devices });
+    },
   });
 };
 

@@ -22,7 +22,8 @@ import { Browser, startTestServer, type TestServer } from "./harness.ts";
 
 const run = promisify(execFile);
 const available = (binary: string) => spawnSync(binary, ["-version"]).status === 0;
-const hasFfmpeg = available("ffmpeg") && available("ffprobe");
+const ffmpeg = "ffmpeg";
+const hasFfmpeg = available(ffmpeg) && available("ffprobe");
 const sleep = (millis: number) => new Promise((resolve) => setTimeout(resolve, millis));
 
 /** The ffmpegs that join segments for a player. */
@@ -63,7 +64,7 @@ const antenna = async (): Promise<Server> => {
     }
     const args =
       "-v error -re -f lavfi -i testsrc2=s=1920x1080:r=60000/1001,interlace -re -f lavfi -i sine=r=48000 -c:v mpeg2video -flags +ildct+ilme -g 15 -b:v 12M -maxrate 12M -bufsize 4M -c:a ac3 -f mpegts pipe:1";
-    const child = spawn("ffmpeg", args.split(" "), { stdio: ["ignore", "pipe", "ignore"] });
+    const child = spawn(ffmpeg, args.split(" "), { stdio: ["ignore", "pipe", "ignore"] });
     child.stdout.pipe(response);
     response.on("close", () => child.kill("SIGKILL"));
   });

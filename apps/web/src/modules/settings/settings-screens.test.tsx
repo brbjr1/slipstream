@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { optionLabels, pickOption, selectedText, selectTrigger } from "~/test/select.ts";
 import { DateTime } from "effect";
-import { UserId, type User } from "@slipstream/domain";
+import { type Profile, UserId, type User } from "@slipstream/domain";
 import { mockPin } from "~/api/mock/household.ts";
 import type { OverlayComponentProps } from "~/shell/overlay-host.tsx";
 import { defaultPrefs, prefKeys, readPrefs, savePrefs } from "~/modules/watch/player-prefs.ts";
@@ -10,6 +10,7 @@ import { autosaveDelay } from "./use-autosave.ts";
 import { DeviceSection } from "./device-section.tsx";
 import { PlaybackSection } from "./playback-section.tsx";
 import PinDialog from "./pin-dialog.tsx";
+import { ProfileDialog } from "./profile-dialog.tsx";
 import { RecordingSection } from "./recording-section.tsx";
 import { SourcesSection } from "./sources-section.tsx";
 import { mountWithMock } from "./test-support.tsx";
@@ -48,6 +49,19 @@ describe("Sources", () => {
     );
   });
 });
+
+const playerSwitch = () =>
+  document.querySelector<HTMLElement>('[aria-labelledby="player-switch-label"]');
+const field = (id: string) => document.querySelector<HTMLInputElement>(`#${id}`);
+const openProfile = async (id: string) => {
+  const view = await mountWithMock(
+    <UsersSection me={alex} channels={[]} collections={[]} />,
+    `/?dlg=profile:${id}`,
+  );
+  cleanup = view.cleanup;
+  await view.waitFor(() => expect(field("profile-name")?.value).not.toBe(""));
+  return view;
+};
 
 describe("Users & devices", () => {
   it("shows the household with Add profile last, guests, invites and devices", async () => {
@@ -149,6 +163,78 @@ describe("Users & devices", () => {
     await view.click(button("Save"));
     await view.waitFor(() => expect(document.querySelector("#profile-username")).toBeNull());
     expect(view.server.data.household.withoutLogin.has(kimId)).toBe(false);
+  });
+
+  it("turning it on shows both links", async () => {
+    const view = await openProfile("kim");
+    await view.waitFor(() => expect(playerSwitch()?.getAttribute("aria-disabled")).toBeNull());
+    await view.click(playerSwitch());
+    await view.waitFor(() => expect(field("player-playlist")).not.toBeNull());
+    const login = view.server.data.household.players.get(kimId);
+    expect(login?.username).toBe("kim");
+    expect(login?.password).toMatch(/^[A-Za-z0-9._~-]{20}$/u);
+    const query = `username=kim&password=${login?.password}`;
+    expect(field("player-playlist")?.value).toBe(
+      `${location.origin}/get.php?${query}&type=m3u_plus`,
+    );
+    expect(field("player-guide")?.value).toBe(`${location.origin}/xmltv.php?${query}`);
+    expect(view.text()).toContain("Anyone with these links can watch.");
+  });
+
+  it("turning it off asks the server to remove it", async () => {
+    const view = await openProfile("kim");
+    await view.waitFor(() => expect(playerSwitch()?.getAttribute("aria-disabled")).toBeNull());
+    await view.click(playerSwitch());
+    await view.waitFor(() => expect(field("player-playlist")).not.toBeNull());
+    await view.click(playerSwitch());
+    await view.waitFor(() => expect(field("player-playlist")).toBeNull());
+    expect(view.server.data.household.players.has(kimId)).toBe(false);
+  });
+
+  it("a taken username says so", async () => {
+    const view = await openProfile("kim");
+    view.server.data.household.players.set(alex.id, { username: "kim", password: "secret1" });
+    await view.waitFor(() => expect(playerSwitch()?.getAttribute("aria-disabled")).toBeNull());
+    await view.click(playerSwitch());
+    await view.waitFor(() => expect(view.text()).toContain("This username is already taken."));
+    expect(field("player-playlist")).toBeNull();
+    // Another one is saved on its own.
+    const input = field("player-username")!;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(
+      input,
+      "kims-tv",
+    );
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    await view.settle(30);
+    await view.click(button("Save login"));
+    await view.waitFor(() => expect(field("player-playlist")?.value).toContain("=kims-tv&"));
+  });
+
+  it("guests have no such switch", async () => {
+    await openProfile("alex");
+    expect(playerSwitch()).not.toBeNull();
+    await cleanup?.();
+    const tom: Profile = {
+      id: UserId.make("tom"),
+      displayName: "Tom",
+      role: "user",
+      kind: "guest",
+      avatarTone: "blue",
+      hasPin: false,
+      access: { mayRecord: false },
+      createdAt: DateTime.makeUnsafe(0),
+    };
+    // Nor has a profile that isn't saved yet.
+    for (const id of ["tom", "new"]) {
+      const view = await mountWithMock(
+        <ProfileDialog profiles={[tom]} me={alex} channels={[]} collections={[]} />,
+        `/?dlg=profile:${id}`,
+      );
+      await view.waitFor(() => expect(field("profile-name")).not.toBeNull());
+      expect(playerSwitch()).toBeNull();
+      await view.cleanup();
+    }
+    cleanup = undefined;
   });
 
   it("opens the invite dialog from the URL", async () => {

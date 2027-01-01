@@ -8,6 +8,7 @@ import type {
   RecordingId,
   RuleId,
   SourceId,
+  UserId,
 } from "@slipstream/domain";
 import type { Api } from "./client.ts";
 
@@ -63,6 +64,7 @@ export const keys = {
   myProfile: ["household", "me"] as const,
   guests: ["household", "guests"] as const,
   invites: ["household", "invites"] as const,
+  playerLogin: (id: UserId) => ["household", "player", id] as const,
   invitePreview: (token: string) => ["auth", "invite", token] as const,
   settings: ["settings"] as const,
   recordingSettings: ["settings", "recording"] as const,
@@ -245,6 +247,12 @@ export const createQueries = (api: Api) => ({
     queryOptions({
       queryKey: keys.playbackSettings,
       queryFn: () => api.call((client) => client.settings.playback()),
+    }),
+  /** A profile's login for other players (admin); `null` without one. */
+  playerLogin: (id: UserId) =>
+    queryOptions({
+      queryKey: keys.playerLogin(id),
+      queryFn: () => api.call((client) => client.profiles.getPlayer({ params: { userId: id } })),
     }),
   profiles: () =>
     queryOptions({
