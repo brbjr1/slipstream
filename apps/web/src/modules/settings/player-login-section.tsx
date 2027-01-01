@@ -41,6 +41,7 @@ function LinkField({ id, label, value }: { id: string; label: string; value: str
       <div className="flex items-center gap-2">
         <Input id={id} value={value} readOnly onFocus={(event) => event.target.select()} />
         <Button
+          className="shrink-0"
           variant="secondary"
           aria-label={m.player_copy_named({ name: label })}
           onClick={() =>
