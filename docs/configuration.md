@@ -191,6 +191,13 @@ Slipstream can sit behind any reverse proxy (Caddy, Traefik, nginx, ...). Set tw
 The proxy must not buffer responses on `/api/events` (server-sent events) and should allow long
 requests for HLS playback.
 
+Other players (TiviMate, VLC) use four addresses outside `/api`, with the login an admin gives a
+profile ("Use another player"): `/get.php`, `/player_api.php`, `/xmltv.php` and
+`/live/<username>/<password>/<number>.ts`. A proxy that only lets players in needs those four and
+nothing else. `/live/` is one endless response: don't buffer it, and don't limit how long it takes.
+The addresses carry the login's username and password, so use `https` outside the home network and
+keep them out of the proxy's access log. Slipstream's own log leaves the password out.
+
 ## Backups
 
 Back up `/config`. It holds:
