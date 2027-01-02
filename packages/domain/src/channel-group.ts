@@ -10,15 +10,18 @@ export const localGroup = "Local";
  */
 export type ChannelFilter = "all" | "favourites" | `group:${string}`;
 
+/** Names of channel groups, as the lineup has them. */
+export const GroupNames = Schema.Array(Schema.String.check(Schema.isMaxLength(200))).check(
+  Schema.isMaxLength(1000),
+);
+
 /**
  * A profile's guide filters: which groups are offered, and what "All" shows. A profile without
  * them sees every group. A group a source adds later stays out until it is checked.
  */
 export const GuideFilters = Schema.Struct({
   /** The checked groups; no others are offered. */
-  groups: Schema.Array(Schema.String.check(Schema.isMaxLength(200))).check(
-    Schema.isMaxLength(1000),
-  ),
+  groups: GroupNames,
   /** What "All" shows: every channel, or only the checked groups' and the favourites. */
   all: Schema.Literals(["every", "groups"]),
 }).annotate({ identifier: "GuideFilters" });

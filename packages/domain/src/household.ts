@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { GuideFilters } from "./channel-group.ts";
+import { GroupNames, GuideFilters } from "./channel-group.ts";
 import { ChannelId, CollectionId, InviteId, SourceId, UserId } from "./ids.ts";
 import { DAY, Instant } from "./time.ts";
 import { Role } from "./user.ts";
@@ -48,7 +48,14 @@ export const AccessPolicy = Schema.Struct({
    * app that doesn't know sources can't lift the limit.
    */
   sourceIds: Schema.optionalKey(Schema.Array(SourceId)),
-  /** Channels in live TV, the guide and the player; with no sources either: every channel. */
+  /**
+   * Channel groups it sees, by name over all sources, whatever is in them now; they add up with
+   * the sources and channels. Empty and absent as with `sourceIds`.
+   */
+  groups: Schema.optionalKey(GroupNames),
+  /** Groups it never sees, whatever else is picked. Empty and absent as with `sourceIds`. */
+  exceptGroups: Schema.optionalKey(GroupNames),
+  /** Channels in live TV, the guide and the player; with no source or group either: every one. */
   channelIds: Schema.optionalKey(Schema.Array(ChannelId)),
   /** Collections in the library; absent: the whole library, automatic groups included. */
   collectionIds: Schema.optionalKey(Schema.Array(CollectionId)),
@@ -64,40 +71,53 @@ export type AccessPolicy = typeof AccessPolicy.Type;
 /** No restrictions: what admins and ordinary household profiles get. */
 export const fullAccess: AccessPolicy = { mayRecord: true };
 
-/** Whether the policy limits the profile to sources. */
-export const isSourceLimited = (access: AccessPolicy): boolean =>
-  (access.sourceIds?.length ?? 0) > 0;
+/**
+ * Whether the policy goes by what the lineup says, its sources or groups: which channels those
+ * are only the server knows, and it can change with every refresh.
+ */
+export const isLineupLimited = (access: AccessPolicy): boolean =>
+  [access.sourceIds, access.groups, access.exceptGroups].some((list) => (list?.length ?? 0) > 0);
 
 /** True when the policy hides any channel or collection. */
 export const isRestricted = (access: AccessPolicy): boolean =>
-  isSourceLimited(access) || access.channelIds !== undefined || access.collectionIds !== undefined;
+  isLineupLimited(access) || access.channelIds !== undefined || access.collectionIds !== undefined;
 
 /**
- * The policy to store for one that was sent: without a source list it keeps the stored one (an
- * app that doesn't know sources must not lift the limit), an empty list means no limit.
+ * The policy to store for one that was sent: without a list of sources or groups it keeps the
+ * stored one (an app that doesn't know them must not lift the limit), an empty list means no limit.
  */
 export const accessToStore = (sent: AccessPolicy, stored?: AccessPolicy | null): AccessPolicy => {
-  const { sourceIds = stored?.sourceIds, ...rest } = sent;
-  return sourceIds === undefined || sourceIds.length === 0 ? rest : { sourceIds, ...rest };
+  const {
+    sourceIds = stored?.sourceIds ?? [],
+    groups = stored?.groups ?? [],
+    exceptGroups = stored?.exceptGroups ?? [],
+    ...rest
+  } = sent;
+  return {
+    ...(sourceIds.length === 0 ? {} : { sourceIds }),
+    ...(groups.length === 0 ? {} : { groups }),
+    ...(exceptGroups.length === 0 ? {} : { exceptGroups }),
+    ...rest,
+  };
 };
 
 /** Whether the policy shows every channel. */
 const seesEveryChannel = (access: AccessPolicy): boolean =>
-  access.channelIds === undefined && !isSourceLimited(access);
+  access.channelIds === undefined && !isLineupLimited(access);
 
 /**
- * Whether the profile may see a channel in live TV, the guide and the player. Which channels a
- * source carries only the server knows: it turns `sourceIds` into `channelIds` before asking.
+ * Whether the profile may see a channel in live TV, the guide and the player. Which channels its
+ * sources and groups hold only the server knows: it turns them into `channelIds` before asking.
  */
 export const canSeeChannel = (access: AccessPolicy, channelId: ChannelId): boolean =>
   seesEveryChannel(access) || access.channelIds?.includes(channelId) === true;
 
 /**
  * Whether a client offers the channel for this profile's series recordings: as `canSeeChannel`,
- * but every channel when it is limited to sources, as the client can't tell theirs.
+ * but every channel when it is limited to sources or groups, as the client can't tell theirs.
  */
 export const canPickChannel = (access: AccessPolicy, channelId: ChannelId): boolean =>
-  isSourceLimited(access) || canSeeChannel(access, channelId);
+  isLineupLimited(access) || canSeeChannel(access, channelId);
 
 /**
  * Whether the policy shows `userId` a recording with these owners: everyone's, unless it is
@@ -138,13 +158,19 @@ export interface RuleScope {
 /**
  * Whether a restricted profile sees a rule (SPEC 7.8): only rules on channels it can see (a rule
  * on every channel only for profiles that see every channel) that record into a collection it
- * can see. Seeing a rule is not editing it: only its owner and admins change it.
+ * can see. Seeing a rule is not editing it: only its owner and admins change it. `everyChannel`
+ * says whether a rule on every channel is fine: also for a profile that only leaves groups out,
+ * which the server alone can tell; planning keeps its recordings to the channels it sees.
  */
-export const canSeeRule = (access: AccessPolicy, rule: RuleScope): boolean => {
-  const channelsVisible = seesEveryChannel(access)
-    ? true
-    : rule.channelIds.length > 0 &&
-      rule.channelIds.every((channelId) => canSeeChannel(access, channelId));
+export const canSeeRule = (
+  access: AccessPolicy,
+  rule: RuleScope,
+  everyChannel = seesEveryChannel(access),
+): boolean => {
+  const channelsVisible =
+    rule.channelIds.length === 0
+      ? everyChannel
+      : rule.channelIds.every((channelId) => canSeeChannel(access, channelId));
   const collectionVisible =
     access.collectionIds === undefined ||
     (rule.collectionId !== undefined && access.collectionIds.includes(rule.collectionId));

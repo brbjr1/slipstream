@@ -1,7 +1,9 @@
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import {
+  accessToStore,
   type AccessPolicy,
+  canPickChannel,
   canSeeChannel,
   canSeeDestination,
   canSeeRule,
@@ -58,6 +60,38 @@ describe("access policy", () => {
     expect(canSeeRule(kids, { channelIds: [], collectionId: kidsCollection })).toBe(false);
     expect(canSeeRule(kids, { channelIds: [daserste] })).toBe(false);
     expect(canSeeRule(fullAccess, { channelIds: [] })).toBe(true);
+  });
+
+  it("limits to channel groups, and leaves groups out", () => {
+    for (const access of [
+      { groups: ["Kids"], mayRecord: true },
+      { exceptGroups: ["Adult"], mayRecord: true },
+    ]) {
+      expect(isRestricted(access)).toBe(true);
+      // Which channels those are only the server knows: nothing shows until it has said so.
+      expect(canSeeChannel(access, kika)).toBe(false);
+      expect(canPickChannel(access, kika)).toBe(true);
+    }
+    expect(isRestricted({ groups: [], exceptGroups: [], mayRecord: true })).toBe(false);
+  });
+
+  it("lets a profile that only leaves groups out record on every channel", () => {
+    const access = { channelIds: [kika], exceptGroups: ["Adult"], mayRecord: true };
+    expect(canSeeRule(access, { channelIds: [] })).toBe(false);
+    expect(canSeeRule(access, { channelIds: [] }, true)).toBe(true);
+    expect(canSeeRule(access, { channelIds: [skyF1] }, true)).toBe(false);
+  });
+
+  it("keeps the stored groups for an app that doesn't send them, and lifts them on request", () => {
+    const stored = { groups: ["Kids"], exceptGroups: ["Adult"], mayRecord: true };
+    expect(accessToStore({ sourceIds: [], mayRecord: false }, stored)).toEqual({
+      groups: ["Kids"],
+      exceptGroups: ["Adult"],
+      mayRecord: false,
+    });
+    expect(accessToStore({ groups: [], exceptGroups: [], mayRecord: true }, stored)).toEqual({
+      mayRecord: true,
+    });
   });
 });
 

@@ -3,7 +3,7 @@
  * household profile or a guest, and what their access policy lets them see and do. Services
  * filter and refuse with it; admins always have full access.
  */
-import { and, eq, inArray, notExists } from "drizzle-orm";
+import { and, asc, eq, notExists } from "drizzle-orm";
 import { Effect } from "effect";
 import { Forbidden, NotFound } from "@slipstream/api";
 import {
@@ -15,7 +15,7 @@ import {
   type CollectionId,
   type CollectionSubject,
   fullAccess,
-  isSourceLimited,
+  isLineupLimited,
   placeInCollection,
   type Recording,
   type User,
@@ -31,11 +31,13 @@ export interface Viewer {
   readonly kind: AccountKind;
   /**
    * Effective policy: always {@link fullAccess} for admins; `channelIds` holds the channels of
-   * its sources too ({@link withSourceChannels}).
+   * its sources and groups too, and none of a group it is kept from ({@link withLineup}).
    */
   readonly access: AccessPolicy;
+  /** The profile only leaves groups out: a series recording may go by every channel. */
+  readonly anyChannel?: boolean;
   /**
-   * Channels no source carries any more, for a profile limited to sources: it sees its own
+   * Channels no source carries any more, for a profile limited to sources or groups: it sees its own
    * recordings there and nothing else, or they would vanish from its library with the channel.
    */
   readonly droppedChannels?: ReadonlySet<string>;
@@ -48,17 +50,33 @@ export const effectiveAccess = (
 ): AccessPolicy => (role === "admin" ? fullAccess : (stored ?? fullAccess));
 
 /**
- * The policy with the channels its sources carry now among its `channelIds`, so every check goes
- * by channels alone; with the {@link Viewer.droppedChannels} the profile has recordings on.
+ * The policy with the channels its sources and groups hold now as its `channelIds`, without those
+ * of the groups left out, so every check goes by channels alone; with the
+ * {@link Viewer.droppedChannels} the profile has recordings on. A channel's group is its first
+ * stream's, as in the channel list (`loadChannelGroups`).
  */
-const withSourceChannels = (db: Database | Transaction, userId: string, access: AccessPolicy) =>
+const withLineup = (db: Database | Transaction, userId: string, access: AccessPolicy) =>
   Effect.gen(function* () {
-    if (!isSourceLimited(access)) return { access };
-    const carried = yield* db
-      .selectDistinct({ id: channelStreams.channelId })
+    if (!isLineupLimited(access)) return { access };
+    const streams = yield* db
+      .select({
+        id: channelStreams.channelId,
+        sourceId: sourceStreams.sourceId,
+        group: sourceStreams.group,
+      })
       .from(channelStreams)
       .innerJoin(sourceStreams, eq(sourceStreams.id, channelStreams.sourceStreamId))
-      .where(inArray(sourceStreams.sourceId, [...(access.sourceIds ?? [])]));
+      .orderBy(asc(channelStreams.priority));
+    const groupOf = new Map<string, string | null>();
+    for (const row of streams) if (!groupOf.has(row.id)) groupOf.set(row.id, row.group);
+    const sources = new Set<string>(access.sourceIds);
+    const groups = new Set<string | null | undefined>(access.groups);
+    const left = new Set<string | null | undefined>(access.exceptGroups);
+    const anyChannel = access.channelIds === undefined && sources.size === 0 && groups.size === 0;
+    const held = streams.filter(
+      (row) => anyChannel || sources.has(row.sourceId) || groups.has(groupOf.get(row.id)),
+    );
+    const ids = new Set([...(access.channelIds ?? []), ...held.map((row) => row.id as ChannelId)]);
     const dropped = yield* db
       .selectDistinct({ id: recordings.channelId })
       .from(recordings)
@@ -74,9 +92,11 @@ const withSourceChannels = (db: Database | Transaction, userId: string, access: 
           ),
         ),
       );
-    const ids = carried.map((row) => row.id as ChannelId);
+    // A picked channel without streams has no group to go by: it stays out with the groups left out.
+    const seen = (id: string) => left.size === 0 || (groupOf.has(id) && !left.has(groupOf.get(id)));
     return {
-      access: { ...access, channelIds: [...new Set([...(access.channelIds ?? []), ...ids])] },
+      access: { ...access, channelIds: [...ids].filter(seen) },
+      anyChannel,
       droppedChannels: new Set<string>(dropped.map((row) => row.id)),
     };
   });
@@ -105,13 +125,20 @@ export const loadViewer = (db: Database, user: User): Effect.Effect<Viewer> =>
         access: { channelIds: [], collectionIds: [], mayRecord: false },
       };
     }
-    const seen = yield* withSourceChannels(db, user.id, effectiveAccess(user.role, row.access));
+    const seen = yield* withLineup(db, user.id, effectiveAccess(user.role, row.access));
     return { user, kind: row.kind, ...seen };
   }).pipe(Effect.orDie);
 
 /** Whether the viewer sees the channel. */
 export const seesChannel = (viewer: Viewer, channelId: string): boolean =>
   canSeeChannel(viewer.access, channelId as ChannelId);
+
+/** `seesChannel` for asking about a whole guide: a limited profile's channels are looked up once. */
+export const channelCheck = ({ access }: Viewer): ((channelId: string) => boolean) => {
+  if (access.channelIds === undefined) return () => true;
+  const seen = new Set<string>(access.channelIds);
+  return (channelId) => seen.has(channelId);
+};
 
 /** Whether the viewer sees the collection in the library. */
 export const seesCollection = (viewer: Viewer, collectionId: string): boolean =>
@@ -204,7 +231,7 @@ export const loadRecordingSeer = (db: Database | Transaction, timeZone: string) 
     const seenBy = new Map<string, Pick<Viewer, "access" | "droppedChannels">>();
     for (const row of rows) {
       const access = effectiveAccess(row.role, row.access);
-      seenBy.set(row.id, yield* withSourceChannels(db, row.id, access));
+      seenBy.set(row.id, yield* withLineup(db, row.id, access));
     }
     const all = yield* loadCollections(db);
     const byRule = yield* loadRuleCollections(db);

@@ -12,7 +12,7 @@ import {
   fullAccess,
   type GuestInvite,
   initialLiveKeep,
-  isSourceLimited,
+  isLineupLimited,
   type LiveKeep,
   InviteId,
   type Profile,
@@ -161,14 +161,30 @@ export const profileOf = (state: HouseholdState, user: User): Profile => {
  * with the domain's `canSee*` helpers over this.
  */
 export const accessOf = (data: MockData, user: User): AccessPolicy =>
-  withSourceChannels(data, profileOf(data.household, user).access);
+  withLineup(data, profileOf(data.household, user).access);
 
-/** The policy with the channels its sources carry among its `channelIds`, as the server does. */
-const withSourceChannels = (data: MockData, access: AccessPolicy): AccessPolicy => {
-  if (!isSourceLimited(access)) return access;
+const inGroup = (list: ReadonlyArray<string>, group: string | undefined) =>
+  group !== undefined && list.includes(group);
+
+/** The policy with the channels its sources and groups hold as its `channelIds`, as the server does. */
+const withLineup = (data: MockData, access: AccessPolicy): AccessPolicy => {
+  if (!isLineupLimited(access)) return access;
+  const { channelIds, sourceIds = [], groups = [], exceptGroups = [] } = access;
+  const all = channelIds === undefined && sourceIds.length === 0 && groups.length === 0;
   // A mock stream carries the channel its upstream id names.
-  const carried = data.streams.flatMap((stream) =>
-    access.sourceIds?.includes(stream.sourceId) ? [ChannelId.make(stream.upstreamId)] : [],
+  const carried = new Set(
+    data.streams.flatMap((stream) =>
+      sourceIds.includes(stream.sourceId) ? [stream.upstreamId] : [],
+    ),
   );
-  return { ...access, channelIds: [...new Set([...(access.channelIds ?? []), ...carried])] };
+  return {
+    ...access,
+    channelIds: data.channels
+      .filter(
+        ({ id, group }) =>
+          (all || carried.has(id) || inGroup(groups, group) || channelIds?.includes(id) === true) &&
+          !inGroup(exceptGroups, group),
+      )
+      .map((channel) => channel.id),
+  };
 };

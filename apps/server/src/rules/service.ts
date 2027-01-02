@@ -71,7 +71,7 @@ import {
 } from "../db/schema.ts";
 import { EventBus } from "../events.ts";
 import { Guide } from "../guide/service.ts";
-import { loadViewer, requireMayRecord, seesChannel } from "../household/viewer.ts";
+import { channelCheck, loadViewer, requireMayRecord } from "../household/viewer.ts";
 import { newId } from "../ids.ts";
 import { Planning } from "../planning/service.ts";
 import { loadPlanAheadMillis } from "../settings/service.ts";
@@ -174,10 +174,11 @@ const makeRules = Effect.gen(function* () {
       const viewer = yield* loadViewer(read, actor);
       yield* requireMayRecord(viewer);
       if (
-        !canSeeRule(viewer.access, {
-          channelIds: input.matcher.channels,
-          collectionId: input.collectionId,
-        })
+        !canSeeRule(
+          viewer.access,
+          { channelIds: input.matcher.channels, collectionId: input.collectionId },
+          viewer.anyChannel,
+        )
       ) {
         return yield* new Forbidden();
       }
@@ -306,9 +307,9 @@ const makeRules = Effect.gen(function* () {
         createdAt: DateTime.makeUnsafe(now),
         offerDeclined: false,
       };
+      const sees = channelCheck(viewer);
       const upcoming = (yield* guide.between(now, end)).filter(
-        (programme) =>
-          DateTime.toEpochMillis(programme.end) > now && seesChannel(viewer, programme.channelId),
+        (programme) => DateTime.toEpochMillis(programme.end) > now && sees(programme.channelId),
       );
       // The scheduler's context (history, access, stream limits); every recording counts as
       // existing, so an airing already scheduled shows as the same airing.

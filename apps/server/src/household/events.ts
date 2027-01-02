@@ -11,7 +11,7 @@
  */
 import { Deferred, Effect, Stream } from "effect";
 import type { ServerEvent } from "@slipstream/api";
-import { isSourceLimited, type User } from "@slipstream/domain";
+import { isLineupLimited, type User } from "@slipstream/domain";
 import type { Database } from "../db/client.ts";
 import type { HouseholdChanged } from "../events.ts";
 import { loadRecording } from "../recordings/store.ts";
@@ -78,11 +78,11 @@ export const sessionEvents = (options: {
       const viewerNow = Effect.gen(function* () {
         const user = yield* current;
         if (user === undefined) return undefined;
-        // The channels of a profile limited to sources change with every refresh: read each time.
+        // The channels of a profile limited to sources or groups change with every refresh: read each time.
         if (
           cached?.user.id !== user.id ||
           cached.user.role !== user.role ||
-          isSourceLimited(cached.access)
+          isLineupLimited(cached.access)
         ) {
           cached = yield* loadViewer(options.db, user);
         }
