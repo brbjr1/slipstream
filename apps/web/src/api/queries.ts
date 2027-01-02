@@ -73,6 +73,9 @@ export const keys = {
   playbackSettings: ["settings", "playback"] as const,
   /** Under captures, so `CaptureChanged` refetches who uses which stream. */
   streams: ["captures", "streams"] as const,
+  activeCaptures: ["captures", "active"] as const,
+  recordingViewers: ["captures", "recording-viewers"] as const,
+  keptReady: ["captures", "kept-ready"] as const,
   programmes: ["programmes"] as const,
   recordOptions: (id: ProgrammeId) => ["programmes", "record-options", id] as const,
   playback: ["playback"] as const,
@@ -305,6 +308,21 @@ export const createQueries = (api: Api) => ({
       queryKey: keys.streams,
       queryFn: () => api.call((client) => client.streams.list()),
       staleTime: 5_000,
+    }),
+  activeCaptures: () =>
+    queryOptions({
+      queryKey: keys.activeCaptures,
+      queryFn: () => api.call((client) => client.captures.list({ query: { active: true } })),
+    }),
+  recordingViewers: () =>
+    queryOptions({
+      queryKey: keys.recordingViewers,
+      queryFn: () => api.call((client) => client.streams.recordingViewers()),
+    }),
+  keptReady: () =>
+    queryOptions({
+      queryKey: keys.keptReady,
+      queryFn: () => api.call((client) => client.streams.keptReady()),
     }),
   recordOptions: (id: ProgrammeId) =>
     queryOptions({

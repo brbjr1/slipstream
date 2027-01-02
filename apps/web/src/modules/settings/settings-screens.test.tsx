@@ -2,7 +2,15 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { optionLabels, pickOption, selectedText, selectTrigger } from "~/test/select.ts";
 import { DateTime } from "effect";
-import { type Profile, UserId, type User } from "@slipstream/domain";
+import {
+  ChannelId,
+  PlaybackSessionId,
+  type Profile,
+  RecordingId,
+  SourceId,
+  UserId,
+  type User,
+} from "@slipstream/domain";
 import { mockPin } from "~/api/mock/household.ts";
 import type { OverlayComponentProps } from "~/shell/overlay-host.tsx";
 import { defaultPrefs, prefKeys, readPrefs, savePrefs } from "~/modules/watch/player-prefs.ts";
@@ -11,6 +19,7 @@ import { DeviceSection } from "./device-section.tsx";
 import { PlaybackSection } from "./playback-section.tsx";
 import PinDialog from "./pin-dialog.tsx";
 import { ProfileDialog } from "./profile-dialog.tsx";
+import { RightNowSection } from "./right-now-section.tsx";
 import { RecordingSection } from "./recording-section.tsx";
 import { SourcesSection } from "./sources-section.tsx";
 import { mountWithMock } from "./test-support.tsx";
@@ -47,6 +56,124 @@ describe("Sources", () => {
     await view.waitFor(() =>
       expect(document.querySelector<HTMLInputElement>("#source-form-name")?.value).toBe("tvproxy"),
     );
+  });
+});
+
+const openRightNow = async (before?: (request: Request) => Promise<void> | undefined) => {
+  const view = await mountWithMock(<RightNowSection />, "/", {}, before);
+  cleanup = view.cleanup;
+  return view;
+};
+
+describe("Right now", () => {
+  const since = DateTime.makeUnsafe(Date.now() - 60_000);
+  const openWatching = async () => {
+    const view = await openRightNow();
+    const { data } = view.server;
+    data.watching.push({
+      _tag: "Watching",
+      channelId: ChannelId.make("arte"),
+      playbackSessionId: PlaybackSessionId.make("kim-arte"),
+      since,
+      userId: kimId,
+      deviceName: "Pixel 9",
+    });
+    await view.client.invalidateQueries();
+    await view.waitFor(() => expect(view.text()).toContain("Kim · Pixel 9 · since"));
+    return view;
+  };
+
+  it("shows who is on which stream, and how well it runs", async () => {
+    const view = await openWatching();
+    const text = view.text();
+    expect(text).toContain("2 of 2 streams in use");
+    expect(text).toContain("arte");
+    expect(text).toContain("Sky Sport F1");
+    expect(text).toMatch(/Recording: .+ · since/u);
+    expect(text).toMatch(/7\.8\sMbit\/s · 1 reconnect/u);
+  });
+
+  it("asks before it stops a viewer, and stops that one", async () => {
+    const view = await openWatching();
+    const { data } = view.server;
+    await view.click(button("Stop arte for Kim"));
+    expect(view.text()).toContain("Stop arte for Kim?");
+    await view.click(button("Cancel"));
+    expect(data.watching).toHaveLength(1);
+    expect(document.activeElement).toBe(button("Stop arte for Kim"));
+
+    await view.click(button("Stop arte for Kim"));
+    const confirm = document.querySelector("button.btn-danger");
+    expect(document.activeElement).toBe(confirm);
+    await view.click(confirm);
+    await view.waitFor(() => expect(view.text()).not.toContain("Kim · Pixel 9"));
+    expect(data.watching).toEqual([]);
+  });
+
+  it("says nothing about names before every answer is there", async () => {
+    const held = Promise.withResolvers<void>();
+    const view = await openRightNow((request) =>
+      new URL(request.url).pathname === "/api/recordings" ? held.promise : undefined,
+    );
+    await view.settle(200);
+    expect(view.text()).not.toMatch(/Deleted|Someone|streams in use/u);
+    held.resolve();
+    await view.waitFor(() => expect(view.text()).toMatch(/Recording: .+ · since/u));
+    expect(view.text()).not.toMatch(/Deleted|Someone/u);
+  });
+
+  it("still shows the streams when the names can't be read", async () => {
+    const view = await openRightNow((request) =>
+      new URL(request.url).pathname === "/api/recordings"
+        ? Promise.reject(new Error("down"))
+        : undefined,
+    );
+    await view.waitFor(() => expect(view.text()).toContain("1 of 2 streams in use"));
+    expect(view.text()).toContain("Recording: Deleted recording");
+  });
+
+  it("names a channel that is kept ready", async () => {
+    const view = await openRightNow();
+    view.server.data.keptReady.push({
+      sourceId: SourceId.make("tvproxy"),
+      channelId: ChannelId.make("arte"),
+    });
+    await view.client.invalidateQueries();
+    await view.waitFor(() => expect(view.text()).toMatch(/arte.*Kept ready, nobody is watching/u));
+    expect(view.text()).toContain("1 of 2 streams in use");
+  });
+
+  it("takes a viewer who is gone already as stopped, and keeps the focus on the page", async () => {
+    const view = await openWatching();
+    await view.click(button("Stop arte for Kim"));
+    view.server.data.watching.splice(0);
+    await view.click(document.querySelector("button.btn-danger"));
+    await view.waitFor(() => expect(view.text()).not.toContain("Stop arte for Kim?"));
+    expect(view.text()).not.toContain("Something went wrong");
+    await view.waitFor(() => expect(document.activeElement).not.toBe(document.body));
+    expect(document.activeElement?.querySelector("#now-recordings")).not.toBeNull();
+  });
+
+  it("shows who plays a recording", async () => {
+    const view = await openRightNow();
+    await view.waitFor(() => expect(view.text()).toContain("Nobody"));
+    view.server.data.recordingViewers.push({
+      recordingId: RecordingId.make("race"),
+      title: "Big race",
+      userId: kimId,
+      since,
+    });
+    await view.client.invalidateQueries();
+    await view.waitFor(() => expect(view.text()).toMatch(/Big race.*Kim · since/u));
+    expect(view.text()).not.toContain("Nobody");
+  });
+
+  it("says when nothing runs", async () => {
+    const view = await openRightNow();
+    view.server.data.recordings = [];
+    await view.client.invalidateQueries();
+    await view.waitFor(() => expect(view.text()).toContain("0 of 2 streams in use"));
+    expect(view.text()).toContain("Nothing running");
   });
 });
 

@@ -9,6 +9,7 @@ import { m } from "@slipstream/i18n";
 export const settingsSections = [
   "device",
   "profile",
+  "now",
   "sources",
   "recording",
   "users",
@@ -37,6 +38,8 @@ export const settingsTitle = (section: string): string => {
   switch (section) {
     case "device":
       return m.settings_section_device();
+    case "now":
+      return m.settings_section_now();
     case "sources":
       return m.settings_section_sources();
     case "recording":
@@ -60,7 +63,7 @@ export const settingsGroups = (role: Role): readonly SettingsGroup[] => [
     ? [
         {
           kind: "household" as const,
-          sections: ["sources", "recording", "users", "playback", "storage"] as const,
+          sections: ["now", "sources", "recording", "users", "playback", "storage"] as const,
         },
       ]
     : []),

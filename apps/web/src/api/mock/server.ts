@@ -96,7 +96,7 @@ export const makeMockServer = (options: MockOptions = {}): MockServer => {
         recordingsGroup(ctx),
         rulesGroup(ctx),
         collectionsGroup(ctx),
-        capturesGroup(),
+        capturesGroup(ctx),
         playbackGroup(ctx),
         profilesGroup(ctx),
         guestsGroup(ctx),

@@ -15,7 +15,16 @@ import { admin, api, requireServer, signIn } from "./support/session.ts";
 
 requireServer();
 
-const sections = ["device", "profile", "sources", "recording", "users", "playback", "storage"];
+const sections = [
+  "device",
+  "profile",
+  "now",
+  "sources",
+  "recording",
+  "users",
+  "playback",
+  "storage",
+];
 
 for (const viewport of [
   { width: 1440, height: 900 },

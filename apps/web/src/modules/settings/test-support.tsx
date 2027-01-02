@@ -26,10 +26,20 @@ const waitFor = async (check: () => void, timeoutMs = 3000) => {
  * Mounts settings and auth screens against the whole mock contract,
  * with the real client, a query client and a memory router that understands overlay params.
  * The mock signs requests in as the admin fixture (`autoSignIn`), like `renderWithApi`.
+ * `before` can hold up a request, or fail it.
  */
-export const mountWithMock = async (ui: ReactNode, url = "/", options: MockOptions = {}) => {
+export const mountWithMock = async (
+  ui: ReactNode,
+  url = "/",
+  options: MockOptions = {},
+  before?: (request: Request) => Promise<void> | undefined,
+) => {
   const server: MockServer = makeMockServer({ autoSignIn: true, ...options });
-  const fetch: typeof globalThis.fetch = (input, init) => server.handler(new Request(input, init));
+  const fetch: typeof globalThis.fetch = async (input, init) => {
+    const request = new Request(input, init);
+    await before?.(request);
+    return server.handler(request);
+  };
   const api = makeApi(clientsLayer({ baseUrl: origin, fetch }));
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const mounted = await mount(

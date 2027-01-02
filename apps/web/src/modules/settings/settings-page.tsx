@@ -8,6 +8,7 @@ import { Icon, type IconSvgElement } from "~/ui/icon.tsx";
 import {
   ClockIcon,
   LaptopIcon,
+  LiveIcon,
   QualityIcon,
   ServerIcon,
   StorageIcon,
@@ -21,6 +22,7 @@ import { LoadingScope, Sk } from "~/ui/skeleton.tsx";
 import { DeviceSection } from "./device-section.tsx";
 import { PlaybackSection } from "./playback-section.tsx";
 import { ProfileSection } from "./profile-section.tsx";
+import { RightNowSection } from "./right-now-section.tsx";
 import { RecordingSection } from "./recording-section.tsx";
 import {
   isHouseholdSection,
@@ -35,6 +37,7 @@ import { UsersSection } from "./users-section.tsx";
 
 const sectionIcon: Record<SettingsSection, IconSvgElement> = {
   device: LaptopIcon,
+  now: LiveIcon,
   sources: ServerIcon,
   recording: ClockIcon,
   users: UsersIcon,
@@ -151,7 +154,7 @@ function ServerLine() {
 
 /**
  * Settings (SPEC §8.7): the page title, the section nav and the open section. Everyone sees
- * This device and Your profile; the admin also the household's Sources & channels, Recording,
+ * This device and Your profile; the admin also the household's Right now, Sources & channels, Recording,
  * Users & devices, Default quality and Storage, which apply to everyone. Below 1100 px, where
  * the nav is a row of pills, a household section says so above itself.
  */
@@ -175,6 +178,11 @@ export function SettingsPage({ section, me }: { section: SettingsSection; me: Us
             <p className="mb-4 text-meta text-fg-2 lg:hidden">{m.settings_group_server_note()}</p>
           ) : null}
           {section === "device" ? <DeviceSection /> : null}
+          {section === "now" ? (
+            <RightNowSection>
+              <ServerLine />
+            </RightNowSection>
+          ) : null}
           {section === "sources" ? <SourcesAndChannels /> : null}
           {section === "recording" ? <RecordingSection /> : null}
           {section === "users" ? (
@@ -185,7 +193,7 @@ export function SettingsPage({ section, me }: { section: SettingsSection; me: Us
           {section === "profile" ? (
             <ProfileSection me={me} channels={channelList} collections={collectionList} />
           ) : null}
-          {growing ? null : <ServerLine />}
+          {growing || section === "now" ? null : <ServerLine />}
         </div>
       </div>
     </Wrap>

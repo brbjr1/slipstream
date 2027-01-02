@@ -23,6 +23,7 @@ describe("sections and sources", () => {
     expect(visibleSections("admin")).toEqual([
       "device",
       "profile",
+      "now",
       "sources",
       "recording",
       "users",
@@ -30,7 +31,7 @@ describe("sections and sources", () => {
       "storage",
     ]);
     expect(visibleSections("user")).toEqual(["device", "profile"]);
-    expect(visibleSections("admin").filter(isHouseholdSection)).toHaveLength(5);
+    expect(visibleSections("admin").filter(isHouseholdSection)).toHaveLength(6);
   });
 
   it("builds a source from the form and checks its addresses", () => {

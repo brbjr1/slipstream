@@ -27,7 +27,8 @@ export function useStopWatching() {
   return useMutation({
     mutationFn: (playbackSessionId: PlaybackSessionId) =>
       api.call((c) => c.streams.stopWatching({ params: { playbackSessionId } })),
-    onSuccess: () => client.invalidateQueries({ queryKey: keys.streams }),
+    // Also after a failure: the viewer may have left already.
+    onSettled: () => client.invalidateQueries({ queryKey: keys.streams }),
   });
 }
 

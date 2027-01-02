@@ -46,6 +46,7 @@ const routes = async (page: Page, seeded: Seeded, short: boolean): Promise<strin
     "/series/new",
     `/series/${rules[0]?.id ?? ""}`,
     "/settings/device",
+    "/settings/now",
     "/settings/sources",
     "/settings/recording",
     "/settings/users",
@@ -110,7 +111,7 @@ const slowAlone = (seeded: Seeded) => [
     // The groups on this page come with the channels, above its last line.
     name: "/api/channels",
     matches: (path: string) => path === "/api/channels",
-    routes: ["/settings/profile"],
+    routes: ["/settings/profile", "/settings/now"],
   },
   {
     name: "recording detail",
