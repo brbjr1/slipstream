@@ -21,6 +21,7 @@ interface Programme {
   readonly channelId: string;
   readonly start: string;
   readonly title: string;
+  readonly repeat: boolean;
 }
 interface Rule {
   readonly id: string;
