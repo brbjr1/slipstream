@@ -71,6 +71,7 @@ import {
 } from "../db/schema.ts";
 import { EventBus } from "../events.ts";
 import { Guide } from "../guide/service.ts";
+import { makeReplan } from "../household/replan.ts";
 import { channelCheck, loadViewer, requireMayRecord } from "../household/viewer.ts";
 import { newId } from "../ids.ts";
 import { Planning } from "../planning/service.ts";
@@ -145,6 +146,7 @@ const makeRules = Effect.gen(function* () {
   const { write, read } = yield* Db;
   const guide = yield* Guide;
   const recorder = yield* Recorder;
+  const replan = yield* makeReplan;
   const planning = yield* Planning;
   const config = yield* ServerConfig;
   const bus = yield* EventBus;
@@ -197,15 +199,6 @@ const makeRules = Effect.gen(function* () {
         return yield* new NotFound({ entity: "rule", id: ruleId });
       return rule;
     });
-
-  /**
-   * Plans again after a committed change and tells the services that cache visibility or a plan
-   * (`HouseholdChanged`); a planning failure must not fail the edit that caused it.
-   */
-  const replan = recorder.replan.pipe(
-    Effect.catchCause((cause) => Effect.logError("Planning recordings failed", cause)),
-    Effect.andThen(bus.publishHouseholdChanged),
-  );
 
   /** The collection that follows a rule, if any. */
   const followerOf = (db: typeof read | Transaction, ruleId: string) =>

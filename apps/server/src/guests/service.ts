@@ -36,7 +36,7 @@ import { Db } from "../db/client.ts";
 import { opt, toInstant } from "../db/codec.ts";
 import { invites, users } from "../db/schema.ts";
 import { newId } from "../ids.ts";
-import { EventBus } from "../events.ts";
+import { makeReplan } from "../household/replan.ts";
 import { accessProblems, toProfile } from "../profiles/service.ts";
 import { SecretBox } from "../sources/secret-box.ts";
 
@@ -69,7 +69,7 @@ const makeGuests = Effect.gen(function* () {
   const box = yield* SecretBox;
   const limiter = yield* RateLimiter;
   const config = yield* ServerConfig;
-  const bus = yield* EventBus;
+  const replan = yield* makeReplan;
 
   const origin = () => linkOrigin(config);
 
@@ -190,8 +190,8 @@ const makeGuests = Effect.gen(function* () {
     };
     if (Object.keys(changes).length > 0) {
       yield* write.update(users).set(changes).where(eq(users.id, userId)).pipe(Effect.orDie);
-      // New access changes what the guest may see, and so their guide repeats.
-      if (patch.access !== undefined) yield* bus.publishHouseholdChanged;
+      // New access changes what the guest may see and record, and their guide repeats.
+      if (patch.access !== undefined) yield* replan;
     }
     return toGuest({ ...row, ...changes });
   });

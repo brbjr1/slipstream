@@ -61,6 +61,7 @@ import {
   sources,
   users,
 } from "../db/schema.ts";
+import { makeReplan } from "../household/replan.ts";
 import { effectiveAccess, loadViewer } from "../household/viewer.ts";
 import { newId } from "../ids.ts";
 import { EventBus } from "../events.ts";
@@ -158,6 +159,7 @@ const makeProfiles = Effect.gen(function* () {
   const auth = yield* Auth;
   const limiter = yield* RateLimiter;
   const bus = yield* EventBus;
+  const replan = yield* makeReplan;
 
   const findRow = (userId: string) =>
     Effect.gen(function* () {
@@ -389,10 +391,8 @@ const makeProfiles = Effect.gen(function* () {
           }),
         )
         .pipe(Effect.orDie);
-      // A new role or access changes what the person may see, and so their guide repeats.
-      if (patch.role !== undefined || patch.access !== undefined) {
-        yield* bus.publishHouseholdChanged;
-      }
+      // A new role or access changes what the person may see and record, and their guide repeats.
+      if (patch.role !== undefined || patch.access !== undefined) yield* replan;
     }
     return toProfile({ ...row, ...changes });
   });

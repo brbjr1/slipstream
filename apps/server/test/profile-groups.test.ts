@@ -230,6 +230,40 @@ describe("a profile with channel groups", () => {
     expect((await series(limited.browser, [])).status).toBe(403);
   });
 
+  it("takes a group left out from the schedule at once", async () => {
+    const { browser, id } = await profile("uwe", { mayRecord: true });
+    const soon = Date.now() + 3_600_000;
+    const { guide } = await inGuide(admin);
+    const next = guide.find(
+      (entry) => entry.channelId === news.id && Date.parse(entry.start) > soon,
+    )!;
+    const made = await browser.request("POST", "/api/rules", {
+      name: next.title,
+      enabled: true,
+      matcher: {
+        channels: [news.id],
+        title: [{ _tag: "IsExactly", values: [next.title] }],
+        categories: [],
+        weekdays: [],
+      },
+      padding: { beforeMinutes: 0, afterMinutes: 0 },
+      retention: { _tag: "KeepAll" },
+      skipRepeats: false,
+    });
+    expect(made.status).toBe(200);
+    const planned = async () =>
+      (
+        (await admin.request("GET", "/api/recordings")).json as Array<{
+          channelId: string;
+          state: string;
+          ownerIds: ReadonlyArray<string>;
+        }>
+      ).filter((row) => row.state === "scheduled" && row.ownerIds.includes(id)).length;
+    expect(await planned()).toBeGreaterThan(0);
+    await save(id, { exceptGroups: ["Adult"], mayRecord: true });
+    expect(await planned()).toBe(0);
+  });
+
   it("keeps its own recording when the channel goes, and shows nobody else's", async () => {
     const mine = await profile("eva", { exceptGroups: ["Adult"], mayRecord: true });
     const picks = await profile("tim", {
