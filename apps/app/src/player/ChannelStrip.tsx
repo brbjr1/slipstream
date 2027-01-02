@@ -1,4 +1,10 @@
-import { type ChannelId, channelNumberLabel, epochMs, type GuideEntry } from "@slipstream/domain";
+import {
+  type ChannelId,
+  channelNumberLabel,
+  epochMs,
+  type GuideEntry,
+  nameBesideNumber,
+} from "@slipstream/domain";
 import { formatters, m } from "@slipstream/i18n";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
@@ -34,7 +40,11 @@ const ChannelCard = ({
   const [hasFocus, setFocused] = useState(false);
   const focused = isTV && hasFocus;
   const { channel, now, next, progress } = item;
-  const name = [channel.favourite ? "★" : "", channelNumberLabel(channel), channel.name]
+  const name = [
+    channel.favourite ? "★" : "",
+    channelNumberLabel(channel),
+    nameBesideNumber(channel),
+  ]
     .filter((part) => part !== "")
     .join(" ");
   const title = now?.title ?? m.guide_no_data();

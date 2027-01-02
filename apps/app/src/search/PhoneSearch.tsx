@@ -1,4 +1,9 @@
-import { type Channel, channelNumberLabel, type Programme } from "@slipstream/domain";
+import {
+  type Channel,
+  channelNumberLabel,
+  nameBesideNumber,
+  type Programme,
+} from "@slipstream/domain";
 import { m, pathLabels } from "@slipstream/i18n";
 import * as Haptics from "expo-haptics";
 import { useRouter } from "expo-router";
@@ -233,7 +238,7 @@ export const PhoneSearch = () => {
                   <ResultRow
                     key={channel.id}
                     picture={<ChannelBox channel={channel} />}
-                    title={channel.name}
+                    title={nameBesideNumber(channel)}
                     meta={
                       channel.number === undefined
                         ? m.player_watch_live()

@@ -106,10 +106,25 @@ export const onAirNow = <
 };
 
 const markLength = 5;
+const broadcastNumber = /^\d+\.\d+\s+/u;
 const qualityTag = /\s+(?:U?HD|FHD|SD|4K)$/iu;
 
 /** A channel's name as cards and rows show it: without a trailing quality tag ("Das Erste HD"). */
 export const displayChannelName = (name: string): string => name.trim().replace(qualityTag, "");
+
+/**
+ * A channel's name where its number stands beside it: tuners name an antenna channel
+ * "2.1 KPRC-HD", which would show the number twice. Only its own broadcast number goes, so
+ * "5 USA" on 5 stays whole.
+ */
+export const nameBesideNumber = (
+  channel: Pick<Channel, "name" | "number" | "subNumber">,
+): string => {
+  const number = `${channelNumberLabel(channel)} `;
+  return channel.subNumber !== undefined && channel.name.startsWith(number)
+    ? channel.name.slice(number.length).trim()
+    : channel.name;
+};
 
 /** The initials of the words with numbers kept whole, as many whole pieces as fit in five. */
 const initials = (words: ReadonlyArray<string>): string => {
@@ -134,11 +149,16 @@ const initials = (words: ReadonlyArray<string>): string => {
  *   "Erste", "Sky Sport F1 HD" is "F1");
  * - else the initials with any number ("Sky Sport 1" is "SS1", "Kino Klassik" is "KK").
  *
- * A trailing quality tag (HD, SD, UHD, 4K) is ignored. One rule everywhere, so a channel looks
+ * A trailing quality tag (HD, SD, UHD, 4K) and a leading broadcast number ("2.1") are ignored. One rule everywhere, so a channel looks
  * the same in the guide, the library, Settings and on the TV.
  */
 export const channelMark = (name: string): string => {
-  const words = name.trim().replace(qualityTag, "").split(/\s+/u).filter(Boolean);
+  const words = name
+    .trim()
+    .replace(broadcastNumber, "")
+    .replace(qualityTag, "")
+    .split(/\s+/u)
+    .filter(Boolean);
   const [first] = words;
   if (first === undefined) return "";
   if (words.length === 1) {

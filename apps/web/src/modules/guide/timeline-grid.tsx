@@ -25,6 +25,7 @@ import {
   HOUR,
   type MarkState,
   MINUTE,
+  nameBesideNumber,
   type PendingBlock,
   pendingBlocks,
   placeRow,
@@ -574,7 +575,7 @@ function GridRowView({
   onCellOpen: (programme: GuideEntry) => void;
 }) {
   const { channel } = row;
-  const name = displayChannelName(channel.name);
+  const name = displayChannelName(nameBesideNumber(channel));
   const cells = useMemo(
     () => placeRow(row.programmes, range, now, ppm, marks),
     [row.programmes, range, now, ppm, marks],

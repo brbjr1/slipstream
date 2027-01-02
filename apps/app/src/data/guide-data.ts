@@ -2,9 +2,9 @@ import type { ScheduleConflict } from "@slipstream/api";
 import {
   type Channel,
   type ChannelId,
-  channelMark,
   dayKey,
   epochMs,
+  nameBesideNumber,
   type GuideEntry,
   type GuideRepeat,
   type GuideWindow,
@@ -63,8 +63,7 @@ export const cellLabel = (programme: Pick<AppProgramme, "title" | "already">): s
 /** Channel name and logo beside the guide rows. */
 export interface ChannelInfo {
   readonly name: string;
-  /** Short text for the logo tile when there is no logo image. */
-  readonly mark: string;
+  readonly besideNumber: string;
 }
 
 /** The recordings, conflicts and repeats the guide marks programmes with. */
@@ -117,7 +116,10 @@ export const buildGuide = (
     programmes: perChannel.get(channel.id) ?? [],
   }));
   const info = new Map<string, ChannelInfo>(
-    visible.map((channel) => [channel.id, { name: channel.name, mark: channelMark(channel.name) }]),
+    visible.map((channel) => [
+      channel.id,
+      { name: channel.name, besideNumber: nameBesideNumber(channel) },
+    ]),
   );
   return { guide: makeGuide(rows, span), info };
 };

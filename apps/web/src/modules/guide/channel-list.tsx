@@ -6,6 +6,7 @@ import {
   displayChannelName,
   epochMs,
   type GuideEntry,
+  nameBesideNumber,
   type ProgrammeMark,
 } from "@slipstream/domain";
 import type { CSSProperties } from "react";
@@ -111,7 +112,7 @@ function ChannelRow({
   onWatch: (recording: string) => void;
 }) {
   const loading = useIsLoading();
-  const name = displayChannelName(channel.name);
+  const name = displayChannelName(nameBesideNumber(channel));
   const next = current ? nextAfter(row, current) : undefined;
   const mark = current ? marks.get(current.id) : undefined;
   const nextMark = next ? marks.get(next.id) : undefined;
@@ -127,7 +128,7 @@ function ChannelRow({
       className="row-span-2 flex min-w-0 flex-col items-center gap-1 text-[14px] font-semibold coarse:min-h-11 md:row-span-1 md:flex-row md:gap-3"
     >
       <Sk
-        className="hidden w-(--num-w) flex-none text-[12px] text-fg-3 tabular-nums md:block"
+        className="order-last flex-none text-[11px] text-fg-3 tabular-nums md:order-none md:w-(--num-w) md:text-[12px]"
         chars={1}
       >
         {channelNumberLabel(channel)}

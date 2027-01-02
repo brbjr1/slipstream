@@ -78,7 +78,7 @@ describe("buildGuide", () => {
     const { guide, info } = buildGuide(channels, programmes, noMarks);
     expect(guide.channels.map((row) => row.id)).toEqual(["ard", "arte", "f1", "news"]);
     expect(guide.channels.map((row) => row.number)).toEqual([1, 8, 106, -1]);
-    expect(info.get("f1")).toEqual({ name: "Sky Sport F1", mark: "F1" });
+    expect(info.get("f1")).toEqual({ name: "Sky Sport F1", besideNumber: "Sky Sport F1" });
     expect(info.has("hidden")).toBe(false);
   });
 

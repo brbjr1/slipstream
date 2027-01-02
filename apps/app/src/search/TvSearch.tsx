@@ -2,6 +2,7 @@ import type { RecordingEntry } from "@slipstream/api";
 import {
   type Channel,
   channelNumberLabel,
+  nameBesideNumber,
   type ChoiceOption,
   type Programme,
   type RecordingChoice,
@@ -145,7 +146,7 @@ const ChannelTile = ({
       >
         {channel.number === undefined
           ? channel.name
-          : `${channelNumberLabel(channel)} · ${channel.name}`}
+          : `${channelNumberLabel(channel)} · ${nameBesideNumber(channel)}`}
       </Text>
     </Pressable>
   );

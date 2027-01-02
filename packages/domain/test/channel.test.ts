@@ -6,6 +6,7 @@ import {
   displayChannelName,
   channelNumberLabel,
   guideChannelOrder,
+  nameBesideNumber,
   onAirNow,
   visibleChannels,
 } from "../src/channel.ts";
@@ -18,7 +19,27 @@ describe("displayChannelName", () => {
   });
 });
 
+describe("nameBesideNumber", () => {
+  it("leaves out an antenna channel's own number, which a tuner puts in the name", () => {
+    expect(nameBesideNumber({ name: "2.1 KPRC-HD", number: 2, subNumber: 1 })).toBe("KPRC-HD");
+    expect(nameBesideNumber({ name: "15.13 SnapSHP", number: 15, subNumber: 13 })).toBe("SnapSHP");
+  });
+
+  it("keeps every other name whole", () => {
+    expect(nameBesideNumber({ name: "5 USA", number: 5 })).toBe("5 USA");
+    expect(nameBesideNumber({ name: "2.1 KPRC-HD", number: 2, subNumber: 2 })).toBe("2.1 KPRC-HD");
+    expect(nameBesideNumber({ name: "2.1", number: 2, subNumber: 1 })).toBe("2.1");
+    expect(nameBesideNumber({ name: "ZDF" })).toBe("ZDF");
+  });
+});
+
 describe("channelMark", () => {
+  it("reads past an antenna channel's number", () => {
+    expect(channelMark("15.2 GodTV")).toBe("GodTV");
+    expect(channelMark("34.2 KUVM-CD")).toBe("KUVMC");
+    expect(channelMark("27.3")).toBe("27.3");
+  });
+
   it("keeps a one-word name of up to five characters whole", () => {
     expect(channelMark("ZDF")).toBe("ZDF");
     expect(channelMark("arte")).toBe("arte");

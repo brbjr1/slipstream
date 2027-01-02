@@ -7,7 +7,13 @@ import {
   type WindowCell,
   type WindowRow,
 } from "./core/index.ts";
-import { channelNumberLabel, type GuideDay, MINUTE, pendingBlocks } from "@slipstream/domain";
+import {
+  ChannelId,
+  channelNumberLabel,
+  type GuideDay,
+  MINUTE,
+  pendingBlocks,
+} from "@slipstream/domain";
 import { formatters, m } from "@slipstream/i18n";
 import { useEffect, useMemo } from "react";
 import { StyleSheet, Text, View } from "react-native";
@@ -20,6 +26,7 @@ import Animated, {
 import Svg, { Path } from "react-native-svg";
 import type { AppProgramme, ChannelInfo } from "../../data/guide-data.ts";
 import { useTheme, type Theme } from "../../theme/theme.ts";
+import { ChannelArt } from "../../ui/ChannelArt.tsx";
 import { Bone, Skeleton } from "../../ui/Skeleton.tsx";
 import { cellRect, showsTimeLine, type GuideLayout, elapsedWidth } from "./layout.ts";
 
@@ -413,24 +420,14 @@ export const GuideGrid = ({
                   </Text>
                   <View
                     style={{
-                      width: 2.6 * em,
-                      height: 1.9 * em,
+                      width: 3 * em,
+                      height: 2 * em,
                       borderRadius: 0.35 * em,
                       backgroundColor: colors.raised,
-                      alignItems: "center",
-                      justifyContent: "center",
+                      overflow: "hidden",
                     }}
                   >
-                    <Text
-                      numberOfLines={1}
-                      style={{
-                        fontFamily: fonts.fUiSemiBold,
-                        fontSize: 0.8 * em,
-                        color: colors.fg2,
-                      }}
-                    >
-                      {channel?.mark ?? ""}
-                    </Text>
+                    <ChannelArt channelId={ChannelId.make(row.channel.id)} height={1.5 * em} />
                   </View>
                   <Text
                     numberOfLines={1}
@@ -441,7 +438,7 @@ export const GuideGrid = ({
                       color: row.row === cursor.row ? colors.fg : colors.fg2,
                     }}
                   >
-                    {channel?.name ?? row.channel.id}
+                    {channel?.besideNumber ?? row.channel.id}
                   </Text>
                 </View>
               );
