@@ -76,6 +76,7 @@ export const keys = {
   activeCaptures: ["captures", "active"] as const,
   recordingViewers: ["captures", "recording-viewers"] as const,
   keptReady: ["captures", "kept-ready"] as const,
+  conversions: ["captures", "conversions"] as const,
   programmes: ["programmes"] as const,
   recordOptions: (id: ProgrammeId) => ["programmes", "record-options", id] as const,
   playback: ["playback"] as const,
@@ -323,6 +324,11 @@ export const createQueries = (api: Api) => ({
     queryOptions({
       queryKey: keys.keptReady,
       queryFn: () => api.call((client) => client.streams.keptReady()),
+    }),
+  conversions: () =>
+    queryOptions({
+      queryKey: keys.conversions,
+      queryFn: () => api.call((client) => client.streams.conversions()),
     }),
   recordOptions: (id: ProgrammeId) =>
     queryOptions({

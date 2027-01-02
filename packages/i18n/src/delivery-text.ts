@@ -29,3 +29,23 @@ export const deliveryText = (delivery: Pick<Delivery, "decision" | "encoder">): 
   const how = decisionText(delivery.decision);
   return delivery.encoder === undefined ? how : `${how} · ${encoderNames[delivery.encoder]}`;
 };
+
+/** What converts a picture: "GPU (Intel Quick Sync)", the same in any language, or "processor". */
+export const encoderText = (encoder: Encoder): string =>
+  encoder === "software" ? m.now_processor() : `GPU (${encoderNames[encoder]})`;
+
+/**
+ * What the server converts for a player, for admins: "Picture converted · GPU (NVENC)". Sound is
+ * always the processor's work, so only a converted picture says what converts it.
+ */
+export const conversionText = (conversion: {
+  readonly soundConverted: boolean;
+  readonly encoder?: Encoder;
+}): string => {
+  const { encoder, soundConverted } = conversion;
+  if (encoder === undefined) {
+    return soundConverted ? m.now_sound_converted() : m.now_not_converted();
+  }
+  const what = soundConverted ? m.now_both_converted() : m.now_picture_converted();
+  return `${what} · ${encoderText(encoder)}`;
+};

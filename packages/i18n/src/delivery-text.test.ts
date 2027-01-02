@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { deliveryText } from "./delivery-text.ts";
+import { conversionText, deliveryText } from "./delivery-text.ts";
 import { setLocale } from "./runtime.ts";
 
 afterEach(() => setLocale("en"));
@@ -18,5 +18,22 @@ describe("deliveryText", () => {
   it("follows the language in effect", () => {
     setLocale("de");
     expect(deliveryText({ decision: "direct" })).toBe("Direkt");
+  });
+});
+
+describe("conversionText", () => {
+  it("says what is converted, and whether the GPU converts the picture", () => {
+    expect(conversionText({ soundConverted: false })).toBe("Not converted");
+    expect(conversionText({ soundConverted: true })).toBe("Sound converted");
+    expect(conversionText({ soundConverted: false, encoder: "qsv" })).toBe(
+      "Picture converted · GPU (Intel Quick Sync)",
+    );
+    expect(conversionText({ soundConverted: true, encoder: "software" })).toBe(
+      "Picture and sound converted · processor",
+    );
+    setLocale("de");
+    expect(conversionText({ soundConverted: true, encoder: "nvenc" })).toBe(
+      "Bild und Ton umgewandelt · GPU (NVENC)",
+    );
   });
 });

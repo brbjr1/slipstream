@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import type { Instant } from "@slipstream/domain";
-import { formatters, m } from "@slipstream/i18n";
+import { conversionText, encoderText, formatters, m } from "@slipstream/i18n";
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import { useQueries } from "~/api/hooks.ts";
 import { problemOf } from "~/api/errors.ts";
@@ -28,6 +28,7 @@ function ViewerLine({
   channel,
   name,
   line,
+  note,
   busy,
   onStop,
   page,
@@ -35,6 +36,7 @@ function ViewerLine({
   channel: string;
   name: string;
   line: string;
+  note: string | undefined;
   busy: boolean;
   onStop: () => void;
   page: RefObject<HTMLElement | null>;
@@ -53,7 +55,10 @@ function ViewerLine({
     [page],
   );
   return (
-    <UseLine line={confirming ? m.now_stop_question({ channel, name }) : line}>
+    <UseLine
+      line={confirming ? m.now_stop_question({ channel, name }) : line}
+      note={confirming ? undefined : note}
+    >
       {confirming ? (
         <span key="confirm" className="flex gap-2">
           <Button size="sm" variant="danger" autoFocus busy={busy} onClick={onStop}>
@@ -86,13 +91,23 @@ function ViewerLine({
   );
 }
 
-function UseLine({ line, children }: { line: string; children?: ReactNode }) {
+/** Who or what uses a stream; `note`, on a line of its own, says what is converted for it. */
+function UseLine({
+  line,
+  note,
+  children,
+}: {
+  line: string;
+  note?: string | undefined;
+  children?: ReactNode;
+}) {
   return (
     <div className="flex min-h-8 items-center justify-end gap-3 max-sm:justify-between">
-      <span className="min-w-0 text-meta text-fg-2 [overflow-wrap:anywhere]">
+      <span className="min-w-0 text-meta text-fg-2 [overflow-wrap:anywhere] sm:text-right">
         <Sk>{line}</Sk>
+        {note === undefined ? null : <span className="block">{note}</span>}
       </span>
-      {children}
+      {children === undefined ? null : <span className="shrink-0">{children}</span>}
     </div>
   );
 }
@@ -106,8 +121,9 @@ const healthLine = (row: StreamRow): string =>
 
 /**
  * Settings › Right now: per source which streams run, for whom and how well, then who plays a
- * recording. Nothing of it is kept; it reads again every 5 seconds, only while it is open.
- * `children` end the page: they wait until its length is known, or they would move.
+ * recording, and what the server converts for them. Nothing of it is kept; it reads again every
+ * 5 seconds, only while it is open. `children` end the page: they wait until its length is known,
+ * or they would move.
  */
 export function RightNowSection({ children }: { children?: ReactNode }) {
   const queries = useQueries();
@@ -115,6 +131,7 @@ export function RightNowSection({ children }: { children?: ReactNode }) {
   const captures = useQuery({ ...queries.activeCaptures(), refetchInterval });
   const viewers = useQuery({ ...queries.recordingViewers(), refetchInterval });
   const keptReady = useQuery({ ...queries.keptReady(), refetchInterval });
+  const conversions = useQuery({ ...queries.conversions(), refetchInterval });
   const sources = useQuery(queries.sources());
   const channels = useQuery(queries.channels());
   const recordings = useQuery(queries.recordings());
@@ -129,18 +146,18 @@ export function RightNowSection({ children }: { children?: ReactNode }) {
 
   // No row before every answer is there, or what exists would be called deleted. A list of names
   // that can't be read is an answer: its names are missing, the streams are not.
-  const reads = [
-    streams,
-    viewers,
+  // `isFetched` and not `isPending`, which a list that failed is again each time it is asked.
+  const others = [
     captures,
     keptReady,
+    conversions,
     sources,
     channels,
     recordings,
     profiles,
     guests,
   ];
-  if (reads.some((read) => read.isPending)) {
+  if (streams.isPending || viewers.isPending || others.some((read) => !read.isFetched)) {
     return (
       <LoadingScope loading>
         <ListPanel>
@@ -153,6 +170,11 @@ export function RightNowSection({ children }: { children?: ReactNode }) {
   const people = [...(profiles.data ?? []), ...(guests.data ?? [])];
   const nameOf = (id: string) =>
     people.find((person) => person.id === id)?.displayName ?? m.now_someone();
+  const conversionOf = (sessionId: string) => {
+    const known = conversions.data?.streams.find((one) => one.playbackSessionId === sessionId);
+    return known === undefined ? undefined : conversionText(known);
+  };
+  const shrinking = conversions.data?.shrinking;
   const off = new Set(
     (sources.data ?? []).filter((source) => !source.enabled).map((source) => source.id),
   );
@@ -191,7 +213,7 @@ export function RightNowSection({ children }: { children?: ReactNode }) {
                     title={<Sk>{channel}</Sk>}
                     sub={<Sk>{healthLine(row)}</Sk>}
                     end={
-                      <div className="grid max-sm:w-full">
+                      <div className="grid gap-1 max-sm:w-full">
                         {row.recordings.map((recording) => (
                           <UseLine
                             key={recording.id}
@@ -209,6 +231,7 @@ export function RightNowSection({ children }: { children?: ReactNode }) {
                               channel={channel}
                               name={name}
                               line={viewerLine(name, viewer.device, viewer.since)}
+                              note={conversionOf(viewer.sessionId)}
                               page={pageRef}
                               busy={stop.isPending && stop.variables === viewer.sessionId}
                               onStop={() =>
@@ -254,6 +277,7 @@ export function RightNowSection({ children }: { children?: ReactNode }) {
                 end={
                   <UseLine
                     line={viewerLine(nameOf(viewer.userId), viewer.deviceName, viewer.since)}
+                    note={conversionOf(viewer.playbackSessionId)}
                   />
                 }
               />
@@ -261,6 +285,20 @@ export function RightNowSection({ children }: { children?: ReactNode }) {
             {(viewers.data ?? []).length === 0 ? <QuietRow>{m.now_nobody()}</QuietRow> : null}
           </ListPanel>
         </SettingsSection>
+        {shrinking === undefined ? null : (
+          <SettingsSection id="now-background" title={m.now_background()}>
+            <ListPanel>
+              <ListRow
+                stackOnPhone
+                title={
+                  recordings.data?.find((one) => one.id === shrinking.recordingId)?.title ??
+                  m.now_deleted_recording()
+                }
+                end={<UseLine line={`${m.now_shrinking()} · ${encoderText(shrinking.encoder)}`} />}
+              />
+            </ListPanel>
+          </SettingsSection>
+        )}
       </div>
       {children}
     </LoadingScope>

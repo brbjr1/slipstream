@@ -169,6 +169,78 @@ describe("Right now", () => {
     expect(view.text()).not.toContain("Nobody");
   });
 
+  it("says for each viewer what is converted, and on what", async () => {
+    const view = await openWatching();
+    const { data } = view.server;
+    const arte = { _tag: "Watching", channelId: ChannelId.make("arte"), since } as const;
+    data.watching.push(
+      { ...arte, playbackSessionId: PlaybackSessionId.make("alex-arte"), deviceName: "Shield" },
+      { ...arte, playbackSessionId: PlaybackSessionId.make("new-arte"), deviceName: "Tablet" },
+    );
+    data.recordingViewers.push({
+      playbackSessionId: PlaybackSessionId.make("kim-race"),
+      recordingId: RecordingId.make("race"),
+      title: "Big race",
+      userId: kimId,
+      since,
+    });
+    data.conversions = {
+      streams: [
+        {
+          playbackSessionId: PlaybackSessionId.make("kim-arte"),
+          soundConverted: false,
+          encoder: "qsv",
+        },
+        { playbackSessionId: PlaybackSessionId.make("alex-arte"), soundConverted: true },
+        { playbackSessionId: PlaybackSessionId.make("kim-race"), soundConverted: false },
+      ],
+    };
+    await view.client.invalidateQueries();
+    await view.waitFor(() => expect(view.text()).toContain("Big race"));
+    const text = view.text();
+    expect(text).toMatch(
+      /Pixel 9 · since [^·]+Picture converted · GPU \(Intel Quick Sync\).*Shield · since [^·]+Sound converted/u,
+    );
+    // Nothing was sent to the third one yet.
+    expect(text.match(/converted/gu)).toHaveLength(3);
+    expect(text).toMatch(/Big race.*Not converted/u);
+  });
+
+  it("shows a recording being made smaller only while it is", async () => {
+    const view = await openRightNow();
+    await view.waitFor(() => expect(view.text()).toContain("Nobody"));
+    expect(view.text()).not.toContain("In the background");
+    const { data } = view.server;
+    const [known] = data.recordings;
+    if (known === undefined) throw new Error("no recording");
+    data.conversions = { streams: [], shrinking: { recordingId: known.id, encoder: "nvenc" } };
+    await view.client.invalidateQueries();
+    await view.waitFor(() => expect(view.text()).toContain("Being made smaller · GPU (NVENC)"));
+    expect(document.querySelector("#now-background")?.textContent).toContain(known.title);
+    data.conversions = { streams: [] };
+    await view.client.invalidateQueries();
+    await view.waitFor(() => expect(view.text()).not.toContain("In the background"));
+  });
+
+  it.each(["/api/streams/conversions", "/api/streams/kept-ready", "/api/captures"])(
+    "still shows the streams while %s fails, also when it is asked again",
+    async (path) => {
+      const held = Promise.withResolvers<void>();
+      let asked = 0;
+      const view = await openRightNow((request) => {
+        if (new URL(request.url).pathname !== path) return undefined;
+        asked += 1;
+        return asked === 1 ? Promise.reject(new Error("down")) : held.promise;
+      });
+      await view.waitFor(() => expect(view.text()).toContain("1 of 2 streams in use"));
+      void view.client.invalidateQueries();
+      await view.waitFor(() => expect(asked).toBeGreaterThan(1));
+      await view.settle(50);
+      expect(view.text()).toContain("1 of 2 streams in use");
+      held.resolve();
+    },
+  );
+
   it("says when nothing runs", async () => {
     const view = await openRightNow();
     view.server.data.recordings = [];

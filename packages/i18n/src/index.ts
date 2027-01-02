@@ -43,7 +43,7 @@ export { episodeFacts } from "./episode-text.ts";
 export { channelFilterLabel } from "./channel-filter-text.ts";
 export { keepBufferLabel, keepPausedLabel, keepRunningLabel } from "./live-keep-text.ts";
 export { pictureConversionsLabel } from "./picture-conversions-text.ts";
-export { decisionText, deliveryText } from "./delivery-text.ts";
+export { conversionText, decisionText, deliveryText, encoderText } from "./delivery-text.ts";
 export { audioLanguageLabel } from "./audio-language-text.ts";
 export { deviceQualityLabel, householdDefaultHintText, qualityLabel } from "./quality-text.ts";
 export {
