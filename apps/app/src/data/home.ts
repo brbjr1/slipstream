@@ -6,6 +6,7 @@ import {
   type KeptShow,
   onAirNow,
   padRange,
+  playLength,
   positionOrigin,
   type PlaybackState,
   type Programme,
@@ -138,7 +139,7 @@ export const pickHero = (
 
 /**
  * "Continue watching": recordings with a saved position that are not watched yet, most
- * recently watched first, with how much is left from the first picture to the padded end.
+ * recently watched first, with how much is left to play.
  */
 export const continueItems = (
   states: readonly PlaybackState[],
@@ -153,7 +154,7 @@ export const continueItems = (
       const recording =
         state.target._tag === "Recording" ? byId.get(state.target.recordingId) : undefined;
       if (recording === undefined) return [];
-      const length = Math.max(1, paddedRange(recording).until - positionOrigin(recording));
+      const length = Math.max(1, playLength(recording));
       const position = Math.min(state.positionMillis, length);
       return [
         {

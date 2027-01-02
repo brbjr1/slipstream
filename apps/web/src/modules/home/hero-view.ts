@@ -8,6 +8,7 @@ import {
   type Channel,
   epochMs,
   MINUTE,
+  playLength,
   type Profile,
   type Programme,
   renderSegment,
@@ -288,8 +289,7 @@ const soonView = (
 
 const continueView = (entry: RecordingEntry, context: HeroContext): HeroView => {
   const channel = channelOf(context.channels, entry.channelId);
-  const span = recordedSpan(entry);
-  const length = span.end - span.start;
+  const length = playLength(entry);
   const position = resumeMillis(entry) ?? 0;
   const at = formatPosition(position);
   return {
@@ -336,7 +336,6 @@ const continueView = (entry: RecordingEntry, context: HeroContext): HeroView => 
 
 const newView = (entry: RecordingEntry, context: HeroContext): HeroView => {
   const channel = channelOf(context.channels, entry.channelId);
-  const span = recordedSpan(entry);
   return {
     kind: "new",
     label: m.home_row_new(),
@@ -349,7 +348,7 @@ const newView = (entry: RecordingEntry, context: HeroContext): HeroView => {
     read: {
       kind: "text",
       text: m.home_read_new({
-        seconds: minutes(span.end - span.start) * 60,
+        seconds: minutes(playLength(entry)) * 60,
         start: date(epochMs(entry.start)),
       }),
     },

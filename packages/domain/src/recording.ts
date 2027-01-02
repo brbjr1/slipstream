@@ -256,6 +256,21 @@ export const recordingGapSummary = (
 };
 
 /**
+ * How long a recording plays, ms, which a saved position counts in: what was captured of its
+ * padded window, one piece after the other. While it records, from its first picture to the end.
+ */
+export const playLength = (
+  recording: Pick<Recording, "state" | "problems" | "start" | "end" | "padding"> & {
+    readonly firstCapturedAt?: Instant | undefined;
+  },
+): number => {
+  const window = padRange(recording, recording.padding);
+  return recording.state === "recording"
+    ? epochMs(window.end) - positionOrigin(recording)
+    : durationMillis(window) - recordingGapSummary(recording).missingMs;
+};
+
+/**
  * Why most of a recording is missing: the cause that accounts for the most missing time, the
  * more telling one on a tie (every stream busy, then unreachable, then a plain gap). Nothing
  * when no stretch was reported.

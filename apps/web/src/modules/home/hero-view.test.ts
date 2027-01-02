@@ -63,6 +63,18 @@ describe("hero copy (SPEC §8.1, §7.9)", () => {
     expect(view.badges).toEqual([]);
   });
 
+  it("leaves what is missing out of the length", () => {
+    const weekend = entry("weekend-3", { positionMillis: 41 * MINUTE });
+    const from = DateTime.toEpochMillis(weekend.start) - weekend.padding.beforeMinutes * MINUTE;
+    const gap = {
+      _tag: "Gap" as const,
+      range: { start: DateTime.makeUnsafe(from), end: DateTime.makeUnsafe(from + 15 * MINUTE) },
+    };
+    const late = { ...weekend, problems: [gap] };
+    const view = heroView({ kind: "continue", entry: late }, 0, context);
+    expect(view.read).toMatchObject({ length: "2:00:00", leftSeconds: 79 * 60 });
+  });
+
   it("anchors Starts soon to a now marker and offers the recording options", () => {
     const tatort = entry("tatort-schattenmann");
     const view = heroView({ kind: "soon", entry: tatort, onAir: undefined }, 0, context);

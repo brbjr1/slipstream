@@ -3,9 +3,9 @@
  * (`shape.ts`) say exactly the same thing.
  */
 import type { RecordingEntry } from "@slipstream/api";
-import { type Channel, epochMs } from "@slipstream/domain";
+import { type Channel, epochMs, playLength } from "@slipstream/domain";
 import { m } from "@slipstream/i18n";
-import { recordedSpan, resumeMillis } from "~/modules/library/library.ts";
+import { resumeMillis } from "~/modules/library/library.ts";
 import type { OnNowItem, ScheduledItem } from "./model.ts";
 import { channelOf } from "./present.ts";
 import type { CardText } from "./shape.ts";
@@ -15,8 +15,7 @@ const channelName = (channels: readonly Channel[], id: string) =>
 
 /** A Continue watching card: "Sky Sport F1 · 29 min left". */
 export const continueText = (entry: RecordingEntry, channels: readonly Channel[]): CardText => {
-  const span = recordedSpan(entry);
-  const left = Math.max(0, span.end - span.start - (resumeMillis(entry) ?? 0));
+  const left = Math.max(0, playLength(entry) - (resumeMillis(entry) ?? 0));
   return {
     title: entry.title,
     subtitle: m.home_card_left({

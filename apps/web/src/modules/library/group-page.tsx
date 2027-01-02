@@ -15,14 +15,20 @@ import { useNow } from "~/ui/use-now.ts";
 import { entrySubject } from "./art.ts";
 import { Crumbs } from "~/ui/crumbs.tsx";
 import { type GroupSection, groupPage } from "./groups.ts";
-import { itemName, recordedSpan, type Entry } from "./library.ts";
+import { itemName, type Entry } from "./library.ts";
 import { tileGrid } from "./grids.ts";
 import { type LibraryData, useLibraryData } from "./queries.ts";
 import { RecordingCard } from "./recording-card.tsx";
 import { DeleteShowButton } from "./delete-show.tsx";
 import { MarkAllButtons } from "./watched-marks.tsx";
 import { keepWords } from "./words.ts";
-import { channelMark, epochMs, readLibrarySort, showsOldestFirst } from "@slipstream/domain";
+import {
+  channelMark,
+  epochMs,
+  playLength,
+  readLibrarySort,
+  showsOldestFirst,
+} from "@slipstream/domain";
 import { readKept } from "~/shell/kept-choice.ts";
 import { storageKeys } from "~/storage-keys.ts";
 
@@ -31,11 +37,10 @@ const sessionGrid = "grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-5";
 
 /** A session's line under its title: day, start and recorded length. */
 const sessionSub = (entry: Entry, now: number, timeZone: string | undefined): string => {
-  const span = recordedSpan(entry);
   return m.library_session_sub({
     day: dayPill(epochMs(entry.start), now, timeZone),
     clock: formatClock(epochMs(entry.start)),
-    length: formatDuration(span.end - span.start),
+    length: formatDuration(playLength(entry)),
   });
 };
 

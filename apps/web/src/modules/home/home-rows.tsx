@@ -1,9 +1,9 @@
 import { Link } from "@tanstack/react-router";
 import type { RecordingEntry } from "@slipstream/api";
-import { type Channel, epochMs } from "@slipstream/domain";
+import { type Channel, epochMs, playLength } from "@slipstream/domain";
 import type { ReactNode } from "react";
 import { m, whenLabel } from "@slipstream/i18n";
-import { recordedSpan, resumeMillis } from "~/modules/library/library.ts";
+import { resumeMillis } from "~/modules/library/library.ts";
 import { Artwork } from "~/ui/artwork/artwork.tsx";
 import { Badge } from "~/ui/controls.tsx";
 import { MediaCard, MediaRow } from "~/ui/media-row.tsx";
@@ -76,8 +76,7 @@ export function ContinueCard({
   channels: readonly Channel[];
 }) {
   const overlay = useOverlay();
-  const span = recordedSpan(entry);
-  const length = span.end - span.start;
+  const length = playLength(entry);
   const position = resumeMillis(entry) ?? 0;
   return (
     <MediaCard

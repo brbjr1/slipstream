@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import type { MouseEvent, ReactNode } from "react";
-import { isNew, isRecorded, MINUTE, recordingGapSummary } from "@slipstream/domain";
+import { isNew, isRecorded, MINUTE, playLength, recordingGapSummary } from "@slipstream/domain";
 import { useUpdateRecording } from "~/api/mutations.ts";
 import { formatClock } from "~/i18n/formats.ts";
 import { dayPill, m } from "@slipstream/i18n";
@@ -66,15 +66,14 @@ export function RecordingCard({
   const overlay = useOverlay();
   const channel = data.channel(entry.channelId);
   const span = recordedSpan(entry);
-  const length = span.end - span.start;
   const position = resumeMillis(entry);
   const live = entry.state === "recording";
   const choice = live || position !== undefined;
   const progress = live
-    ? (now - span.start) / length
+    ? (now - span.start) / (span.end - span.start)
     : position === undefined
       ? undefined
-      : position / length;
+      : position / playLength(entry);
   const by =
     entry.ruleId === undefined
       ? (data.person(entry.ownerIds[0]) ?? m.recordings_by_hand())
