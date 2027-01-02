@@ -758,6 +758,14 @@ const PlayerBody = ({ onRetry }: { readonly onRetry: () => void }) => {
   );
   const chromeFade = useAnimatedStyle(() => ({ opacity: chromeProgress.value }));
 
+  /** Done with a kept show: it goes, and its channel plays on. */
+  const leaveKept = (show: NonNullable<typeof kept>, at: "live" | "programme") => {
+    runAction(apiActions.removeKept(show.keptId))
+      .then(() => queryClient.invalidateQueries({ queryKey: queryKeys.kept }))
+      .catch(() => undefined);
+    router.setParams(playerParams({ _tag: "Live", channelId: show.channelId, from: at }));
+  };
+
   const onProgress = (data: OnProgressData) => {
     const next = { currentTime: data.currentTime, seekableDuration: data.seekableDuration };
     if (
@@ -791,14 +799,14 @@ const PlayerBody = ({ onRetry }: { readonly onRetry: () => void }) => {
           : next,
         reportedAt,
       );
-      // Caught up: it goes on as plain live TV, and the server lets the kept show go.
+      // Caught up: it goes on as plain live TV, with nothing left to come back to.
       if (
         kept !== undefined &&
         pendingSeek === undefined &&
         !pausedRef.current &&
         caughtUpWithLive(next, reportedAt, kept.end)
       ) {
-        router.setParams(playerParams({ _tag: "Live", channelId: kept.channelId, from: "live" }));
+        leaveKept(kept, "live");
         return;
       }
       if (breaks.length > 0 && pendingSeek === undefined) {
@@ -1109,12 +1117,7 @@ const PlayerBody = ({ onRetry }: { readonly onRetry: () => void }) => {
         onEnd={() => {
           if (kept !== undefined) {
             // Finished: what is on air now follows, from its start.
-            runAction(apiActions.removeKept(kept.keptId))
-              .then(() => queryClient.invalidateQueries({ queryKey: queryKeys.kept }))
-              .catch(() => undefined);
-            router.setParams(
-              playerParams({ _tag: "Live", channelId: kept.channelId, from: "programme" }),
-            );
+            leaveKept(kept, "programme");
             return;
           }
           // Watched at live until the recording stopped: the channel goes on.
