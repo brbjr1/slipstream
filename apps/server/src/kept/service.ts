@@ -3,7 +3,8 @@
  * so long that their place leaves the rewind window, and finishes the show later. The player
  * reports the pause; the show at that spot then stays in the live cache (`KeptStretches`) and
  * its channel keeps running until the show has ended, whoever watches. It is no recording: it
- * is the profile's own, and goes when it is watched, removed or its days are over.
+ * is the profile's own, and goes when there is nothing left to come back to (it was watched, or
+ * its profile watches the channel live again), when it is removed or when its days are over.
  */
 import { asc, eq, sql } from "drizzle-orm";
 import { Clock, Context, DateTime, Effect, FiberMap, Layer } from "effect";
@@ -14,6 +15,7 @@ import {
   defaultExtraTime,
   epochMs,
   type Instant,
+  isWatched,
   type KeptShow,
   KeptShowId,
   keptStretch,
@@ -48,6 +50,15 @@ const SPOT_TOLERANCE_MS = MINUTE / 2;
 const TOUCH_EVERY_MS = 20_000;
 /** How soon a hold is tried again after a recording took the stream. */
 const RETRY_EVERY_MS = 30_000;
+
+/** Live TV watched for this long on a kept show's channel has taken its place. */
+const WATCHED_LIVE_MS = 2 * MINUTE;
+/** How often kept shows that are done are looked for. */
+const SWEEP_EVERY = "20 seconds";
+
+/** Whether less than a minute is left, as for a recording. */
+const isDone = (row: KeptRow, now: number): boolean =>
+  isWatched({ finished: row.toMs <= now, leftMs: row.toMs - row.spotMs });
 
 /** The name a kept show holds its channel under. */
 const holderOf = (id: string) => `kept:${id}`;
@@ -241,24 +252,29 @@ const makeKeptShows = Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis;
       const viewer = yield* loadViewer(read, actor);
       return (yield* loadKept(read, actor.id))
-        .filter((row) => seesKept(viewer, row, now))
+        .filter((row) => seesKept(viewer, row, now) && !isDone(row, now))
         .map(toKept);
     });
 
-  const goOn = (actor: User, id: string) =>
+  /** Whether live TV still goes back to the spot. */
+  const inWindow = (row: KeptRow) =>
     Effect.gen(function* () {
-      const row = yield* own(actor, id);
       const now = yield* Clock.currentTimeMillis;
       const oldestMs = now - (yield* recorder.dvrWindowMs) + LIVE_MARGIN_MS;
       // Only a running channel surely still has the spot: a stopped one's buffer goes soon, and
       // after a restart of the server it begins anew.
-      const inWindow = (yield* recorder.liveWindows).some(
+      return (yield* recorder.liveWindows).some(
         (window) =>
           window.channelId === row.channelId &&
           window.toMs === undefined &&
           row.spotMs >= Math.max(window.fromMs, oldestMs),
       );
-      if (!inWindow) {
+    });
+
+  const goOn = (actor: User, id: string) =>
+    Effect.gen(function* () {
+      const row = yield* own(actor, id);
+      if (!(yield* inWindow(row))) {
         return { _tag: "Kept", show: toKept(row) } satisfies ContinueKept;
       }
       yield* letGo(id);
@@ -279,6 +295,37 @@ const makeKeptShows = Effect.gen(function* () {
         .pipe(Effect.orDie);
     });
 
+  /**
+   * Lets go of the shows with nothing left to come back to: watched and no longer playing, or
+   * their profile has been watching the channel live since, which can still go back to the spot.
+   */
+  const dropDone = Effect.gen(function* () {
+    const now = yield* Clock.currentTimeMillis;
+    const open = yield* playback.openSources;
+    const rows = yield* read.select().from(keptShows).pipe(Effect.orDie);
+    for (const row of rows) {
+      const playing = open.some(({ source }) => source._tag === "Kept" && source.keptId === row.id);
+      const live = open.some(
+        ({ source, userId, createdAt }) =>
+          source._tag === "Live" &&
+          source.channelId === row.channelId &&
+          userId === row.userId &&
+          // Not the player that paused it, which still shows the channel as live.
+          createdAt > row.pausedAt &&
+          now - createdAt >= WATCHED_LIVE_MS,
+      );
+      if ((isDone(row, now) && !playing) || (live && (yield* inWindow(row)))) {
+        yield* letGo(row.id);
+      }
+    }
+  });
+  yield* dropDone.pipe(
+    Effect.catchCause((cause) => Effect.logError("Looking for finished kept shows failed", cause)),
+    Effect.delay(SWEEP_EVERY),
+    Effect.forever,
+    Effect.forkScoped,
+  );
+
   // After a restart, the channels of shows still on air are held again.
   const now = yield* Clock.currentTimeMillis;
   const rows = yield* read.select().from(keptShows).pipe(Effect.orDie);
@@ -296,6 +343,7 @@ const makeKeptShows = Effect.gen(function* () {
     /** Whether a paused player goes on live (the show is then no longer kept) or plays the kept show. */
     goOn,
     saveSpot,
+    dropDone,
     /** The kept shows as the streams overview lists them, under the name they hold a channel by. */
     holders: read
       .select()

@@ -344,14 +344,6 @@ describe("keeping a paused show", () => {
 });
 
 describe("a profile's limits", () => {
-  it("is named in the streams, with the time its channel runs to", async () => {
-    const { server, admin, now, pause } = await setUp();
-    const { kept } = await pause(admin, now - 40 * MINUTE);
-    const [held] = await server.run(server.service(KeptShows).holders);
-    expect(held).toMatchObject({ id: `kept:${kept.id}`, kept: { title: "The match" } });
-    expect(held?.kept?.toMs).toBe(now - 20 * MINUTE);
-  });
-
   it("hides what reaches further back than live TV once only some recordings are allowed", async () => {
     const { server, admin, now, noGuide, pause, profile } = await setUp();
     const { id, client } = await profile();
@@ -443,7 +435,7 @@ describe("going on with a kept show", () => {
     expect(moved.spot).toBe(iso(now - 35 * MINUTE));
     expect(Date.parse(moved.keepUntil) - Date.parse(kept.keepUntil)).toBeGreaterThan(DAY);
     // A place outside the show is its nearest end.
-    expect((await save(now + 5 * HOUR)).spot).toBe(kept.to);
+    expect((await save(now - 5 * HOUR)).spot).toBe(kept.from);
     await admin.request("PUT", "/api/settings/live", {
       keepRunning: 1,
       keepBufferMinutes: 60,
@@ -463,6 +455,83 @@ describe("going on with a kept show", () => {
     expect(await list(admin)).toEqual([later.id]);
     server.advance(8 * DAY);
     expect(await list(admin)).toEqual([]);
+  });
+});
+
+describe("a kept show nobody comes back to", () => {
+  const sweep = (server: TestServer) => server.run(server.service(KeptShows).dropDone);
+
+  it("is done in its last minute, but stays while it plays", async () => {
+    const { server, admin, now, pause } = await setUp();
+    const { kept } = await pause(admin, now - 40 * MINUTE);
+    const save = (spot: number) =>
+      admin.request("PUT", `/api/playback/kept/${kept.id}/spot`, { spot: iso(spot) });
+    await save(now - 22 * MINUTE);
+    await sweep(server);
+    expect(await list(admin)).toEqual([kept.id]);
+
+    const session = (await play(admin, kept.id)).json as Session;
+    await save(now - 20.5 * MINUTE);
+    // Home no longer offers it, and what plays goes on.
+    expect(await list(admin)).toEqual([]);
+    await sweep(server);
+    expect((await play(admin, kept.id)).status).toBe(200);
+    await admin.request("DELETE", `/api/playback/sessions/${session.id}`);
+  });
+
+  it("goes once nobody plays its last minute", async () => {
+    const { server, admin, now, pause } = await setUp();
+    const { kept } = await pause(admin, now - 40 * MINUTE);
+    const spot = { spot: iso(now - 20.5 * MINUTE) };
+    await admin.request("PUT", `/api/playback/kept/${kept.id}/spot`, spot);
+    await sweep(server);
+    expect((await play(admin, kept.id)).status).toBe(404);
+  });
+
+  it("goes when its profile watches the channel live, not when it flips past", async () => {
+    const { server, admin, now, noGuide, pause, profile } = await setUp();
+    const { client } = await profile();
+    Object.assign(server.service(Recorder), {
+      liveWindows: Effect.succeed([{ channelId: noGuide, fromMs: now - 2 * HOUR }]),
+    });
+    const live = { _tag: "Live", channelId: noGuide } as const;
+    // Live already when the show was paused, as in the player that paused it.
+    await play(admin, live);
+    server.advance(5 * MINUTE);
+    const mine = (await pause(admin, now - 40 * MINUTE, noGuide)).kept;
+    const theirs = (await pause(client, now - 40 * MINUTE, noGuide)).kept;
+    server.advance(10 * MINUTE);
+    await sweep(server);
+    expect(await list(admin)).toEqual([mine.id]);
+
+    expect((await play(admin, live)).status).toBe(200);
+    server.advance(MINUTE);
+    await sweep(server);
+    expect(await list(admin)).toEqual([mine.id]);
+    server.advance(MINUTE);
+    await sweep(server);
+    expect(await list(admin)).toEqual([]);
+    expect(await list(client)).toEqual([theirs.id]);
+  });
+
+  it("stays when live TV no longer goes back to its place", async () => {
+    const { server, admin, now, noGuide, pause } = await setUp();
+    const { kept } = await pause(admin, now - 40 * MINUTE, noGuide);
+    Object.assign(server.service(Recorder), {
+      liveWindows: Effect.succeed([{ channelId: noGuide, fromMs: now - 10 * MINUTE }]),
+    });
+    await play(admin, { _tag: "Live", channelId: noGuide });
+    server.advance(5 * MINUTE);
+    await sweep(server);
+    expect(await list(admin)).toEqual([kept.id]);
+  });
+
+  it("is named in the streams, with the time its channel runs to", async () => {
+    const { server, admin, now, pause } = await setUp();
+    const { kept } = await pause(admin, now - 40 * MINUTE);
+    const [held] = await server.run(server.service(KeptShows).holders);
+    expect(held).toMatchObject({ id: `kept:${kept.id}`, kept: { title: "The match" } });
+    expect(held?.kept?.toMs).toBe(now - 20 * MINUTE);
   });
 });
 

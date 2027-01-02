@@ -1429,6 +1429,15 @@ const makePlayback = Effect.gen(function* () {
     Effect.forkScoped,
   );
 
+  /** What every open session was asked to play, by whom and since when. */
+  const openSources = Effect.map(Ref.get(sessions), (open) =>
+    [...open.values()].map(({ userId, createdAt, request }) => ({
+      userId,
+      createdAt,
+      source: request.source,
+    })),
+  );
+
   /** Sessions holding a channel, for the streams overview (it shows those the recorder holds). */
   const liveSessions = Effect.gen(function* () {
     return [...(yield* Ref.get(sessions))].flatMap(([id, open]): Array<LiveSession> =>
@@ -1645,6 +1654,7 @@ const makePlayback = Effect.gen(function* () {
     markRecordings,
     continueWatching,
     liveSessions,
+    openSources,
     mayHold,
     stopLive,
   };

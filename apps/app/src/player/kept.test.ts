@@ -2,7 +2,7 @@ import type { ContinueKept } from "@slipstream/api";
 import { type ChannelId, HOUR, type KeptShow, type KeptShowId, MINUTE } from "@slipstream/domain";
 import { DateTime } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { makePauseKeeper, programmeStartTarget } from "./kept.ts";
+import { caughtUpWithLive, makePauseKeeper, programmeStartTarget } from "./kept.ts";
 
 const at = DateTime.makeUnsafe;
 const show: KeptShow = {
@@ -166,6 +166,20 @@ describe("makePauseKeeper", () => {
     expect(io.keep).toHaveBeenCalledTimes(1);
     keeper.tick(NOW + 16 * MINUTE);
     expect(io.keep).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("caughtUpWithLive", () => {
+  const end = NOW + 20 * MINUTE;
+  it("is true at the live edge of a show still on air", () => {
+    expect(caughtUpWithLive({ currentTime: 3590, seekableDuration: 3600 }, NOW, end)).toBe(true);
+    expect(caughtUpWithLive({ currentTime: 3000, seekableDuration: 3600 }, NOW, end)).toBe(false);
+  });
+
+  it("is false before the player knows its place, and for a show that is over", () => {
+    expect(caughtUpWithLive(undefined, NOW, end)).toBe(false);
+    expect(caughtUpWithLive({ currentTime: 0, seekableDuration: 0 }, NOW, end)).toBe(false);
+    expect(caughtUpWithLive({ currentTime: 3590, seekableDuration: 3600 }, end, end)).toBe(false);
   });
 });
 

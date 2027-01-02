@@ -1,6 +1,6 @@
 import type { ContinueKept } from "@slipstream/api";
 import { epochMs, type KeptShow, type KeptShowId, shouldKeepPause } from "@slipstream/domain";
-import { liveTarget, type PlayerProgress } from "./seek.ts";
+import { isAtLive, liveTarget, type PlayerProgress } from "./seek.ts";
 
 /*
  * "Keep a paused show" in the player: live TV paused for long is reported to the server, which
@@ -112,6 +112,14 @@ export const makePauseKeeper = (io: {
     },
   };
 };
+
+/** Whether a kept show still on air (until `endMs`) plays at live: it is plain live TV then. */
+export const caughtUpWithLive = (
+  progress: PlayerProgress | undefined,
+  now: number,
+  endMs: number,
+): boolean =>
+  progress !== undefined && progress.seekableDuration > 0 && now < endMs && isAtLive(progress);
 
 /**
  * Where live starts after a kept show, in seconds into the playlist: the start of the programme

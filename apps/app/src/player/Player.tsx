@@ -111,7 +111,12 @@ import { pausedFromNative } from "./outside-pause.ts";
 import { pauseOnPipExit, pipArmed, resumeAfterPipExit } from "./pip.ts";
 import { ControlsRow, TimelineFocus, TopBar } from "./PlayerControls.tsx";
 import { playerPrefs, savePrefs, usePlayerPrefs } from "./player-prefs.ts";
-import { makePauseKeeper, type PauseKeeper, programmeStartTarget } from "./kept.ts";
+import {
+  caughtUpWithLive,
+  makePauseKeeper,
+  type PauseKeeper,
+  programmeStartTarget,
+} from "./kept.ts";
 import { liveProgressAt, makeProgressSaver, progressAt, type ProgressSaver } from "./progress.ts";
 import {
   behindLive,
@@ -786,6 +791,16 @@ const PlayerBody = ({ onRetry }: { readonly onRetry: () => void }) => {
           : next,
         reportedAt,
       );
+      // Caught up: it goes on as plain live TV, and the server lets the kept show go.
+      if (
+        kept !== undefined &&
+        pendingSeek === undefined &&
+        !pausedRef.current &&
+        caughtUpWithLive(next, reportedAt, kept.end)
+      ) {
+        router.setParams(playerParams({ _tag: "Live", channelId: kept.channelId, from: "live" }));
+        return;
+      }
       if (breaks.length > 0 && pendingSeek === undefined) {
         const positionMs = next.currentTime * 1000;
         takeStep(
