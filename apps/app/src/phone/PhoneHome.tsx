@@ -88,9 +88,9 @@ export const PhoneHome = () => {
             />
           </View>
         </View>
-        {hero === undefined ? (
+        {hero === undefined && !setup.noSource && !setup.mayRecord ? null : hero === undefined ? (
           // Nothing recorded, running or coming: the way to the guide, where recording starts, or
-          // without a source (and so without a guide) to adding one.
+          // without a source (and so without a guide) to adding one. Nothing for who can't record.
           <View
             style={{
               marginHorizontal: side,
@@ -103,14 +103,12 @@ export const PhoneHome = () => {
               <EmptyState
                 title={m.home_title_onboarding()}
                 action={
-                  setup.mayAdd ? (
-                    <FocusButton
-                      label={m.home_add_source()}
-                      variant="primary"
-                      size={0.95}
-                      onPress={() => router.push(newSourceHref)}
-                    />
-                  ) : undefined
+                  <FocusButton
+                    label={m.home_add_source()}
+                    variant="primary"
+                    size={0.95}
+                    onPress={() => router.push(newSourceHref)}
+                  />
                 }
               />
             ) : (

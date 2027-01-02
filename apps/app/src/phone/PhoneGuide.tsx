@@ -249,7 +249,7 @@ export const PhoneGuide = () => {
       <StatusScreen
         title={m.guide_empty()}
         actions={
-          setup.noSource && setup.mayAdd ? (
+          setup.noSource ? (
             <FocusButton
               label={m.home_add_source()}
               variant="primary"

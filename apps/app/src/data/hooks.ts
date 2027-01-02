@@ -4,7 +4,7 @@ import { apiQueries } from "../api/queries.ts";
 import { useApiRuntime } from "../session/session-context.ts";
 import { type GuidePlace, useChannelFilter } from "./channel-filter.ts";
 import { buildGuide, channelBlocks, type GuideFocus, guideReady } from "./guide-data.ts";
-import { channelNames, homeModel } from "./home.ts";
+import { channelNames, homeModel, setupOf } from "./home.ts";
 import { todoItems } from "./recording-text.ts";
 import {
   type ChannelId,
@@ -53,7 +53,7 @@ export const useHome = (now: number) => {
     model,
     /** The library, for what "Watch live" opens on a channel being recorded. */
     recordings: recordings.data ?? [],
-    /** Whether a source is still missing, and whether this profile may add it. */
+    /** Whether a source is still missing that this profile may add, and whether it may record. */
     setup,
     loading: recordings.isPending || channels.isPending || setup.loading,
     /** What is on is still coming: the largest answer, so the page doesn't wait for it. */
@@ -68,16 +68,19 @@ export const useHome = (now: number) => {
 
 /**
  * What the server still needs before there is anything to watch: with no source there are no
- * channels and no guide, so the empty screens lead to adding one (`mayAdd`: an admin's to do).
+ * channels and no guide, so an admin's empty screens lead to adding one.
  */
 export const useSetup = () => {
   const queries = useApiQueries();
   const sources = useQuery(queries.sources());
-  const me = useQuery(queries.me());
+  const me = useQuery(queries.myProfile());
   return {
     loading: sources.isPending || me.isPending,
-    noSource: sources.data?.length === 0,
-    mayAdd: me.data?.role === "admin",
+    ...setupOf({
+      admin: me.data?.role === "admin",
+      sources: sources.data?.length,
+      mayRecord: me.data?.access.mayRecord !== false,
+    }),
   };
 };
 

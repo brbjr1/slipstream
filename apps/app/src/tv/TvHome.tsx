@@ -7,7 +7,7 @@ import { BackHandler, ScrollView, StyleSheet, Text, View } from "react-native";
 import type { ArtworkSubject } from "../data/artwork.ts";
 import { tvGuideDays, useHome, useWarmGuide } from "../data/hooks.ts";
 import { windowMarks } from "../data/capture-marks.ts";
-import type { Hero, KeptItem, OnNowItem } from "../data/home.ts";
+import type { Hero, KeptItem, OnNowItem, Setup } from "../data/home.ts";
 import { channelPlayTarget, keptTarget, playerParams } from "../player/playback.ts";
 import { TodoRow } from "../recordings/TodoRow.tsx";
 import { useKeptSheet } from "../recordings/use-kept-sheet.tsx";
@@ -205,7 +205,7 @@ const HomeHero = ({
   readonly now: number;
   /** What asks for focus now (useReturnFocus). */
   readonly target: string | undefined;
-  readonly setup: { readonly noSource: boolean; readonly mayAdd: boolean };
+  readonly setup: Setup;
   readonly onOpening: (key: string) => void;
   /** Adding a source, on the phone. */
   readonly onAddSource: () => void;
@@ -224,8 +224,12 @@ const HomeHero = ({
         ? {
             chip: undefined,
             eyebrow: "",
-            title: setup.noSource ? m.home_title_onboarding() : m.recordings_empty(),
-            meta: setup.noSource ? "" : m.recordings_empty_hint_tv(),
+            title: setup.noSource
+              ? m.home_title_onboarding()
+              : setup.mayRecord
+                ? m.recordings_empty()
+                : m.guide_on_now(),
+            meta: setup.noSource || !setup.mayRecord ? "" : m.recordings_empty_hint_tv(),
           }
         : heroWords(hero, now);
   const running = hero?.kind === "recording";
@@ -300,7 +304,7 @@ const HomeHero = ({
                 router.navigate("/guide");
               }}
             />
-          ) : setup.mayAdd ? (
+          ) : (
             <FocusButton
               label={m.home_add_source()}
               size={1.2}
@@ -311,7 +315,7 @@ const HomeHero = ({
                 onAddSource();
               }}
             />
-          ) : null}
+          )}
         </View>
       ) : (
         <View
@@ -435,9 +439,7 @@ export const TvHome = () => {
     hero === undefined
       ? !setup.noSource
         ? [GUIDE_KEY]
-        : setup.mayAdd
-          ? [SOURCE_KEY]
-          : []
+        : [SOURCE_KEY]
       : [
           ...(hero.resumeAt === undefined ? [] : [RESUME_KEY]),
           hero.kind === "next" ? OPTIONS_KEY : START_KEY,

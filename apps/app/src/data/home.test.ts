@@ -10,7 +10,7 @@ import {
 import { DateTime, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { channel, programme, recording } from "../../tests/fixtures.ts";
-import { channelStripItems, homeModel, keptItems, onNowItems, pickHero } from "./home.ts";
+import { channelStripItems, homeModel, keptItems, onNowItems, pickHero, setupOf } from "./home.ts";
 
 const T = Date.UTC(2026, 10, 22, 5);
 const names = new Map([["f1", "Sky Sport F1"]]);
@@ -23,6 +23,19 @@ const state = (recordingId: string, positionMinutes: number, updatedAt: number, 
     watched,
     updatedAt: new Date(updatedAt).toISOString(),
   });
+
+describe("setupOf", () => {
+  it("misses a source only for an admin: nobody else is told the sources", () => {
+    expect(setupOf({ admin: true, sources: 0, mayRecord: true }).noSource).toBe(true);
+    expect(setupOf({ admin: true, sources: 1, mayRecord: true }).noSource).toBe(false);
+    expect(setupOf({ admin: false, sources: 0, mayRecord: true }).noSource).toBe(false);
+  });
+
+  it("leads to recording only who may record", () => {
+    expect(setupOf({ admin: false, sources: 0, mayRecord: true }).mayRecord).toBe(true);
+    expect(setupOf({ admin: false, sources: 0, mayRecord: false }).mayRecord).toBe(false);
+  });
+});
 
 describe("pickHero", () => {
   const race = recording({

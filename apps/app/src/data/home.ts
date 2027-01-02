@@ -36,6 +36,20 @@ export interface Hero {
   readonly resumeAt: number | undefined;
 }
 
+/** What an empty Home leads to. */
+export interface Setup {
+  /** No source yet, and this profile may add one. Only an admin is told the sources. */
+  readonly noSource: boolean;
+  readonly mayRecord: boolean;
+}
+
+/** What an empty Home leads to for a profile, from the sources it is told (none, but an admin). */
+export const setupOf = (input: {
+  readonly admin: boolean;
+  readonly sources: number | undefined;
+  readonly mayRecord: boolean;
+}): Setup => ({ noSource: input.admin && input.sources === 0, mayRecord: input.mayRecord });
+
 /** A row in "Continue watching". */
 export interface ContinueItem {
   readonly recordingId: RecordingId;

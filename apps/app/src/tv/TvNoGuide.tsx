@@ -16,7 +16,7 @@ export const TvNoGuide = () => {
         current="guide"
         title={m.guide_empty()}
         action={
-          setup.noSource && setup.mayAdd ? (
+          setup.noSource ? (
             <FocusButton
               label={m.home_add_source()}
               preferredFocus={!adding}
