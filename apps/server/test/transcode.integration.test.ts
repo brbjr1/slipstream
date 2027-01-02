@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { startFakeSource } from "@slipstream/fake-source";
 import { describe, expect, it } from "vitest";
+import { Transcoder } from "../src/transcode/service.ts";
 import { Browser, startTestServer } from "./harness.ts";
 import { rungUris } from "./support.ts";
 
@@ -116,6 +117,14 @@ const playlistWith = async (url: URL, count: number) => {
   return text;
 };
 
+/** What "Right now" tells the admin of a session; `undefined` while nothing was sent. */
+const conversionOf = async (admin: Browser, id: string) => {
+  const answer = await admin.request("GET", "/api/streams/conversions");
+  expect(answer.status).toBe(200);
+  const { streams } = answer.json as { streams: Array<{ playbackSessionId: string }> };
+  return streams.find((stream) => stream.playbackSessionId === id);
+};
+
 /** A server with the fake source's channels, signed in as its admin. */
 const setUp = async () => {
   const fake = await startFakeSource();
@@ -188,7 +197,13 @@ describe.skipIf(!hasFfmpeg)("playback conversion with real ffmpeg", () => {
         const [dokuUrl] = await rungUrls(server.url, dokuSession);
         if (dokuUrl === undefined) throw new Error("no rung");
         const dokuLink = segmentLines(await playlistWith(dokuUrl, 2))[1]!;
+        expect(await conversionOf(admin, dokuSession.id)).toBeUndefined();
         const deinterlaced = await probe(await fetchTo(new URL(dokuLink, dokuUrl), "doku.ts"));
+        expect(await conversionOf(admin, dokuSession.id)).toEqual({
+          playbackSessionId: dokuSession.id,
+          soundConverted: false,
+          encoder: "software",
+        });
         expect(deinterlaced.streams.find((s) => s.codec_type === "video")?.codec_name).toBe("h264");
         expect(deinterlaced.streams.find((s) => s.codec_type === "audio")?.codec_name).toBe("aac");
         const frames = deinterlaced.packets.filter((p) => p.codec_type === "video").length;
@@ -196,6 +211,7 @@ describe.skipIf(!hasFfmpeg)("playback conversion with real ffmpeg", () => {
         expect(frames).toBeGreaterThan(80);
         // A 4-core machine (CI) gets one software conversion: end this one before the next.
         await admin.request("DELETE", `/api/playback/sessions/${dokuSession.id}`);
+        expect(await conversionOf(admin, dokuSession.id)).toBeUndefined();
 
         // 1080p50 at 8 Mbit/s asked for at 2 Mbit/s: 540p H.264, the AAC copied.
         const f1 = await admin.request("POST", "/api/playback/sessions", {
@@ -303,6 +319,15 @@ describe.skipIf(!hasFfmpeg)("playback conversion with real ffmpeg", () => {
         );
         expect(sameSegment).toBeDefined();
         const original = await probe(await fetchTo(new URL(sameSegment!, directUrl), "orig.ts"));
+        // Two people on one channel, each with their own answer.
+        expect(await conversionOf(admin, session.id)).toEqual({
+          playbackSessionId: session.id,
+          soundConverted: true,
+        });
+        expect(await conversionOf(admin, directSession.id)).toEqual({
+          playbackSessionId: directSession.id,
+          soundConverted: false,
+        });
         const videoPts = (probed: Probed) =>
           probed.packets.filter((packet) => packet.codec_type === "video").map((p) => p.pts);
         expect(videoPts(probes[1]!)).toEqual(videoPts(original));
@@ -358,7 +383,7 @@ describe.skipIf(!hasFfmpeg)("playback conversion with real ffmpeg", () => {
     "follows Simultaneous picture conversions: one refuses a second, no limit admits it",
     { timeout: 150_000 },
     async () => {
-      const { admin, channel, close } = await setUp();
+      const { server, admin, channel, fetchTo, close } = await setUp();
       try {
         const playback = (await admin.request("GET", "/api/settings/playback")).json as Record<
           string,
@@ -396,6 +421,34 @@ describe.skipIf(!hasFfmpeg)("playback conversion with real ffmpeg", () => {
         await limit("unlimited");
         const third = await open("Filmhaus HD");
         expect(third.rungs?.[0]?.plan).toMatchObject({ decision: "video" });
+
+        // Over the limit again once its place is gone (a pause): it gets the original picture,
+        // and that is said.
+        const sendOne = async (answer: Answer) => {
+          const [url] = await rungUrls(server.url, answer);
+          if (url === undefined) throw new Error("no rung");
+          const link = segmentLines(await playlistWith(url, 2)).at(-1)!;
+          await fetchTo(new URL(link, url), `${answer.id}.ts`);
+        };
+        await sendOne(first);
+        await limit("1");
+        await server.run(server.service(Transcoder).release(third.id));
+        await sendOne(third);
+        expect(await conversionOf(admin, first.id)).toMatchObject({ encoder: "software" });
+        expect(await conversionOf(admin, third.id)).toEqual({
+          playbackSessionId: third.id,
+          soundConverted: true,
+        });
+        // The other way round: nothing is left to convert for one whose sound is copied.
+        await limit("unlimited");
+        await sendOne(third);
+        await limit("1");
+        await server.run(server.service(Transcoder).release(first.id));
+        await sendOne(first);
+        expect(await conversionOf(admin, first.id)).toEqual({
+          playbackSessionId: first.id,
+          soundConverted: false,
+        });
 
         for (const session of [first, second, third]) {
           await admin.request("DELETE", `/api/playback/sessions/${session.id}`);
@@ -446,6 +499,19 @@ describe.skipIf(!hasFfmpeg)("playback conversion with real ffmpeg", () => {
             probe(await fetchTo(new URL(lists[rung]![index]!, url), `rung-${rung}.ts`)),
           ),
         );
+        // What an admin sees follows a player that steps down, and back up.
+        for (const [url, rung] of [
+          [dataSaver, 2],
+          [original, 0],
+        ] as const) {
+          await fetchTo(new URL(lists[rung]![index]!, url), "step.ts");
+          const converts = session.rungs?.[rung]?.plan.video._tag === "Encode";
+          expect((await conversionOf(admin, session.id)) ?? {}).toEqual({
+            playbackSessionId: session.id,
+            soundConverted: false,
+            ...(converts ? { encoder: "software" } : {}),
+          });
+        }
         const heights = probes.map(
           (probed) => probed.streams.find((stream) => stream.codec_type === "video")?.height,
         );

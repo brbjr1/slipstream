@@ -5,6 +5,8 @@
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import type { User } from "@slipstream/domain";
+import { Playback } from "../src/playback/service.ts";
 import { playbackSessions, playbackStates } from "../src/db/schema.ts";
 import { PLAYING_MILLIS } from "../src/streams/service.ts";
 import { Browser, startTestServer, type TestServer } from "./harness.ts";
@@ -96,6 +98,9 @@ const viewers = async (browser = admin) => {
   return answer.json as Array<Record<string, unknown>>;
 };
 
+const conversions = async () =>
+  ((await admin.request("GET", "/api/streams/conversions")).json as { streams: unknown }).streams;
+
 describe("who is playing a recording", () => {
   it("is shown to an admin", async () => {
     const id = await play(kim.browser, { _tag: "Recording", recordingId });
@@ -109,6 +114,7 @@ describe("who is playing a recording", () => {
     const [viewer, ...more] = await viewers();
     expect(more).toEqual([]);
     expect(viewer).toMatchObject({
+      playbackSessionId: id,
       recordingId,
       title: "Big race",
       userId: kim.id,
@@ -149,6 +155,17 @@ describe("who is playing a recording", () => {
       expect(marked.status).toBeLessThan(300);
       expect(await viewers()).toEqual([]);
     }
+  });
+
+  it("says how it is sent only on the word of its own player", async () => {
+    const id = await play(kim.browser, { _tag: "Recording", recordingId });
+    const playback = server.service(Playback);
+    await server.run(playback.sent(id, adminId));
+    expect(await conversions()).toEqual([]);
+    await server.run(playback.sent(id, kim.id));
+    expect(await conversions()).toEqual([{ playbackSessionId: id, soundConverted: false }]);
+    await server.run(playback.endSession({ id: kim.id } as User, id));
+    expect(await conversions()).toEqual([]);
   });
 
   it("leaves live viewers out", async () => {
@@ -192,6 +209,7 @@ describe("who is playing a recording", () => {
     for (const browser of [kim.browser, guest]) {
       expect((await browser.request("GET", "/api/streams/recordings")).status).toBe(403);
       expect((await browser.request("GET", "/api/streams/kept-ready")).status).toBe(403);
+      expect((await browser.request("GET", "/api/streams/conversions")).status).toBe(403);
     }
   });
 

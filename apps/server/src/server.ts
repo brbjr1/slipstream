@@ -22,7 +22,7 @@ import { SlipstreamApi } from "@slipstream/api";
 import { M3uXmltvSource } from "@slipstream/sources";
 import { FrameGrabber } from "./artwork/frames.ts";
 import { BreakFinder } from "./recordings/breaks.ts";
-import { RecordingConverter } from "./recordings/convert.ts";
+import { RecordingConverter, Shrinking } from "./recordings/convert.ts";
 import { RecordingFileWriter } from "./recordings/files.ts";
 import { OnlineArtwork, OnlineArtworkWorker } from "./artwork/online-artwork.ts";
 import { Artwork } from "./artwork/service.ts";
@@ -92,7 +92,9 @@ export const ServicesLive = Layer.mergeAll(Streams.layer, Programmes.layer, Reco
       M3uXmltvSource.layer.pipe(Layer.provide(FetchHttpClient.layer)),
     ),
   ),
-  Layer.provideMerge(Layer.mergeAll(Db.layer, EventBus.layer, RateLimiter.layer, SecretKey.layer)),
+  Layer.provideMerge(
+    Layer.mergeAll(Db.layer, EventBus.layer, RateLimiter.layer, SecretKey.layer, Shrinking.layer),
+  ),
 );
 
 /** The JSON API under `/api`. */

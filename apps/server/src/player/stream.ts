@@ -206,6 +206,7 @@ export const playerStream = (
           const found = yield* fileOf(segment);
           // Left out, or stored where the rest is converted, the picture would break.
           if (found === undefined) return yield* new NoPicture();
+          yield* playback.sent(session.id, player.user.id, plan);
           const { file, slice } = found;
           return Stream.fromAsyncIterable<Uint8Array, NoPicture>(
             createReadStream(

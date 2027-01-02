@@ -9,6 +9,7 @@
 import { and, desc, eq, gt, gte, inArray, or, sql } from "drizzle-orm";
 import { Clock, Context, Effect, Layer } from "effect";
 import {
+  type Conversions,
   Forbidden,
   type KeptReady,
   NotFound,
@@ -32,6 +33,7 @@ import { KeptShows } from "../kept/service.ts";
 import { loadViewer, seesChannel } from "../household/viewer.ts";
 import { type LiveSession, Playback } from "../playback/service.ts";
 import { type UpstreamStream, Recorder } from "../recorder/engine.ts";
+import { Shrinking } from "../recordings/convert.ts";
 import { retainedStartSql } from "../recordings/store.ts";
 
 /**
@@ -119,6 +121,7 @@ const makeStreams = Effect.gen(function* () {
   const recorder = yield* Recorder;
   const playback = yield* Playback;
   const keptShows = yield* KeptShows;
+  const shrinking = yield* Shrinking;
   // A paused show that is kept holds its channel for someone, though nobody watches right now.
   const holding = Effect.zipWith(playback.liveSessions, keptShows.holders, (live, kept) => [
     ...live,
@@ -206,6 +209,7 @@ const makeStreams = Effect.gen(function* () {
       const since = (yield* Clock.currentTimeMillis) - PLAYING_MILLIS;
       const rows = yield* read
         .select({
+          id: playbackSessions.id,
           recordingId: recordings.id,
           title: recordings.title,
           userId: playbackSessions.userId,
@@ -242,6 +246,7 @@ const makeStreams = Effect.gen(function* () {
         seen.add(key);
         return [
           {
+            playbackSessionId: PlaybackSessionId.make(row.id),
             recordingId: RecordingId.make(row.recordingId),
             title: row.title,
             userId: UserId.make(row.userId),
@@ -261,7 +266,21 @@ const makeStreams = Effect.gen(function* () {
       );
     });
 
-  return { keptReady, list, recordingViewers, stopWatching };
+  /** What is converted for each player, and in the background, for admins. */
+  const conversions = (actor: User) =>
+    Effect.gen(function* () {
+      yield* requireAdmin(actor);
+      const sent = yield* playback.lastSent;
+      return {
+        streams: sent.map(({ id, ...converted }) => ({
+          playbackSessionId: PlaybackSessionId.make(id),
+          ...converted,
+        })),
+        ...(shrinking.now === undefined ? {} : { shrinking: shrinking.now }),
+      } satisfies Conversions;
+    });
+
+  return { conversions, keptReady, list, recordingViewers, stopWatching };
 });
 
 /** The stream budget overview. */

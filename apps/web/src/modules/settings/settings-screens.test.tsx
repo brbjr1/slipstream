@@ -158,6 +158,7 @@ describe("Right now", () => {
     const view = await openRightNow();
     await view.waitFor(() => expect(view.text()).toContain("Nobody"));
     view.server.data.recordingViewers.push({
+      playbackSessionId: PlaybackSessionId.make("kim-race"),
       recordingId: RecordingId.make("race"),
       title: "Big race",
       userId: kimId,

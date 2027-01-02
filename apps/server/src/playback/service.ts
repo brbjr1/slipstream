@@ -57,6 +57,7 @@ import {
   audioLanguagesOf,
   ChannelId,
   decideLadder,
+  type Encoder,
   type Instant,
   isAnchor,
   markedProgress,
@@ -84,7 +85,13 @@ import {
 import { EventBus } from "../events.ts";
 import { type MasterEntry } from "../hls/master.ts";
 import { conversionKey, liveStream, sessionStream, Transcoder } from "../transcode/service.ts";
-import { ladderName, ORIGINAL_RUNG, rungName, variantName } from "../transcode/variant.ts";
+import {
+  ladderName,
+  ORIGINAL_RUNG,
+  rungName,
+  type Variant,
+  variantName,
+} from "../transcode/variant.ts";
 import { Auth, type RequestOrigin } from "../auth/service.ts";
 import { type HlsGrant, Signing } from "../auth/signing.ts";
 import { ServerConfig } from "../config.ts";
@@ -162,6 +169,12 @@ const PRUNE_EVERY = "10 minutes";
 /** What a session's playlists are made of: a kept show is a range of its channel. */
 type StreamSource = Exclude<PlaybackSource, { readonly _tag: "Kept" }>;
 
+/** What of a segment was converted; `encoder` only when its picture was. */
+interface SentConversion {
+  readonly soundConverted: boolean;
+  readonly encoder?: Encoder;
+}
+
 /** What a session was asked to do, kept so updates can decide again. */
 interface OpenSession {
   /** The channel it keeps running like a live viewer: live, and a kept show that got a stream. */
@@ -185,6 +198,8 @@ interface OpenSession {
   readonly decision: Decision;
   /** Its multivariant playlist's lines: each rung with its signed media playlist URI. */
   readonly ladder: ReadonlyArray<MasterEntry>;
+  /** What was converted in the last segment sent to it; absent before the first. */
+  readonly lastSent?: SentConversion;
 }
 
 /** One rung of a session's ladder and its media playlist's name (`rungName`). */
@@ -1242,6 +1257,25 @@ const makePlayback = Effect.gen(function* () {
       yield* holdLive(session.holds, sessionId);
     });
 
+  /** A segment goes out for a session as `variant`; without one, as it is stored. */
+  const sent = (sessionId: string, userId: string, variant?: Variant) =>
+    Ref.update(sessions, (map) => {
+      const current = map.get(sessionId);
+      if (current?.userId !== userId) return map;
+      const lastSent: SentConversion = {
+        soundConverted: variant?.audio._tag === "Encode",
+        ...(variant?.video._tag === "Encode" ? { encoder: variant.video.encoder } : {}),
+      };
+      return new Map(map).set(sessionId, { ...current, lastSent });
+    });
+
+  /** What each open session was last sent; those nothing was sent to are left out. */
+  const lastSent = Effect.map(Ref.get(sessions), (map) =>
+    [...map].flatMap(([id, session]) =>
+      session.lastSent === undefined ? [] : [{ id, ...session.lastSent }],
+    ),
+  );
+
   /**
    * Applies an update: access is checked again and the answer carries the playlist URL of the
    * delivery decided now (the same one when nothing about it changed).
@@ -1600,6 +1634,8 @@ const makePlayback = Effect.gen(function* () {
     signedIn: (grant: HlsGrant) => Effect.map(signedInAs(grant), (user) => user !== undefined),
     endSession,
     touch,
+    sent,
+    lastSent,
     /** Ends unused sessions now (it also runs every ten minutes). */
     prune,
     state,

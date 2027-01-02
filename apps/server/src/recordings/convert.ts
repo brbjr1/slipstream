@@ -14,7 +14,7 @@
 import { mkdir, open, readdir, readFile, rename, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
-import { Clock, Data, Duration, Effect, Layer, Schedule, Stream } from "effect";
+import { Clock, Context, Data, Duration, Effect, Layer, Schedule, Stream } from "effect";
 import { RecordingId } from "@slipstream/domain";
 import { FfmpegConfig, probe, spawnScoped } from "@slipstream/recorder";
 import { ServerConfig } from "../config.ts";
@@ -45,6 +45,14 @@ const WORTH_IT = 0.9;
 
 /** What converts the picture; `software` is for tests, it takes longer than the recording. */
 export type ConvertWith = "nvenc" | "software";
+
+/** The recording being converted right now, for "Right now" in the settings; kept in memory. */
+export class Shrinking extends Context.Service<
+  Shrinking,
+  { now: { readonly recordingId: RecordingId; readonly encoder: ConvertWith } | undefined }
+>()("@slipstream/server/Shrinking") {
+  static readonly layer = Layer.sync(Shrinking, () => ({ now: undefined }));
+}
 
 /** Why a recording stays as it is. */
 class NotConverted extends Data.TaggedError("NotConverted")<{ readonly reason: string }> {}
@@ -236,6 +244,7 @@ const makeConverter = Effect.gen(function* () {
   const config = yield* ServerConfig;
   const { ffmpeg, ffprobe } = yield* FfmpegConfig;
   const bus = yield* EventBus;
+  const shrinking = yield* Shrinking;
   const root = config.recordingsDir;
   const workDir = join(config.cacheDir, "converting");
   /** Those that could not be converted, not tried again until the server restarts. */
@@ -494,12 +503,18 @@ const makeConverter = Effect.gen(function* () {
         // Tried once: a success is no longer `waiting`, anything else waits for a restart.
         failed.add(todo.id);
         yield* emptyWorkDir;
+        shrinking.now = { recordingId: RecordingId.make(todo.id), encoder };
         yield* convertOne(todo, encoder).pipe(
           Effect.timeout(TIMEOUT),
           Effect.catchCause((cause) =>
             Effect.logWarning("Kept a recording as it is", cause).pipe(
               Effect.annotateLogs({ recording: todo.id, path: todo.path }),
             ),
+          ),
+          Effect.ensuring(
+            Effect.sync(() => {
+              shrinking.now = undefined;
+            }),
           ),
           Effect.ensuring(
             Effect.andThen(

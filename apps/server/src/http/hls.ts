@@ -333,15 +333,18 @@ export const HlsRoutes = Layer.effectDiscard(
         if (served === undefined) {
           // The session fetches the original now: its old rung stops converting ahead.
           yield* transcoder.fetchedStored(holder);
+          yield* playback.sent(holder, grant.u);
           return "stored" as const;
         }
-        return yield* convertSegment(
+        const file = yield* convertSegment(
           served,
           { captureId, sequence },
           segment,
           { holder, stream, liveEdgeOf },
           grant.r,
         ).pipe(Effect.provideService(Hls, hls), Effect.provideService(Transcoder, transcoder));
+        if (file !== undefined) yield* playback.sent(holder, grant.u, served.variant);
+        return file;
       });
 
     /**
@@ -472,7 +475,10 @@ export const HlsRoutes = Layer.effectDiscard(
           const liveSession = yield* stillWatching(grant);
           if (grant.x === undefined || grant.x === ORIGINAL_RUNG || isLadder(grant.x)) {
             // Stepped up to the original: a converted rung it fetched stops converting ahead.
-            if (grant.p !== undefined) yield* transcoder.fetchedStored(grant.p);
+            if (grant.p !== undefined) {
+              yield* transcoder.fetchedStored(grant.p);
+              yield* playback.sent(grant.p, grant.u);
+            }
             return yield* serveFile(segment.file, segment.slice);
           }
           const file = yield* converted(

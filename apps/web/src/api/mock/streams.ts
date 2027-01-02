@@ -40,6 +40,7 @@ export const streamsGroup = (ctx: MockContext) => {
       .handle("list", () => Effect.sync(list))
       .handle("recordingViewers", () => Effect.sync(() => data.recordingViewers))
       .handle("keptReady", () => Effect.sync(() => data.keptReady))
+      .handle("conversions", () => Effect.sync(() => data.conversions))
       .handle("stopWatching", ({ params }) =>
         Effect.suspend(() => {
           const index = data.watching.findIndex(

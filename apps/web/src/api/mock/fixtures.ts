@@ -1,6 +1,7 @@
 import { DateTime } from "effect";
 import { type HouseholdState, makeHousehold, mockGuest } from "./household.ts";
 import type {
+  Conversions,
   KeptReady,
   PendingDeviceSignIn,
   PlaybackSettings,
@@ -108,6 +109,8 @@ export interface MockData {
   recordingViewers: RecordingViewer[];
   /** Which channels run on without a viewer; tests fill it. */
   keptReady: KeptReady[];
+  /** What is converted right now; tests fill it. */
+  conversions: Conversions;
   /** Deleted episodes per owner (recording model §3.6). */
   history: EpisodeHistoryEntry[];
   /** Profiles and guests beyond the accounts: tones, PINs, access, invites, defaults. */
@@ -826,6 +829,7 @@ export const makeMockData = (now: number): MockData => {
     watching: [],
     recordingViewers: [],
     keptReady: [],
+    conversions: { streams: [] },
     // Three Tatort episodes Kim deleted: her series recording keeps them out (§3.2).
     history: [1239, 1241, 1244].map((episode, index): EpisodeHistoryEntry => ({
       userId: kim.id,

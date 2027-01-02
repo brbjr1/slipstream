@@ -208,6 +208,7 @@ const StreamsHandlers = HttpApiBuilder.group(SlipstreamApi, "streams", (handlers
       ]),
     recordingViewers: () => Effect.succeed([]),
     keptReady: () => Effect.succeed([]),
+    conversions: () => Effect.succeed({ streams: [] }),
     stopWatching: ({ params }) =>
       params.playbackSessionId === "kitchen"
         ? Effect.void

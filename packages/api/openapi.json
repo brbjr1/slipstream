@@ -8124,6 +8124,55 @@
         }
       }
     },
+    "/api/streams/conversions": {
+      "get": {
+        "tags": [
+          "Streams"
+        ],
+        "operationId": "streams.conversions",
+        "parameters": [],
+        "security": [
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Conversions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Conversions"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenEncoded"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/streams/watching/{playbackSessionId}/stop": {
       "post": {
         "tags": [
@@ -9093,6 +9142,70 @@
         ],
         "additionalProperties": false
       },
+      "Conversions": {
+        "type": "object",
+        "properties": {
+          "streams": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StreamConversion"
+            }
+          },
+          "shrinking": {
+            "type": "object",
+            "properties": {
+              "recordingId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "encoder": {
+                "type": "string",
+                "enum": [
+                  "software",
+                  "qsv",
+                  "vaapi",
+                  "nvenc"
+                ]
+              }
+            },
+            "required": [
+              "recordingId",
+              "encoder"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "streams"
+        ],
+        "additionalProperties": false
+      },
+      "StreamConversion": {
+        "type": "object",
+        "properties": {
+          "playbackSessionId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "soundConverted": {
+            "type": "boolean"
+          },
+          "encoder": {
+            "type": "string",
+            "enum": [
+              "software",
+              "qsv",
+              "vaapi",
+              "nvenc"
+            ]
+          }
+        },
+        "required": [
+          "playbackSessionId",
+          "soundConverted"
+        ],
+        "additionalProperties": false
+      },
       "KeptReady": {
         "type": "object",
         "properties": {
@@ -9114,6 +9227,10 @@
       "RecordingViewer": {
         "type": "object",
         "properties": {
+          "playbackSessionId": {
+            "type": "string",
+            "minLength": 1
+          },
           "recordingId": {
             "type": "string",
             "minLength": 1
@@ -9133,6 +9250,7 @@
           }
         },
         "required": [
+          "playbackSessionId",
           "recordingId",
           "title",
           "userId",

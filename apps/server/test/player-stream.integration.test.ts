@@ -240,6 +240,25 @@ describe.skipIf(!hasFfmpeg)("a live stream for another player", { timeout: 90_00
     });
   });
 
+  const sent = async () =>
+    ((await admin.request("GET", "/api/streams/conversions")).json as { streams: unknown }).streams;
+
+  it("tells the admin how it converts for a player", async () => {
+    await player("cara");
+    for (const [channel, how] of [
+      ["Antenna", { soundConverted: false, encoder: "software" }],
+      ["Nachrichten 24", { soundConverted: false }],
+    ] as const) {
+      const { response, close } = await open("cara", channel);
+      await response.body!.getReader().read();
+      const [session] = await server.run(server.service(Playback).liveSessions);
+      expect(await sent()).toEqual([{ playbackSessionId: session?.id, ...how }]);
+      close();
+      await quiet();
+      expect(await sent()).toEqual([]);
+    }
+  });
+
   it("a player that goes frees its stream", async () => {
     await player("dan");
     const { response, close } = await open("dan", "Serienwelt HD");

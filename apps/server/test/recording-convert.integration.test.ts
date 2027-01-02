@@ -296,12 +296,22 @@ describe.skipIf(!hasFfmpeg)("converting recordings", () => {
     expect((await file(second)).streamInfo).toBeNull();
   });
 
+  const shrinking = async () =>
+    ((await admin.request("GET", "/api/streams/conversions")).json as { shrinking?: unknown })
+      .shrinking;
+
   it("replaces a recording's file and keeps its segments and their times", async () => {
     const before = await file(first);
     const partsBefore = await placed(first);
     await server.run(server.db.write.delete(playbackSessions));
     await play(second);
-    await server.convertRecordings();
+    expect(await shrinking()).toBeUndefined();
+    const converting = server.convertRecordings();
+    await expect
+      .poll(shrinking, { timeout: 10_000, interval: 20 })
+      .toEqual({ recordingId: first, encoder: "software" });
+    await converting;
+    expect(await shrinking()).toBeUndefined();
     const after = await file(first);
     const parts = await placed(first);
     expect(after.streamInfo).toMatchObject({
