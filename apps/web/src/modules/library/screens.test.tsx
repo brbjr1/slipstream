@@ -10,7 +10,7 @@ import {
 } from "@tanstack/react-router";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Effect } from "effect";
 import { CollectionId, RecordingId, RuleId } from "@slipstream/domain";
 
@@ -31,19 +31,27 @@ import { ScheduledPage } from "./scheduled-page.tsx";
  * params like the app's root, so opening the watch choice shows up in the URL.
  */
 
+// The sample data lies around now and is filed by year: a fixed day keeps the race weekend in one.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-11-22T17:30:00Z"));
+});
+
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0)) await cleanup();
+  vi.useRealTimers();
 });
 
 const waitFor = async (check: () => void, timeoutMs = 3000) => {
-  const deadline = Date.now() + timeoutMs;
+  // Not Date: tests may pin it, and the wait would never end.
+  const deadline = performance.now() + timeoutMs;
   for (;;) {
     try {
       check();
       return;
     } catch (error) {
-      if (Date.now() > deadline) throw error;
+      if (performance.now() > deadline) throw error;
       await act(() => new Promise((resolve) => setTimeout(resolve, 15)));
     }
   }
