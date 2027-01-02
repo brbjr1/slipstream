@@ -154,6 +154,16 @@ const Cell = ({ cell, layout, origin, viewStart, now, theme }: CellProps) => {
           numberOfLines={1}
           style={{ fontFamily: fonts.fMono, fontSize: 0.95 * em, color: timeColor }}
         >
+          {programme.isNew === true ? (
+            <Text
+              style={{
+                fontFamily: fonts.fUiSemiBold,
+                color: focused ? tokens.focusFg : theme.colors.brand,
+              }}
+            >
+              {`${m.guide_badge_new()} · `}
+            </Text>
+          ) : null}
           {formatters().timeRange(new Date(programme.start), new Date(programme.end))}
         </Text>
       ) : null}

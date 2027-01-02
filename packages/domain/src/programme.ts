@@ -70,6 +70,8 @@ export const GuideEntry = Schema.Struct({
   episode: Schema.optionalKey(EpisodeInfo),
   repeat: Schema.Boolean,
   live: Schema.Boolean,
+  /** The guide marks this airing as new or a premiere; absent when it does not. */
+  isNew: Schema.optionalKey(Schema.Boolean),
 }).annotate({ identifier: "GuideEntry" });
 export type GuideEntry = typeof GuideEntry.Type;
 
@@ -85,4 +87,5 @@ export const toGuideEntry = (programme: Programme): GuideEntry => ({
   ...(programme.episode === undefined ? {} : { episode: programme.episode }),
   repeat: programme.repeat,
   live: programme.live,
+  ...(programme.isNew === true ? { isNew: true } : {}),
 });

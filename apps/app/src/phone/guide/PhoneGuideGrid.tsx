@@ -306,10 +306,12 @@ const Cell = memo(function Cell({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${programme.title}, ${m.guide_cell_time({
-        start: new Date(epochMs(programme.start)),
-        end: new Date(epochMs(programme.end)),
-      })}`}
+      accessibilityLabel={`${programme.title}, ${programme.isNew === true ? `${m.guide_state_new()}, ` : ""}${m.guide_cell_time(
+        {
+          start: new Date(epochMs(programme.start)),
+          end: new Date(epochMs(programme.end)),
+        },
+      )}`}
       onPressIn={() => onTouch(programme)}
       onPress={() => onOpen(programme, channel)}
       style={({ pressed }) => ({
@@ -361,6 +363,11 @@ const Cell = memo(function Cell({
                 color: colors.fg3,
               }}
             >
+              {programme.isNew === true ? (
+                <Text style={{ fontFamily: fonts.fUiSemiBold, color: colors.brand }}>
+                  {`${m.guide_badge_new()} · `}
+                </Text>
+              ) : null}
               {f.time(new Date(epochMs(programme.start)))}
             </Text>
           ) : null}

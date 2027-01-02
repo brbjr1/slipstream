@@ -84,6 +84,21 @@ describe("gridWindow", () => {
 });
 
 describe("toGuideEntry", () => {
+  it("keeps the guide's new mark", () => {
+    const programme: Programme = {
+      id: ProgrammeId.make("p"),
+      channelId: ChannelId.make("c"),
+      start: DateTime.makeUnsafe(now),
+      end: DateTime.makeUnsafe(now + HOUR),
+      title: "Tatort",
+      categories: [],
+      repeat: false,
+      live: false,
+    };
+    expect(toGuideEntry(programme)).not.toHaveProperty("isNew");
+    expect(toGuideEntry({ ...programme, isNew: true }).isNew).toBe(true);
+  });
+
   it("leaves the details out", () => {
     const programme: Programme = {
       id: ProgrammeId.make("p"),

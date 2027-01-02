@@ -91,6 +91,7 @@ export const cellLabel = (
   return [
     channel,
     programme.title,
+    ...(programme.isNew === true ? [m.guide_state_new()] : []),
     ...(day === undefined ? [] : [day]),
     time,
     ...(when === "airing"

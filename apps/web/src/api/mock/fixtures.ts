@@ -254,6 +254,7 @@ export const makeMockData = (now: number): MockData => {
   const tagesschau = add(ard, -15, 15, "Tagesschau");
   add(ard, 0, 15, "Wetter vor acht");
   const tatort = add(ard, 15, 90, "Tatort", {
+    isNew: true,
     subtitle: "Schattenmann",
     categories: ["Krimi"],
     description: "Ein Mord im Hafen führt die Kommissarinnen in die eigene Vergangenheit.",

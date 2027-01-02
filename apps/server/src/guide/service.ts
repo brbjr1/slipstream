@@ -55,6 +55,7 @@ const entryColumns = {
   episode: programmes.episode,
   repeat: programmes.repeat,
   live: programmes.live,
+  isNew: programmes.isNew,
 };
 type EntryRow = { readonly [K in keyof typeof entryColumns]: ProgrammeRow[K] };
 
@@ -70,17 +71,17 @@ const toEntry = (row: EntryRow, channelId: string): GuideEntry => ({
   ...opt("episode", row.episode),
   repeat: row.repeat,
   live: row.live,
+  ...(row.isNew ? { isNew: true } : {}),
 });
 
 /**
  * The columns planning reads: an entry's plus what identifies an episode and matches a rule
- * (description, original air date, the new mark); no pictures.
+ * (description, original air date); no pictures.
  */
 const airingColumns = {
   ...entryColumns,
   description: programmes.description,
   originalAirDate: programmes.originalAirDate,
-  isNew: programmes.isNew,
 };
 type AiringRow = { readonly [K in keyof typeof airingColumns]: ProgrammeRow[K] };
 
@@ -89,7 +90,6 @@ const toAiring = (row: AiringRow, channelId: string): Programme => ({
   ...toEntry(row, channelId),
   ...opt("description", row.description),
   ...opt("originalAirDate", row.originalAirDate),
-  ...(row.isNew ? { isNew: true } : {}),
 });
 
 const SEARCH_LIMIT = 100;

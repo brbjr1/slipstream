@@ -36,6 +36,8 @@ export interface AppProgramme extends GuideProgramme {
   readonly title: string;
   readonly subtitle: string | undefined;
   readonly live: boolean;
+  /** The guide marks this airing as new. */
+  readonly isNew?: boolean | undefined;
   readonly mark: MarkState | undefined;
   /**
    * With the quiet `repeat` mark: the domain's `repeatKind` of the viewer's copy (recorded,
@@ -55,12 +57,20 @@ export const alreadyFor = (mark: ProgrammeMark | undefined): RepeatKind | undefi
  * "already scheduled", else "already recorded" (a deleted copy was recorded once too); the
  * quiet check says it visually.
  */
-export const cellLabel = (programme: Pick<AppProgramme, "title" | "already">): string =>
-  programme.already === undefined
-    ? programme.title
-    : `${programme.title}, ${programme.already === "scheduled" ? m.guide_state_had_scheduled() : m.guide_state_had_recorded()}`;
+export const cellLabel = (programme: Pick<AppProgramme, "title" | "already" | "isNew">): string =>
+  [
+    programme.title,
+    ...(programme.isNew === true ? [m.guide_state_new()] : []),
+    ...(programme.already === undefined
+      ? []
+      : [
+          programme.already === "scheduled"
+            ? m.guide_state_had_scheduled()
+            : m.guide_state_had_recorded(),
+        ]),
+  ].join(", ");
 
-/** Channel name and logo beside the guide rows. */
+/** A channel's name: as it is, and beside the guide rows, where its number stands too. */
 export interface ChannelInfo {
   readonly name: string;
   readonly besideNumber: string;
@@ -100,6 +110,7 @@ export const buildGuide = (
       title: programme.title,
       subtitle: programme.subtitle,
       live: programme.live,
+      isNew: programme.isNew,
       mark: mark?.state,
       already: alreadyFor(mark),
       source: programme,

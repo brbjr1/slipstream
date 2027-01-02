@@ -370,6 +370,9 @@ export const TvGuide = () => {
             {programme?.mark === "conflict" ? (
               <Chip label={m.status_conflict()} tone="warn" size={0.92} />
             ) : null}
+            {programme?.isNew === true ? (
+              <Chip label={m.guide_badge_new()} tone="outline" size={0.92} />
+            ) : null}
             <Text
               numberOfLines={1}
               style={{

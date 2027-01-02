@@ -70,6 +70,7 @@ export function SheetHeader({
     <>
       <div className="flex min-h-[22px] flex-wrap gap-1.5" data-sheet-badges="">
         {badges}
+        {programme.isNew ? <Badge tone="neutral">{m.guide_badge_new()}</Badge> : null}
       </div>
       <div>
         <h2 className="line-clamp-2 type-h2 text-[24px] tracking-[-0.03em] wrap-break-word short:text-[20px]">

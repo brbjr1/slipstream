@@ -117,6 +117,7 @@ export const guide = defineArea({
     guide_cell_time: (p: { start: Date; end: Date }, f: F) =>
       `${f.time(p.start)} to ${f.time(p.end)}`,
     guide_state_live_now: "live now",
+    guide_state_new: "new",
     guide_state_ended: "ended",
     guide_state_recording: "recording",
     guide_state_scheduled: "scheduled",
@@ -136,6 +137,7 @@ export const guide = defineArea({
 
     // Programme sheet
     guide_badge_live_now: "Live now",
+    guide_badge_new: "New",
     guide_started_ago: (p: { agoMinutes: number; leftMinutes: number }, f: F) =>
       `Started ${minutes(p.agoMinutes, f)} ago · ${minutes(p.leftMinutes, f)} left`,
     guide_sheet_missing: "This programme is no longer in the guide",
@@ -292,6 +294,7 @@ export const guide = defineArea({
     guide_region_label: "Programm, Pfeiltasten wechseln zwischen Sendungen",
     guide_cell_time: (p, f) => `${f.time(p.start)} bis ${f.time(p.end)}`,
     guide_state_live_now: "läuft gerade",
+    guide_state_new: "neu",
     guide_state_ended: "vorbei",
     guide_state_recording: "wird aufgenommen",
     guide_state_scheduled: "geplant",
@@ -308,6 +311,7 @@ export const guide = defineArea({
     guide_error_title: "Das Programm konnte nicht geladen werden",
 
     guide_badge_live_now: "Läuft gerade",
+    guide_badge_new: "Neu",
     guide_started_ago: (p, f) =>
       `Vor ${minutes(p.agoMinutes, f)} gestartet · noch ${minutes(p.leftMinutes, f)}`,
     guide_sheet_missing: "Diese Sendung ist nicht mehr im Programm",

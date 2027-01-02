@@ -21,7 +21,7 @@ import { useIsLoading } from "~/ui/skeleton-state.ts";
 import { cn } from "~/ui/utils.ts";
 import { cellLabel } from "./labels.ts";
 import { nextAfter, programmeAt } from "./model.ts";
-import { MarkDot } from "./timeline-grid.tsx";
+import { MarkDot, NewWord } from "./timeline-grid.tsx";
 
 /** One channel in the Channels view: what is on at the chosen time and what comes next. */
 export interface ChannelSlotRow {
@@ -199,13 +199,16 @@ function ChannelRow({
           ) : undefined}
         </Sk>
         <Sk className="block truncate text-[12.5px] text-fg-3 tabular-nums" chars={22}>
-          {current
-            ? isNow
-              ? m.guide_until_left({ end: new Date(epochMs(current.end)), leftMinutes: left })
-              : current.subtitle
-                ? `${formatTimeRange(epochMs(current.start), epochMs(current.end))} · ${current.subtitle}`
-                : formatTimeRange(epochMs(current.start), epochMs(current.end))
-            : undefined}
+          {current ? (
+            <>
+              {current.isNew ? <NewWord /> : null}
+              {isNow
+                ? m.guide_until_left({ end: new Date(epochMs(current.end)), leftMinutes: left })
+                : current.subtitle
+                  ? `${formatTimeRange(epochMs(current.start), epochMs(current.end))} · ${current.subtitle}`
+                  : formatTimeRange(epochMs(current.start), epochMs(current.end))}
+            </>
+          ) : undefined}
         </Sk>
         <span
           className={cn("h-[3px] overflow-hidden rounded-[2px] bg-line-2", !isNow && "invisible")}
@@ -230,6 +233,7 @@ function ChannelRow({
               <b className="mr-2 font-semibold text-fg-3 tabular-nums md:hidden">
                 {formatClock(epochMs(next.start))}
               </b>
+              {next.isNew ? <NewWord className="md:hidden" /> : null}
               {nextMark ? (
                 <MarkDot state={nextMark.state} className="mr-2 inline-block align-middle" />
               ) : null}
@@ -238,12 +242,15 @@ function ChannelRow({
           ) : undefined}
         </Sk>
         <Sk className="hidden truncate text-[12.5px] text-fg-3 tabular-nums md:block" chars={18}>
-          {next
-            ? m.guide_next_range({
+          {next ? (
+            <>
+              {next.isNew ? <NewWord /> : null}
+              {m.guide_next_range({
                 start: new Date(epochMs(next.start)),
                 end: new Date(epochMs(next.end)),
-              })
-            : undefined}
+              })}
+            </>
+          ) : undefined}
         </Sk>
       </button>
       <div className="col-start-3 row-start-1 flex min-w-[84px] justify-end gap-1 md:justify-start">

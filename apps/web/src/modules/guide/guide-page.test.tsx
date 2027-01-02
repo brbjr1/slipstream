@@ -118,6 +118,15 @@ describe("guide from 768 px", () => {
     expect(tabbable).toEqual([race]);
   });
 
+  it("says which shows the guide marks as new, in the cell and its label", async () => {
+    harness = await mountGuide(<Harness />);
+    await harness.waitFor(() => expect(cells().length).toBeGreaterThan(20));
+    const fresh = cells().filter((cell) => cell.textContent?.includes("New · "));
+    expect(fresh.map((cell) => cell.getAttribute("aria-label"))).toEqual([
+      expect.stringMatching(/^Das Erste, Tatort, new, today, /u),
+    ]);
+  });
+
   it("moves between programmes with the arrow keys, keeping the time across rows", async () => {
     harness = await mountGuide(<Harness />);
     const { waitFor, key } = harness;

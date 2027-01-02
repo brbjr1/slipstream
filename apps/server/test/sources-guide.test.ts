@@ -728,6 +728,16 @@ describe("rules and recordings", () => {
     expect(
       after.matches.filter((match) => match.skip === undefined).map((match) => match.programme.id),
     ).toEqual([marked]);
+    // The guide's entries carry the mark too, and only where it is set.
+    const { start, end } = after.matches[1]!.programme;
+    const entries = (
+      await admin.request(
+        "GET",
+        `/api/guide?from=${encodeURIComponent(start)}&to=${encodeURIComponent(end)}`,
+      )
+    ).json as Array<{ id: string; isNew?: boolean }>;
+    expect(entries.length).toBeGreaterThan(1);
+    expect(entries.filter((entry) => "isNew" in entry).map((entry) => entry.id)).toEqual([marked]);
     await mark(false);
   });
 

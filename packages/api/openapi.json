@@ -13680,6 +13680,9 @@
           },
           "live": {
             "type": "boolean"
+          },
+          "isNew": {
+            "type": "boolean"
           }
         },
         "required": [

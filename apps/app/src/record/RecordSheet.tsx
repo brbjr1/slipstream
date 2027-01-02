@@ -26,6 +26,7 @@ import { useRemind } from "../session/remind-context.ts";
 import { useSession } from "../session/session-context.ts";
 import { useTheme } from "../theme/theme.ts";
 import { Artwork } from "../ui/Artwork.tsx";
+import { Chip } from "../ui/Chip.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { TOAST_ACTION_MILLIS, useToast } from "../ui/toast.ts";
 import { useNow } from "../ui/use-now.ts";
@@ -388,9 +389,12 @@ export const RecordSheet = ({
           <Artwork subject={details.data} logoHeight={3 * em} />
         </View>
       )}
-      <Text style={textStyle}>
-        {`${channelName} · ${f.day(start)} · ${f.timeRange(start, new Date(sheet.end))}`}
-      </Text>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 0.6 * em }}>
+        {programme.isNew === true ? <Chip label={m.guide_badge_new()} tone="outline" /> : null}
+        <Text style={[textStyle, { flexShrink: 1 }]}>
+          {`${channelName} · ${f.day(start)} · ${f.timeRange(start, new Date(sheet.end))}`}
+        </Text>
+      </View>
       <Text
         numberOfLines={2}
         style={{ fontFamily: fonts.fUiSemiBold, fontSize: 1.6 * em, color: colors.fg }}

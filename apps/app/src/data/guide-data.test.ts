@@ -190,6 +190,10 @@ describe("buildGuide", () => {
     expect(cellLabel({ title: "Tatort", already: undefined })).toBe("Tatort");
   });
 
+  it("says new in the cell's label", () => {
+    expect(cellLabel({ title: "Tatort", isNew: true, already: undefined })).toBe("Tatort, new");
+  });
+
   it("keeps the guide entry for the record sheet", () => {
     const { guide } = buildGuide(channels, programmes, noMarks);
     const ard = guide.channels.find((row) => row.id === "ard");

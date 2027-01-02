@@ -659,6 +659,14 @@ const markRing: Record<MarkState, string> = {
   repeat: "",
 };
 
+/** "New ·" before a time: the guide marks the airing as new or a premiere. */
+export const NewWord = ({ className }: { className?: string }) => (
+  <span className={className}>
+    <b className="font-semibold text-brand-fg">{m.guide_badge_new()}</b>
+    {" · "}
+  </span>
+);
+
 /**
  * The 8 px marker before a title: red pulsing, amber ring, orange, or a neutral check for an
  * episode the viewer already has. The check is drawn over the same 8 px slot, so a cell keeps
@@ -843,6 +851,7 @@ const GridCell = memo(function GridCell({
           cell.size === "tiny" && "hidden",
         )}
       >
+        {programme.isNew ? <NewWord /> : null}
         {programme.subtitle ? `${range} · ${programme.subtitle}` : range}
       </span>
     </button>
