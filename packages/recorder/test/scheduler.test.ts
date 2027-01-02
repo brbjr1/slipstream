@@ -72,6 +72,41 @@ describe("Scheduler", () => {
     }),
   );
 
+  it.effect("starts and ends recordings while planning fails, and plans again soon after", () =>
+    Effect.gen(function* () {
+      let broken = false;
+      const { harness, layer } = yield* makeHarness({
+        programmes: [race],
+        scheduler: {
+          horizonMs: Effect.suspend(() =>
+            broken ? Effect.die("the rule is gone") : Effect.succeed(8 * DAY),
+          ),
+        },
+      });
+      yield* Effect.gen(function* () {
+        const scheduler = yield* Scheduler;
+        yield* advance(0.1);
+        yield* scheduler.recordRange({
+          channelId: daserste,
+          title: "Boxengasse",
+          start: at(5),
+          end: at(15),
+          ownerId: alice,
+        });
+        broken = true;
+        yield* harness.rules.replace([f1]);
+        yield* advance(6);
+        assert.strictEqual((yield* only).state, "recording");
+        yield* advance(10);
+        assert.strictEqual((yield* only).state, "completed");
+
+        broken = false;
+        yield* advance(0.2);
+        assert.strictEqual((yield* byTitle(race.title))?.state, "scheduled");
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
   it.effect("records a rule match from start minus padding to end plus padding", () =>
     Effect.gen(function* () {
       const { harness, layer } = yield* makeHarness({
