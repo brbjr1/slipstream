@@ -184,6 +184,24 @@ describe("Right now", () => {
     expect(document.activeElement?.querySelector("#now-recordings")).not.toBeNull();
   });
 
+  it("names a paused show that is kept, and says what Stop does", async () => {
+    const view = await openWatching();
+    view.server.data.watching.splice(0, 1, {
+      _tag: "Watching",
+      channelId: ChannelId.make("arte"),
+      playbackSessionId: PlaybackSessionId.make("kept:1"),
+      since,
+      userId: kimId,
+      paused: { title: "Runaway Bride", until: DateTime.makeUnsafe(Date.now() + 60_000) },
+    });
+    await view.client.invalidateQueries();
+    await view.waitFor(() =>
+      expect(view.text()).toMatch(/Kim · paused: Runaway Bride · channel runs until /u),
+    );
+    await view.click(button("Stop arte for Kim"));
+    await view.waitFor(() => expect(view.text()).toContain("Stop keeping Runaway Bride for Kim?"));
+  });
+
   it("shows who plays a recording", async () => {
     const view = await openRightNow();
     await view.waitFor(() => expect(view.text()).toContain("Nobody"));

@@ -272,6 +272,8 @@ export interface LiveSession {
   readonly channelId: string;
   readonly createdAt: number;
   readonly deviceName: string | undefined;
+  /** A kept show holding the channel, with nobody watching; the channel runs to `toMs`. */
+  readonly kept?: { readonly title: string | undefined; readonly toMs: number };
 }
 
 /** One source a channel can be watched from, with its stream budget. */

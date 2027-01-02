@@ -9413,6 +9413,21 @@
               },
               "deviceName": {
                 "type": "string"
+              },
+              "paused": {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string"
+                  },
+                  "until": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "until"
+                ],
+                "additionalProperties": false
               }
             },
             "required": [

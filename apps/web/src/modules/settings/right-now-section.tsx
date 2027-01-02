@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import type { Instant } from "@slipstream/domain";
+import { epochMs, type Instant } from "@slipstream/domain";
 import { conversionText, encoderText, formatters, m } from "@slipstream/i18n";
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import { useQueries } from "~/api/hooks.ts";
@@ -28,6 +28,7 @@ function ViewerLine({
   channel,
   name,
   line,
+  question,
   note,
   busy,
   onStop,
@@ -36,6 +37,7 @@ function ViewerLine({
   channel: string;
   name: string;
   line: string;
+  question: string;
   note: string | undefined;
   busy: boolean;
   onStop: () => void;
@@ -55,10 +57,7 @@ function ViewerLine({
     [page],
   );
   return (
-    <UseLine
-      line={confirming ? m.now_stop_question({ channel, name }) : line}
-      note={confirming ? undefined : note}
-    >
+    <UseLine line={confirming ? question : line} note={confirming ? undefined : note}>
       {confirming ? (
         <span key="confirm" className="flex gap-2">
           <Button size="sm" variant="danger" autoFocus busy={busy} onClick={onStop}>
@@ -230,7 +229,22 @@ export function RightNowSection({ children }: { children?: ReactNode }) {
                               key={viewer.sessionId}
                               channel={channel}
                               name={name}
-                              line={viewerLine(name, viewer.device, viewer.since)}
+                              line={
+                                viewer.paused === undefined
+                                  ? viewerLine(name, viewer.device, viewer.since)
+                                  : `${name} · ${m.now_paused({
+                                      title: viewer.paused.title,
+                                      until: new Date(epochMs(viewer.paused.until)),
+                                    })}`
+                              }
+                              question={
+                                viewer.paused === undefined
+                                  ? m.now_stop_question({ channel, name })
+                                  : m.now_paused_stop_question({
+                                      title: viewer.paused.title ?? channel,
+                                      name,
+                                    })
+                              }
                               note={conversionOf(viewer.sessionId)}
                               page={pageRef}
                               busy={stop.isPending && stop.variables === viewer.sessionId}

@@ -28,6 +28,13 @@ export const StreamUse = Schema.TaggedUnion({
     userId: Schema.optionalKey(UserId),
     /** "Kitchen Shield", "Pixel 9"; absent for browsers without a device name. */
     deviceName: Schema.optionalKey(Schema.String),
+    /**
+     * Nobody watches: this is a paused show, whose channel runs `until` it has ended. The title
+     * is absent without one in the guide, and like `userId`.
+     */
+    paused: Schema.optionalKey(
+      Schema.Struct({ title: Schema.optionalKey(Schema.String), until: Instant }),
+    ),
   },
 }).annotate({ identifier: "StreamUse" });
 export type StreamUse = typeof StreamUse.Type;

@@ -24,6 +24,8 @@ export interface StreamRow {
     readonly name: string | undefined;
     readonly device: string | undefined;
     readonly since: Instant;
+    /** A paused show kept for them: nobody watches. */
+    readonly paused: { readonly title?: string; readonly until: Instant } | undefined;
   }[];
   readonly recordings: readonly {
     readonly id: RecordingId;
@@ -80,6 +82,7 @@ export const sourceBlocks = (input: {
                     name: use.userId === undefined ? undefined : profiles.get(use.userId),
                     device: use.deviceName,
                     since: use.since,
+                    paused: use.paused,
                   },
                 ]
               : [],

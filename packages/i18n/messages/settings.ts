@@ -142,6 +142,10 @@ export const settings = defineArea({
         ? "no reconnects"
         : f.plural(p.count, { one: "# reconnect", other: "# reconnects" }),
     now_kept_ready: "Kept ready, nobody is watching",
+    now_paused: (p: { title?: string | undefined; until: Date }, f: F) =>
+      `${p.title === undefined ? "paused show" : `paused: ${p.title}`} · channel runs until ${f.time(p.until)}`,
+    now_paused_stop_question: (p: { title: string; name: string }) =>
+      `Stop keeping ${p.title} for ${p.name}?`,
     now_starting: (p: { count: number }, f: F) =>
       f.plural(p.count, { one: "# stream starting", other: "# streams starting" }),
     now_nothing: "Nothing running",
@@ -483,6 +487,9 @@ export const settings = defineArea({
         ? "keine Unterbrechung"
         : f.plural(p.count, { one: "# Unterbrechung", other: "# Unterbrechungen" }),
     now_kept_ready: "Bereitgehalten, niemand schaut zu",
+    now_paused: (p, f) =>
+      `${p.title === undefined ? "pausierte Sendung" : `pausiert: ${p.title}`} · Sender läuft bis ${f.time(p.until)}`,
+    now_paused_stop_question: (p) => `${p.title} nicht mehr für ${p.name} aufheben?`,
     now_starting: (p, f) =>
       f.plural(p.count, { one: "# Stream startet", other: "# Streams starten" }),
     now_nothing: "Nichts aktiv",
@@ -718,6 +725,8 @@ export const settings = defineArea({
     now_recording: { title: "Tatort" },
     now_reconnects: { count: 1 },
     now_starting: { count: 1 },
+    now_paused: { title: "Tatort", until: sampleStart },
+    now_paused_stop_question: { title: "Tatort", name: "Kim" },
     now_stop_named: { channel: "arte", name: "Kim" },
     now_stop_question: { channel: "arte", name: "Kim" },
     now_stopped: { channel: "arte", name: "Kim" },

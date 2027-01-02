@@ -93,6 +93,7 @@ describe("streamOverview", () => {
             channelId: "b",
             createdAt: 6000,
             deviceName: undefined,
+            kept: { title: "Tatort", toMs: 9000 },
           },
         ],
       ]),
@@ -126,6 +127,8 @@ describe("streamOverview", () => {
         channelId: "b",
         playbackSessionId: "b-live-0",
         since: DateTime.makeUnsafe(6000),
+        // What someone else paused is theirs, like their name.
+        paused: { until: DateTime.makeUnsafe(9000) },
       },
     ]);
   });

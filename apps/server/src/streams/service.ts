@@ -99,6 +99,16 @@ export const streamOverview = (input: {
             since: toInstant(session.createdAt),
             ...(input.showUser(session.userId) ? { userId: UserId.make(session.userId) } : {}),
             ...(session.deviceName === undefined ? {} : { deviceName: session.deviceName }),
+            ...(session.kept === undefined
+              ? {}
+              : {
+                  paused: {
+                    ...(session.kept.title !== undefined && input.showUser(session.userId)
+                      ? { title: session.kept.title }
+                      : {}),
+                    until: toInstant(session.kept.toMs),
+                  },
+                }),
           },
         ];
       });

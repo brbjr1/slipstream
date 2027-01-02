@@ -308,6 +308,7 @@ const makeKeptShows = Effect.gen(function* () {
             channelId: row.channelId,
             createdAt: row.pausedAt,
             deviceName: undefined,
+            kept: { title: row.title ?? undefined, toMs: row.toMs },
           })),
         ),
         Effect.orDie,

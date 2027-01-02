@@ -17,6 +17,7 @@ import {
   putKept,
 } from "../src/kept/store.ts";
 import { Db } from "../src/db/client.ts";
+import { KeptShows } from "../src/kept/service.ts";
 import { Playback } from "../src/playback/service.ts";
 import { Recorder } from "../src/recorder/engine.ts";
 import { Browser, startTestServer, type TestServer } from "./harness.ts";
@@ -343,6 +344,14 @@ describe("keeping a paused show", () => {
 });
 
 describe("a profile's limits", () => {
+  it("is named in the streams, with the time its channel runs to", async () => {
+    const { server, admin, now, pause } = await setUp();
+    const { kept } = await pause(admin, now - 40 * MINUTE);
+    const [held] = await server.run(server.service(KeptShows).holders);
+    expect(held).toMatchObject({ id: `kept:${kept.id}`, kept: { title: "The match" } });
+    expect(held?.kept?.toMs).toBe(now - 20 * MINUTE);
+  });
+
   it("hides what reaches further back than live TV once only some recordings are allowed", async () => {
     const { server, admin, now, noGuide, pause, profile } = await setUp();
     const { id, client } = await profile();
