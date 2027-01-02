@@ -41,9 +41,11 @@ export interface StreamMemory {
   stored: ReadonlyArray<StoredPiece>;
   /** When the last of them ended (epoch ms). */
   endMs: number;
+  /** How long a run must have lasted before a stuck clock ends it. */
+  clockWaitMs: number;
 }
 
-export const newStreamMemory = (): StreamMemory => ({ stored: [], endMs: 0 });
+export const newStreamMemory = (): StreamMemory => ({ stored: [], endMs: 0, clockWaitMs: 0 });
 
 /** Adds a stored segment and forgets those too old to come again. */
 export const remember = (memory: StreamMemory, piece: StoredPiece, endMs: number) => {

@@ -53,6 +53,7 @@ import {
   startRun,
   type IndexState,
 } from "./segment-index.ts";
+import { stuckClock } from "./stuck-clock.ts";
 
 /** What to capture and where. */
 export interface CaptureOptions extends InputOptions {
@@ -192,9 +193,11 @@ const runOnce = (ctx: RunContext): Effect.Effect<RunOutcome, never, Scope.Scope>
       lastSegmentAt: startedAtMs,
       listOffset: 0,
       listCarry: "",
+      stuck: false,
       /** What the run sends again; null once it is past that, undefined before the first segment. */
       repeat: undefined as Repeat | null | undefined,
     };
+    const clockStuck = stuckClock(memory, startedAtMs);
     const runRecord = (
       ended: Pick<CaptureRun, "endedAtMs" | "endReason" | "exitCode"> | null,
     ): CaptureRun => ({
@@ -269,6 +272,9 @@ const runOnce = (ctx: RunContext): Effect.Effect<RunOutcome, never, Scope.Scope>
           summary = summarizeInput(summary, log.message, program);
           if (before !== "done" && summary.phase === "done") {
             yield* emit({ _tag: "StreamDetected", runId, info: summary.info });
+          }
+          if (log.message.startsWith("timestamp discontinuity")) {
+            live.stuck ||= clockStuck(yield* Clock.currentTimeMillis);
           }
           const level = LOG_LEVELS[log.level];
           if (!level) return;
@@ -362,7 +368,7 @@ const runOnce = (ctx: RunContext): Effect.Effect<RunOutcome, never, Scope.Scope>
           return [result, result.state] as const;
         });
         const { startMs, durationMs } = indexed.segment;
-        if (summary.clock !== undefined) {
+        if (summary.clock !== undefined && !live.stuck) {
           const path = join(options.directory, entry.file);
           const { startSec, endSec } = entry;
           remember(memory, { path, clock: summary.clock, startSec, endSec }, startMs + durationMs);
@@ -389,6 +395,7 @@ const runOnce = (ctx: RunContext): Effect.Effect<RunOutcome, never, Scope.Scope>
       while (true) {
         yield* Effect.sleep(Duration.millis(pollIntervalMs));
         yield* drainList;
+        if (live.stuck) return;
         const now = yield* Clock.currentTimeMillis;
         if (now - live.lastSegmentAt > stallTimeoutMs) return;
       }
@@ -399,6 +406,7 @@ const runOnce = (ctx: RunContext): Effect.Effect<RunOutcome, never, Scope.Scope>
       Effect.as(watch, { stalled: true as const, exit: null }),
     );
     if (ended.stalled) {
+      if (live.stuck) live.lastError = "the stream's clock jumps back and forth";
       live.lastError ??= `no new segment for ${Math.round(stallTimeoutMs / 1000)} s`;
       return { run: yield* finish("stalled", null), cleanExit: false };
     }

@@ -119,8 +119,9 @@ one rung's media playlist in it (`original`, or a conversion variant such as `co
   when scheduling. A provider that goes on counting a closed stream for a while
   (`SLIPSTREAM_STREAM_FREE_SECONDS`) is given that time before the next one opens.
 - **Video sent again is stored once.** After a reconnect many providers send the last 20 to 45
-  seconds again. Segments whose pictures are stored already, at the same time of the provider's
-  clock, are dropped, and the first new one starts at a key frame.
+  seconds again. Pictures that are stored already are left out up to the first that is not.
+- **A stuck clock ends the run.** A stream that sends one moment over and over is opened again,
+  after a longer wait each time it happens.
 - **Live TV waits for its viewers.** A live viewer counts as gone after 60 s without fetching
   anything. The channel then keeps running for a while (Settings › Recording › Live TV: 10
   minutes by default, up to an hour, or until the programme on air ends, at most 4 hours), so a

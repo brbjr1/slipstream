@@ -1,6 +1,6 @@
 /**
  * Real ffmpeg against a provider that serves parts of one broadcast, a part per connection, with
- * the broadcast's own clock: it breaks off and sends old video again.
+ * the broadcast's own clock: it breaks off, sends old video again, and repeats one moment.
  */
 import { spawnSync } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -48,6 +48,8 @@ interface Part {
   /** Seconds of the broadcast, one stretch after the other. */
   readonly send: ReadonlyArray<readonly [from: number, to: number]>;
   readonly of?: () => Buffer;
+  /** Then the last stretch comes again and again, and the connection stays open. */
+  readonly stuck?: boolean;
 }
 
 /** Serves `parts`, one per connection, then refuses. */
@@ -66,7 +68,13 @@ const provider = (parts: ReadonlyArray<Part>) =>
         const at = (sec: number) => Math.floor(((sec / SECONDS) * data.length) / 188) * 188;
         response.writeHead(200, { "content-type": "video/mp2t" });
         const stretches = part.send.map(([from, to]) => data.subarray(at(from), at(to)));
-        response.write(Buffer.concat(stretches), () => response.destroy());
+        if (part.stuck !== true) {
+          response.write(Buffer.concat(stretches), () => response.destroy());
+          return;
+        }
+        response.write(stretches[0]);
+        const again = setInterval(() => response.write(Buffer.concat(stretches)), 200);
+        response.on("close", () => clearInterval(again));
       });
       await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
       return { server, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/live.ts` };
@@ -220,6 +228,28 @@ describe.skipIf(!hasFfmpeg)(
           ]);
           const { files } = yield* capture(url, "restarted");
           expect(files.flatMap(pictures).length).toBeGreaterThan(24 * 25);
+        }),
+      ));
+
+    it("starts again when the clock jumps back and forth", () =>
+      live(
+        Effect.gen(function* () {
+          const { url } = yield* provider([
+            {
+              send: [
+                [0, 2],
+                [18, 18.5],
+              ],
+              stuck: true,
+            },
+            { send: [[20, 24]] },
+          ]);
+          const started = Date.now();
+          const { events } = yield* capture(url, "stuck");
+          const [stuck] = events.flatMap((e) => (e._tag === "RunEnded" ? [e.run] : []));
+          expect(stuck?.lastError).toContain("clock");
+          // Long before the 20 seconds after which a silent stream is given up.
+          expect(Date.now() - started).toBeLessThan(15_000);
         }),
       ));
   },
