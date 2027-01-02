@@ -1,4 +1,4 @@
-import { accessNames, isRestricted, ownAccess, summariseAccess } from "@slipstream/domain";
+import { accessNames, isRestricted, summariseAccess } from "@slipstream/domain";
 import { m, profileLine } from "@slipstream/i18n";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
@@ -119,10 +119,10 @@ export const PhoneYourProfile = () => {
   const profile = mine.data;
   const line = profileLine({
     admin: profile.role === "admin",
-    restricted: isRestricted(ownAccess(profile.access)),
+    restricted: isRestricted(profile.access),
     // Only admins may list the sources.
     access: summariseAccess(
-      ownAccess(profile.access),
+      profile.access,
       accessNames(lists.channels, lists.collections, {
         list: [],
         unknown: m.access_sources_chosen(),

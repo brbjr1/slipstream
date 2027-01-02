@@ -25,6 +25,7 @@ import {
   type GuestInvite,
   InviteId,
   inviteLifetimeMillis,
+  ownAccess,
   type User,
   UserId,
 } from "@slipstream/domain";
@@ -230,7 +231,7 @@ const makeGuests = Effect.gen(function* () {
         name: row.name,
         invitedBy: inviter?.displayName ?? row.name,
         ...opt("expiresAt", row.expiresAt === null ? null : toInstant(row.expiresAt)),
-        access: row.access,
+        access: ownAccess(row.access),
       } satisfies InvitePreview;
     });
 

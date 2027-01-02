@@ -186,6 +186,35 @@ describe("a profile with channel groups", () => {
     expect(await seen(browser)).toHaveLength(channels.length);
   });
 
+  it("tells nobody but an admin which groups they are kept from", async () => {
+    const access = { groups: ["Kids"], exceptGroups: ["Adult"], mayRecord: true };
+    const { browser, id } = await profile("liv", access);
+    const answers = [
+      await browser.request("GET", "/api/profiles/me"),
+      await browser.request("GET", "/api/profiles"),
+      await browser.request("PATCH", `/api/profiles/${id}`, { avatarTone: "amber" }),
+    ];
+    for (const answer of answers) {
+      expect(answer.status).toBe(200);
+      expect(answer.text).toContain("Kids");
+      expect(answer.text).not.toContain("Adult");
+    }
+    expect(await accessOf(id)).toEqual(access);
+
+    const invite = await admin.request("POST", "/api/guests/invites", {
+      name: "Gast",
+      access,
+      expiry: "sevenDays",
+    });
+    expect(invite.status).toBe(200);
+    expect(invite.text).toContain("Adult");
+    const token = new URL((invite.json as { url: string }).url).searchParams.get("token");
+    const shown = await new Browser(server.url).request("POST", "/api/invites/lookup", { token });
+    expect(shown.status).toBe(200);
+    expect(shown.text).toContain("Kids");
+    expect(shown.text).not.toContain("Adult");
+  });
+
   it("never limits an admin", async () => {
     const { browser, id } = await profile("ben", { exceptGroups: ["Adult"], mayRecord: true });
     expect((await admin.request("PATCH", `/api/profiles/${id}`, { role: "admin" })).status).toBe(

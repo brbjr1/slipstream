@@ -30,6 +30,7 @@ import {
 import {
   accessToStore,
   type AccessPolicy,
+  ownAccess,
   type PinChange,
   type Profile,
   type User,
@@ -78,7 +79,7 @@ export const NO_PASSWORD = "!";
 /** The username of a profile that has no sign-in. */
 const placeholderUsername = (userId: string) => `profile-${userId}`;
 
-/** A user row as the household sees it. */
+/** A user row as an admin sees it. */
 export const toProfile = (row: UserRow): Profile => {
   // Guests are never admins (a row saying otherwise does not make them one).
   const role = row.kind === "guest" ? "user" : row.role;
@@ -93,6 +94,12 @@ export const toProfile = (row: UserRow): Profile => {
     ...(row.guideFilters === null ? {} : { guideFilters: row.guideFilters }),
     createdAt: toInstant(row.createdAt),
   };
+};
+
+/** A user row as `actor` may see it: only an admin is told which groups someone is kept from. */
+const profileFor = (actor: User, row: UserRow): Profile => {
+  const profile = toProfile(row);
+  return actor.role === "admin" ? profile : { ...profile, access: ownAccess(profile.access) };
 };
 
 /**
@@ -222,7 +229,7 @@ const makeProfiles = Effect.gen(function* () {
         .orderBy(users.createdAt)
         .pipe(Effect.orDie);
       return rows.map((row) => ({
-        ...toProfile(row),
+        ...profileFor(actor, row),
         ...(actor.role === "admin" && row.passwordHash !== NO_PASSWORD
           ? { username: row.username }
           : {}),
@@ -233,7 +240,7 @@ const makeProfiles = Effect.gen(function* () {
     Effect.gen(function* () {
       const row = yield* findRow(actor.id).pipe(Effect.orDie);
       // A household device acts without admin rights; `me` says so.
-      return { ...toProfile({ ...row, role: actor.role }) } satisfies Profile;
+      return profileFor(actor, { ...row, role: actor.role });
     });
 
   const create = Effect.fn("Profiles.create")(function* (actor: User, input: ProfileInput) {
@@ -394,7 +401,7 @@ const makeProfiles = Effect.gen(function* () {
       // A new role or access changes what the person may see and record, and their guide repeats.
       if (patch.role !== undefined || patch.access !== undefined) yield* replan;
     }
-    return toProfile({ ...row, ...changes });
+    return profileFor(actor, { ...row, ...changes });
   });
 
   const remove = Effect.fn("Profiles.remove")(function* (actor: User, userId: string) {
