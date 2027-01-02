@@ -860,12 +860,6 @@ const makeSources = Effect.gen(function* () {
       }),
     create,
     update,
-    remove: (actor: User, sourceId: string) =>
-      Effect.gen(function* () {
-        yield* requireAdmin(actor);
-        yield* findRow(sourceId);
-        yield* write.delete(sources).where(eq(sources.id, sourceId)).pipe(Effect.orDie);
-      }),
     refresh: (actor: User, sourceId: string) =>
       Effect.gen(function* () {
         yield* requireAdmin(actor);

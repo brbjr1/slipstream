@@ -67,6 +67,10 @@
   font-weight: 650;
   letter-spacing: -0.02em;
 }
+/* What is brought into view stops above the action row, which covers the end of the body. */
+.dialog:has(> .dialog-footer) {
+  scroll-padding-bottom: calc(92px + var(--safe-b));
+}
 /* The action row stays on screen while the dialog body scrolls. */
 .dialog-footer {
   position: sticky;

@@ -72,11 +72,12 @@ export function AccessOptions({
 }
 
 /**
- * Removing a profile or guest from its own form: a quiet button, then the question in place
+ * Removing a profile, guest or source from its own form: a quiet button, then the question in place
  * ("Remove Anna? …") with the removal and Cancel.
  */
 export function RemoveConfirm({
   name,
+  question = m.users_remove_confirm({ name }),
   label,
   confirmLabel,
   busy,
@@ -84,6 +85,8 @@ export function RemoveConfirm({
   onRemove,
 }: {
   name: string;
+  /** What goes, where it is more than the name. */
+  question?: string;
   /** The quiet button that asks. */
   label: string;
   /** The button that removes. */
@@ -97,7 +100,7 @@ export function RemoveConfirm({
     <div className="flex flex-wrap items-center gap-2 border-t border-line pt-4">
       {asking ? (
         <>
-          <p className="mr-auto text-[14px] text-fg-2">{m.users_remove_confirm({ name })}</p>
+          <p className="mr-auto text-[14px] text-fg-2">{question}</p>
           <Button size="sm" variant="danger" busy={busy} autoFocus onClick={onRemove}>
             {confirmLabel}
           </Button>

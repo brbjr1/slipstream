@@ -52,6 +52,7 @@ export const keys = {
     ["collections", "similar", collectionId, recordingId] as const,
   sources: ["sources"] as const,
   sourceStreams: (id: SourceId) => ["sources", "streams", id] as const,
+  sourceRemovePreview: (id: SourceId) => ["sources", "remove", id] as const,
   sourceFiles: ["sources", "files"] as const,
   captures: ["captures"] as const,
   devices: ["devices"] as const,
@@ -233,6 +234,14 @@ export const createQueries = (api: Api) => ({
       queryKey: keys.sourceStreams(id),
       queryFn: () =>
         api.call((client) => client.sources.streams({ params: { sourceId: id }, query: {} })),
+    }),
+  /** What deleting a source takes with it. */
+  sourceRemovePreview: (id: SourceId) =>
+    queryOptions({
+      queryKey: keys.sourceRemovePreview(id),
+      queryFn: () =>
+        api.call((client) => client.sources.removePreview({ params: { sourceId: id } })),
+      staleTime: 0,
     }),
   devices: () =>
     queryOptions({

@@ -65,6 +65,22 @@ export const sourcesGroup = (ctx: MockContext) => {
           (a.group ?? "\uffff").localeCompare(b.group ?? "\uffff") || a.name.localeCompare(b.name),
       );
 
+  /** The channels with streams of this source and of no other. */
+  const carriedOnlyBy = (id: SourceId): ReadonlySet<ChannelId> => {
+    const own = new Set(ofSource(id).map((stream) => stream.id));
+    return new Set(
+      [...lineup().links].flatMap(([channelId, streams]) =>
+        streams.length > 0 && streams.every((stream) => own.has(stream)) ? [channelId] : [],
+      ),
+    );
+  };
+  const scheduledOn = (ids: ReadonlySet<ChannelId>) =>
+    new Set(
+      data.recordings.flatMap((r) =>
+        ids.has(r.channelId) && r.state === "scheduled" ? [r.id] : [],
+      ),
+    );
+
   return HttpApiBuilder.group(SlipstreamApi, "sources", (handlers) =>
     handlers
       .handle("list", () => Effect.sync(() => data.sources.map(viewSource)))
@@ -131,7 +147,29 @@ export const sourcesGroup = (ctx: MockContext) => {
           return viewSource(updated);
         }),
       )
-      .handle("remove", () => notInMock)
+      .handle("removePreview", ({ params }) =>
+        Effect.gen(function* () {
+          yield* requireAdmin;
+          yield* findSource(params.sourceId);
+          const ids = carriedOnlyBy(params.sourceId);
+          return { channels: ids.size, scheduledRecordings: scheduledOn(ids).size };
+        }),
+      )
+      .handle("remove", ({ params }) =>
+        Effect.gen(function* () {
+          yield* requireAdmin;
+          yield* findSource(params.sourceId);
+          const ids = carriedOnlyBy(params.sourceId);
+          const cancelled = scheduledOn(ids);
+          data.recordings = data.recordings.map((r) =>
+            cancelled.has(r.id) ? { ...r, state: "cancelled" } : r,
+          );
+          data.channels = data.channels.filter((channel) => !ids.has(channel.id));
+          for (const id of ids) lineup().links.delete(id);
+          data.streams = data.streams.filter((stream) => stream.sourceId !== params.sourceId);
+          data.sources = data.sources.filter((source) => source.id !== params.sourceId);
+        }),
+      )
       .handle("refresh", ({ params }) =>
         Effect.gen(function* () {
           const source = yield* findSource(params.sourceId);

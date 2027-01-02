@@ -127,6 +127,8 @@ const DevicesHandlers = HttpApiBuilder.group(SlipstreamApi, "devices", (handlers
 const SourcesHandlers = HttpApiBuilder.group(SlipstreamApi, "sources", (handlers) =>
   Effect.gen(function* () {
     const sources = yield* Sources;
+    // Its channels go with a source, so the lineup's service deletes it.
+    const channels = yield* Channels;
     const withUser = CurrentUser;
     return handlers.handleAll({
       // Sources are admin-only; for everyone else the list is simply empty.
@@ -140,7 +142,9 @@ const SourcesHandlers = HttpApiBuilder.group(SlipstreamApi, "sources", (handlers
       update: ({ params, payload }) =>
         Effect.flatMap(withUser, (user) => sources.update(user, params.sourceId, payload)),
       remove: ({ params }) =>
-        Effect.flatMap(withUser, (user) => sources.remove(user, params.sourceId)),
+        Effect.flatMap(withUser, (user) => channels.removeSource(user, params.sourceId)),
+      removePreview: ({ params }) =>
+        Effect.flatMap(withUser, (user) => channels.removeSourcePreview(user, params.sourceId)),
       refresh: ({ params }) =>
         Effect.flatMap(withUser, (user) => sources.refresh(user, params.sourceId)),
       test: ({ payload }) => Effect.flatMap(withUser, (user) => sources.test(user, payload)),

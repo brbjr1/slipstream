@@ -19,6 +19,9 @@ export const sourceActions = {
     Effect.flatMap(Api, (api) => api.sources.update({ params: { sourceId }, payload: update })),
   deleteSource: (sourceId: SourceId) =>
     Effect.flatMap(Api, (api) => api.sources.remove({ params: { sourceId } })),
+  /** What deleting it takes with it. */
+  deletePreview: (sourceId: SourceId) =>
+    Effect.flatMap(Api, (api) => api.sources.removePreview({ params: { sourceId } })),
   refreshSource: (sourceId: SourceId) =>
     Effect.flatMap(Api, (api) => api.sources.refresh({ params: { sourceId } })),
   /** Fetches a new source's playlist and guide before anything is saved. */

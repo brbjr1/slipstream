@@ -110,6 +110,16 @@ export const SourceFiles = Schema.Struct({
 }).annotate({ identifier: "SourceFiles" });
 export type SourceFiles = typeof SourceFiles.Type;
 
+/**
+ * What deleting a source takes with it: the channels no other source carries, and every recording
+ * scheduled on those. A series recording is planned again where another channel airs it.
+ */
+export const SourceRemovePreview = Schema.Struct({
+  channels: Schema.Int,
+  scheduledRecordings: Schema.Int,
+}).annotate({ identifier: "SourceRemovePreview" });
+export type SourceRemovePreview = typeof SourceRemovePreview.Type;
+
 const params = { sourceId: SourceId };
 
 /** Sources: upstream providers (admin). Secrets go in and never come back out. */
@@ -129,6 +139,12 @@ export class SourcesGroup extends HttpApiGroup.make("sources")
       success: SourceView,
       error: [NotFound, InvalidInput, Forbidden],
     }),
+    HttpApiEndpoint.get("removePreview", "/:sourceId/remove/preview", {
+      params,
+      success: SourceRemovePreview,
+      error: [NotFound, Forbidden],
+    }),
+    /** Deletes the source and the channels no other source carries (`removePreview`). */
     HttpApiEndpoint.delete("remove", "/:sourceId", {
       params,
       success: HttpApiSchema.NoContent,

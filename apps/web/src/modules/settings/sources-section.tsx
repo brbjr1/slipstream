@@ -5,7 +5,7 @@ import { DateTime } from "effect";
 import { useRef, useState } from "react";
 import { useApi, useQueries } from "~/api/hooks.ts";
 import { shapes, useKept } from "~/api/shape-cache.ts";
-import { useRefreshSource, useUpdateSource } from "~/api/mutations.ts";
+import { useRefreshSource, useRemoveSource, useUpdateSource } from "~/api/mutations.ts";
 import { formatDuration } from "~/i18n/formats.ts";
 import { m, sourceKindText } from "@slipstream/i18n";
 import { Badge } from "~/ui/controls.tsx";
@@ -20,6 +20,7 @@ import { EmptyState } from "~/ui/states.tsx";
 import { toast } from "~/ui/toast-manager.ts";
 import { cn } from "~/ui/utils.ts";
 import { ResultNote } from "~/ui/result-note.tsx";
+import { RemoveConfirm } from "./access-options.tsx";
 import { SettingsSection } from "./parts.tsx";
 import { NeedsReview } from "./review/needs-review.tsx";
 import { SectionProblem } from "./section-problem.tsx";
@@ -211,6 +212,34 @@ function SourceCard({
   );
 }
 
+/** Deleting a source from its form, after saying which channels and recordings go with it. */
+function RemoveSource({ source, onDone }: { source: SourceView; onDone: () => void }) {
+  const preview = useQuery(useQueries().sourceRemovePreview(source.id));
+  const remove = useRemoveSource();
+  const { channels = 0, scheduledRecordings: recordings = 0 } = preview.data ?? {};
+  // Asked again once the source is gone, it fails too: only a first answer that never came counts.
+  if (preview.isLoadingError) return <SectionProblem error={preview.error} />;
+  return (
+    <RemoveConfirm
+      name={source.name}
+      question={`${m.source_delete_title({ name: source.name })} ${m.source_delete_text({ channels, recordings })}`}
+      label={m.source_delete()}
+      confirmLabel={m.action_delete()}
+      busy={remove.isPending}
+      disabled={preview.data === undefined}
+      onRemove={() =>
+        remove.mutate(source.id, {
+          onSuccess: () => {
+            toast({ title: m.toast_deleted_named({ name: source.name }) });
+            onDone();
+          },
+          onError: () => toast({ title: m.state_not_saved(), type: "error" }),
+        })
+      }
+    />
+  );
+}
+
 /**
  * `?dlg=source` (add) and `?dlg=source:<id>` (edit). A new source is read at once: a small
  * playlist's streams are channels by then ("25 channels added"); a big one opens the picker.
@@ -241,7 +270,11 @@ function SourceDialog({ sources }: { sources: readonly SourceView[] }) {
     });
   const firstField = useRef<HTMLInputElement | null>(null);
   const arg = binding.overlay?.arg;
-  const source = sources.find((candidate) => candidate.id === arg);
+  const listed = sources.find((candidate) => candidate.id === arg);
+  // Deleted here or elsewhere, it stays what this dialog is about: never the form of a new one.
+  const [last, setLast] = useState(listed);
+  if (listed !== undefined && listed !== last) setLast(listed);
+  const source = listed ?? (last?.id === arg ? last : undefined);
   return (
     <Dialog
       open={binding.open}
@@ -279,6 +312,11 @@ function SourceDialog({ sources }: { sources: readonly SourceView[] }) {
             if (source?.enabled === true) refresh.mutate(source.id);
           }}
         />
+        {source === undefined ? null : (
+          <div className="mt-5">
+            <RemoveSource source={source} onDone={() => void overlay.close()} />
+          </div>
+        )}
       </div>
     </Dialog>
   );

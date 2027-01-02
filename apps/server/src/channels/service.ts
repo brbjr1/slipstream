@@ -11,7 +11,7 @@
  * back to their source's pool and its recordings keep its name. One-off recordings still
  * scheduled on it are cancelled first: they would start with no stream.
  */
-import { and, asc, eq, gt, inArray, isNull, lte, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import { Clock, Context, Effect, Layer } from "effect";
 import {
   type ChannelInput,
@@ -61,6 +61,7 @@ import {
   users,
 } from "../db/schema.ts";
 import { loadViewer, requireChannel, seesChannel } from "../household/viewer.ts";
+import { makeReplan } from "../household/replan.ts";
 import { newId } from "../ids.ts";
 import { Recorder } from "../recorder/engine.ts";
 import { parseChannelNumber } from "../sources/mapping.ts";
@@ -161,10 +162,26 @@ const star = (db: Database | Transaction, actor: User, channelId: string, favour
       set: { favourite },
     });
 
+/** The channels only this source carries: with a stream of it and none of another. */
+const carriedOnlyBy = (db: Database | Transaction, sourceId: string) =>
+  db
+    .select({ id: channelStreams.channelId })
+    .from(channelStreams)
+    .innerJoin(sourceStreams, eq(sourceStreams.id, channelStreams.sourceStreamId))
+    .innerJoin(channels, eq(channels.id, channelStreams.channelId))
+    .where(liveChannel)
+    .groupBy(channelStreams.channelId)
+    .having(sql`min(${sourceStreams.sourceId} = ${sourceId}) = 1`)
+    .pipe(
+      Effect.map((rows) => rows.map((row) => row.id)),
+      Effect.orDie,
+    );
+
 const makeChannels = Effect.gen(function* () {
   const { write, read } = yield* Db;
   const sourcesService = yield* Sources;
   const recorder = yield* Recorder;
+  const replan = yield* makeReplan;
 
   /** A live channel's row; a removed one is `NotFound` like one that never was. */
   const findRow = (channelId: string) =>
@@ -340,12 +357,18 @@ const makeChannels = Effect.gen(function* () {
       )
       .pipe(Effect.orDie);
 
-  /** Cancels the scheduled one-offs on `ids`, then soft-removes the channels. */
-  const removeChannels = (ids: ReadonlyArray<string>) =>
+  /** Cancels the scheduled one-offs on `ids`. */
+  const cancelOneOffs = (ids: ReadonlyArray<string>) =>
     Effect.gen(function* () {
       for (const { id } of yield* scheduledOneOffs(ids)) {
         yield* recorder.stopAndSettle(RecordingId.make(id));
       }
+    });
+
+  /** Cancels the scheduled one-offs on `ids`, then soft-removes the channels. */
+  const removeChannels = (ids: ReadonlyArray<string>) =>
+    Effect.gen(function* () {
+      yield* cancelOneOffs(ids);
       const now = yield* Clock.currentTimeMillis;
       yield* write.transaction((tx) => softRemove(tx, ids, now)).pipe(Effect.orDie);
     });
@@ -473,6 +496,55 @@ const makeChannels = Effect.gen(function* () {
         const unique = [...new Set(ids)];
         yield* checkIds(unique, "ids");
         yield* removeChannels(unique);
+      }),
+    /** What deleting a source takes with it. */
+    removeSourcePreview: (actor: User, sourceId: string) =>
+      Effect.gen(function* () {
+        yield* requireAdmin(actor);
+        yield* sourcesService.get(actor, sourceId);
+        const ids = yield* carriedOnlyBy(read, sourceId);
+        // A channel that stays loses the guide only this source has, and its series with it.
+        const guideGone = read
+          .select({ id: guideChannels.xmltvId })
+          .from(guideChannels)
+          .groupBy(guideChannels.xmltvId)
+          .having(sql`min(${guideChannels.sourceId} = ${sourceId}) = 1`);
+        const scheduled = yield* read
+          .select({ id: recordings.id })
+          .from(recordings)
+          .innerJoin(channels, eq(channels.id, recordings.channelId))
+          .where(
+            and(
+              or(
+                inArray(recordings.channelId, ids),
+                and(isNotNull(recordings.ruleId), inArray(channels.guideChannelId, guideGone)),
+              ),
+              eq(recordings.state, "scheduled"),
+              isNull(recordings.hiddenAt),
+            ),
+          )
+          .pipe(Effect.orDie);
+        return { channels: ids.length, scheduledRecordings: scheduled.length };
+      }),
+    /** Deletes a source and the channels only it carries; then plans the series again. */
+    removeSource: (actor: User, sourceId: string) =>
+      Effect.gen(function* () {
+        yield* requireAdmin(actor);
+        yield* sourcesService.get(actor, sourceId);
+        const now = yield* Clock.currentTimeMillis;
+        // Looked up by the writer: a refresh may be adding channels at this moment.
+        const ids = yield* write
+          .transaction((tx) =>
+            Effect.gen(function* () {
+              const gone = yield* carriedOnlyBy(tx, sourceId);
+              yield* softRemove(tx, gone, now);
+              yield* tx.delete(sources).where(eq(sources.id, sourceId));
+              return gone;
+            }),
+          )
+          .pipe(Effect.orDie);
+        yield* cancelOneOffs(ids);
+        yield* replan;
       }),
     mergePreview: (actor: User, keepId: ChannelId, otherIds: ReadonlyArray<ChannelId>) =>
       Effect.gen(function* () {

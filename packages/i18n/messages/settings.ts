@@ -321,7 +321,28 @@ export const settings = defineArea({
     settings_sign_out_text: "You can sign in again any time.",
     source_delete: "Delete source",
     source_delete_title: (p: { name: string }) => `Delete ${p.name}?`,
-    source_delete_text: "Its streams and guide data are removed with it.",
+    source_delete_text: (p: { channels: number; recordings: number }, f: F) =>
+      [
+        ...(p.channels === 0
+          ? []
+          : [
+              f.plural(p.channels, {
+                one: "Its # channel is deleted too.",
+                other: "Its # channels are deleted too.",
+              }),
+            ]),
+        ...(p.recordings === 0
+          ? []
+          : [
+              f.plural(p.recordings, {
+                one: "# scheduled recording is cancelled.",
+                other: "# scheduled recordings are cancelled.",
+              }),
+            ]),
+        "Its guide data goes too.",
+        "Finished recordings stay.",
+        "To change provider or address, edit the source instead: that keeps your channels.",
+      ].join(" "),
     channel_move_up: (p: { name: string }) => `Move ${p.name} up`,
     channel_move_down: (p: { name: string }) => `Move ${p.name} down`,
     channels_count: (p: { count: number }, f: F) =>
@@ -637,7 +658,28 @@ export const settings = defineArea({
     settings_sign_out_text: "Du kannst dich jederzeit wieder anmelden.",
     source_delete: "Quelle löschen",
     source_delete_title: (p) => `${p.name} löschen?`,
-    source_delete_text: "Ihre Streams und Programmdaten werden mit ihr entfernt.",
+    source_delete_text: (p, f) =>
+      [
+        ...(p.channels === 0
+          ? []
+          : [
+              f.plural(p.channels, {
+                one: "Ihr # Sender wird mit gelöscht.",
+                other: "Ihre # Sender werden mit gelöscht.",
+              }),
+            ]),
+        ...(p.recordings === 0
+          ? []
+          : [
+              f.plural(p.recordings, {
+                one: "# geplante Aufnahme wird abgebrochen.",
+                other: "# geplante Aufnahmen werden abgebrochen.",
+              }),
+            ]),
+        "Ihre Programmdaten verschwinden auch.",
+        "Fertige Aufnahmen bleiben.",
+        "Um Anbieter oder Adresse zu ändern, bearbeite stattdessen die Quelle: So behältst du deine Sender.",
+      ].join(" "),
     channel_move_up: (p) => `${p.name} nach oben`,
     channel_move_down: (p) => `${p.name} nach unten`,
     channels_count: (p, f) => f.plural(p.count, { one: "# Sender", other: "# Sender" }),
@@ -714,6 +756,7 @@ export const settings = defineArea({
     switch_done: { name: "Mara" },
     settings_sign_out_question: { name: "Alice", server: "unraid" },
     source_delete_title: { name: "Kabel" },
+    source_delete_text: { channels: 144, recordings: 3 },
     channel_move_up: { name: "ZDF" },
     channel_move_down: { name: "ZDF" },
     channels_count: { count: 3 },

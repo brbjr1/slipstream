@@ -2549,6 +2549,75 @@
         }
       }
     },
+    "/api/sources/{sourceId}/remove/preview": {
+      "get": {
+        "tags": [
+          "Sources"
+        ],
+        "operationId": "sources.removePreview",
+        "parameters": [
+          {
+            "name": "sourceId",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "cookie": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "SourceRemovePreview",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceRemovePreview"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NotFound",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundEncoded"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/sources/{sourceId}/refresh": {
       "post": {
         "tags": [
@@ -14998,6 +15067,26 @@
             "additionalProperties": false
           }
         ]
+      },
+      "SourceRemovePreview": {
+        "type": "object",
+        "properties": {
+          "channels": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "scheduledRecordings": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "channels",
+          "scheduledRecordings"
+        ],
+        "additionalProperties": false
       },
       "SourceUpdate": {
         "type": "object",

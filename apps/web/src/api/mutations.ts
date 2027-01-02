@@ -392,6 +392,16 @@ export const useUpdateSource = () => {
   });
 };
 
+/** Deletes a source with the channels only it carries, and what is scheduled on those. */
+export const useRemoveSource = () => {
+  const api = useApi();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (id: SourceId) => api.call((c) => c.sources.remove({ params: { sourceId: id } })),
+    onSuccess: () => invalidateFor(client, "sources", "guide"),
+  });
+};
+
 /** Fetches a source's playlist and guide now. */
 export const useRefreshSource = () => {
   const api = useApi();

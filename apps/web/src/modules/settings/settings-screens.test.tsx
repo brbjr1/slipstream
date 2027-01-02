@@ -58,6 +58,35 @@ describe("Sources", () => {
       expect(document.querySelector<HTMLInputElement>("#source-form-name")?.value).toBe("tvproxy"),
     );
   });
+
+  it("deletes a source with its channels after saying what goes", async () => {
+    const view = await mountWithMock(<SourcesSection />, "/?dlg=source:tvproxy");
+    cleanup = view.cleanup;
+    await view.waitFor(() => expect(button("Delete source")?.hasAttribute("disabled")).toBe(false));
+    const { data } = view.server;
+    await view.click(button("Delete source"));
+    await view.waitFor(() => expect(document.body.textContent).toContain("Delete tvproxy?"));
+    expect(document.body.textContent).toContain(
+      "Its 6 channels are deleted too. 10 scheduled recordings are cancelled. Its guide data goes too.",
+    );
+    expect(data.sources.some((source) => source.id === "tvproxy")).toBe(true);
+    let added = false;
+    const watcher = new MutationObserver(() => {
+      added ||= document.querySelector("[role=dialog] h2")?.textContent === "Add source";
+    });
+    watcher.observe(document.body, { childList: true, subtree: true, characterData: true });
+    await view.click(button("Delete"));
+    await view.waitFor(() =>
+      expect(data.sources.some((source) => source.id === "tvproxy")).toBe(false),
+    );
+    // The two the backup source carries too stay.
+    expect(data.channels).toHaveLength(2);
+    await view.waitFor(() => expect(view.text()).not.toContain("tvproxy"));
+    await view.waitFor(() => expect(document.querySelector("#source-form-name")).toBeNull());
+    watcher.disconnect();
+    // The form never turns into that of a new source on its way out.
+    expect(added).toBe(false);
+  });
 });
 
 const openRightNow = async (before?: (request: Request) => Promise<void> | undefined) => {

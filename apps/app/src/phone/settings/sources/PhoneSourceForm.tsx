@@ -190,7 +190,7 @@ const SourceFormBody = ({ source }: { readonly source: SourceView | undefined })
     ...pickerQueries.groups(source?.id ?? NO_SOURCE),
     enabled: source !== undefined,
   });
-  const [busy, setBusy] = useState<"save" | "test" | undefined>(undefined);
+  const [busy, setBusy] = useState<"save" | "test" | "delete" | undefined>(undefined);
   const [test, setTest] = useState<TestOutcome | undefined>(undefined);
   const [saveError, setSaveError] = useState<string | undefined>(undefined);
   const device = draft.type === "HdHomeRun";
@@ -280,23 +280,36 @@ const SourceFormBody = ({ source }: { readonly source: SourceView | undefined })
       .catch((error: unknown) => setTest({ kind: "failed", text: sourceProblem(error) }))
       .finally(() => setBusy(undefined));
   };
-  const askDelete = (stored: SourceView) =>
-    Alert.alert(m.source_delete_title({ name: stored.name }), m.source_delete_text(), [
-      { text: m.action_cancel(), style: "cancel" },
-      {
-        text: m.action_delete(),
-        style: "destructive",
-        onPress: () => {
-          runAction(sourceActions.deleteSource(stored.id))
-            .then(() => refreshAfter("sources"))
-            .then(() => {
-              toast({ text: m.toast_deleted_named({ name: stored.name }) });
-              router.back();
-            })
-            .catch(() => toast({ text: m.state_not_saved() }));
-        },
-      },
-    ]);
+  const remove = (stored: SourceView) => {
+    setBusy("delete");
+    void runAction(sourceActions.deleteSource(stored.id))
+      .then(() => refreshAfter("sources"))
+      .then(() => {
+        toast({ text: m.toast_deleted_named({ name: stored.name }) });
+        router.back();
+      })
+      .catch(() => {
+        setBusy(undefined);
+        toast({ text: m.state_not_saved() });
+      });
+  };
+  const askDelete = (stored: SourceView) => {
+    if (busy !== undefined) return;
+    setBusy("delete");
+    void runAction(sourceActions.deletePreview(stored.id))
+      .then(({ channels, scheduledRecordings: recordings }) =>
+        Alert.alert(
+          m.source_delete_title({ name: stored.name }),
+          m.source_delete_text({ channels, recordings }),
+          [
+            { text: m.action_cancel(), style: "cancel" },
+            { text: m.action_delete(), style: "destructive", onPress: () => remove(stored) },
+          ],
+        ),
+      )
+      .catch((error: unknown) => toast({ text: sourceProblem(error) }))
+      .finally(() => setBusy(undefined));
+  };
 
   return (
     <>
@@ -605,6 +618,11 @@ const PhoneSourceFormPage = ({ id }: { readonly id?: string | undefined }) => {
   const queries = useApiQueries();
   const sources = useQuery({ ...queries.sources(), enabled: id !== undefined });
   const heading = id === undefined ? m.source_add() : m.source_edit();
+  const found = id === undefined ? undefined : sources.data?.find((item) => item.id === id);
+  // A source just deleted stays on the page until the page has gone back.
+  const [last, setLast] = useState(found);
+  if (found !== undefined && found !== last) setLast(found);
+  const source = found ?? last;
   if (id !== undefined && sources.isError) {
     return (
       <PageStatus
@@ -622,7 +640,6 @@ const PhoneSourceFormPage = ({ id }: { readonly id?: string | undefined }) => {
       </View>
     );
   }
-  const source = id === undefined ? undefined : sources.data?.find((item) => item.id === id);
   if (id !== undefined && source === undefined) {
     return <PageStatus heading={heading} title={m.error_not_found()} />;
   }

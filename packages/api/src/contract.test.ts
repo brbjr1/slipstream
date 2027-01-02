@@ -135,6 +135,7 @@ const SourcesHandlers = HttpApiBuilder.group(SlipstreamApi, "sources", (handlers
       store.set(source.id, source);
       return Effect.succeed(viewSource(source));
     },
+    removePreview: () => unused,
     update: ({ params, payload }) => {
       const current = store.get(params.sourceId);
       if (current === undefined) {
