@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { act } from "react";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ChannelId, RecordingId } from "@slipstream/domain";
 import { renderWithApi, type Rendered } from "~/test/render.tsx";
 import { prefKeys } from "./player-prefs.ts";
@@ -12,6 +12,7 @@ beforeEach(() => localStorage.clear());
 afterEach(async () => {
   await rendered?.unmount();
   rendered = undefined;
+  vi.useRealTimers();
 });
 
 const press = async (key: string) => {
@@ -38,6 +39,8 @@ describe("the recording player", () => {
   });
 
   it("opens the panel with I on the weekend's sessions and closes it with Esc", async () => {
+    // Recordings are filed by year: around New Year the weekend is in two folders.
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.UTC(2026, 10, 22, 17, 30) });
     rendered = await renderWithApi(
       <RecordingPlayerPage id={RecordingId.make("weekend-3")} search={{}} />,
     );
