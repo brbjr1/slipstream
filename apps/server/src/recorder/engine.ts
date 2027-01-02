@@ -106,6 +106,8 @@ export interface RangeRecording {
 export interface UpstreamStream {
   readonly channelId: ChannelId;
   readonly sourceId: SourceId | undefined;
+  /** The source whose stream it holds while it lingers, until someone needs that stream. */
+  readonly keptReadyOn: SourceId | undefined;
   /** When the channel's capture session started, epoch ms. */
   readonly startedAtMs: number;
   readonly consumers: ReadonlyArray<{
@@ -507,6 +509,7 @@ const makeRecorder = Effect.gen(function* () {
         channelId: status.channelId,
         // A lingering channel's stream is anyone's who needs one, so it counts on no source.
         sourceId: status.lingeringUntilMs === undefined ? status.stream?.sourceId : undefined,
+        keptReadyOn: status.lingeringUntilMs === undefined ? undefined : status.stream?.sourceId,
         startedAtMs: status.startedAtMs,
         consumers: status.consumers.map((consumer) => ({ id: consumer.id, kind: consumer.kind })),
       })),

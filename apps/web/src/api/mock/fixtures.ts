@@ -1,10 +1,13 @@
 import { DateTime } from "effect";
 import { type HouseholdState, makeHousehold, mockGuest } from "./household.ts";
 import type {
+  KeptReady,
   PendingDeviceSignIn,
   PlaybackSettings,
   RecordingEntry,
+  RecordingViewer,
   ScheduleConflict,
+  StreamUse,
   SystemInfo,
 } from "@slipstream/api";
 import {
@@ -99,6 +102,12 @@ export interface MockData {
   system: SystemInfo;
   pendingSignIns: PendingDeviceSignIn[];
   playbackSettings: PlaybackSettings;
+  /** Who watches live, each on a stream of its channel's source; tests fill it. */
+  watching: Extract<StreamUse, { readonly _tag: "Watching" }>[];
+  /** Who plays a recording right now; tests fill it. */
+  recordingViewers: RecordingViewer[];
+  /** Which channels run on without a viewer; tests fill it. */
+  keptReady: KeptReady[];
   /** Deleted episodes per owner (recording model §3.6). */
   history: EpisodeHistoryEntry[];
   /** Profiles and guests beyond the accounts: tones, PINs, access, invites, defaults. */
@@ -814,6 +823,9 @@ export const makeMockData = (now: number): MockData => {
       pictureConversions: "unlimited",
       quality: { home: "original", away: "auto", mobile: "4000" },
     },
+    watching: [],
+    recordingViewers: [],
+    keptReady: [],
     // Three Tatort episodes Kim deleted: her series recording keeps them out (§3.2).
     history: [1239, 1241, 1244].map((episode, index): EpisodeHistoryEntry => ({
       userId: kim.id,

@@ -522,6 +522,8 @@ const StreamsHandlers = HttpApiBuilder.group(SlipstreamApi, "streams", (handlers
     const streams = yield* Streams;
     return handlers.handleAll({
       list: () => Effect.flatMap(CurrentUser, streams.list),
+      recordingViewers: () => Effect.flatMap(CurrentUser, streams.recordingViewers),
+      keptReady: () => Effect.flatMap(CurrentUser, streams.keptReady),
       stopWatching: ({ params }) =>
         Effect.flatMap(CurrentUser, (user) => streams.stopWatching(user, params.playbackSessionId)),
     });

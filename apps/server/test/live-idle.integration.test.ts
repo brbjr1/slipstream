@@ -191,6 +191,40 @@ describe.skipIf(!hasFfmpeg)("live viewers and capture rows with real ffmpeg", ()
   );
 
   it(
+    "tells admins which channel runs on after its last viewer, until someone is back",
+    { timeout: 60_000 },
+    async () => {
+      const fake = await startFakeSource();
+      const server = await startTestServer({
+        recorder: { segmentSeconds: 2, endGraceMs: 3000, keepRunningMs: 30_000 },
+      });
+      try {
+        const { admin, channelIds } = await withSource(server, fake.url);
+        const channelId = channelIds[0]!;
+        const keptReady = async () => (await admin.request("GET", "/api/streams/kept-ready")).json;
+        const session = await liveSession(admin, channelId);
+        expect((await fetchMedia(session.playlistUrl, server.url)).status).toBe(200);
+        expect(await keptReady()).toEqual([]);
+
+        await admin.request("DELETE", `/api/playback/sessions/${session.id}`);
+        const [source] = (await admin.request("GET", "/api/streams")).json as Array<{
+          sourceId: string;
+        }>;
+        // Anyone who needs its stream gets it, so it counts on no source.
+        expect(source).toMatchObject({ counts: { watching: 0 }, uses: [] });
+        expect(await keptReady()).toEqual([{ sourceId: source?.sourceId, channelId }]);
+
+        await liveSession(admin, channelId);
+        expect(await keptReady()).toEqual([]);
+      } finally {
+        await server.close();
+        await fake.close();
+      }
+      expect(await ffmpegChildren()).toEqual([]);
+    },
+  );
+
+  it(
     "keeps a row and ffmpeg's log lines for a capture the source refuses at once",
     { timeout: 60_000 },
     async () => {

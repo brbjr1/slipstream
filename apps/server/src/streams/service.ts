@@ -6,9 +6,16 @@
  * One upstream stream is one channel capture: recordings and viewers of the same channel share
  * it. A stream with a recording on it counts as recording, every other one as watching.
  */
-import { eq, inArray } from "drizzle-orm";
-import { Context, Effect, Layer } from "effect";
-import { Forbidden, NotFound, type SourceStreams, type StreamUse } from "@slipstream/api";
+import { and, desc, eq, gt, gte, inArray, or, sql } from "drizzle-orm";
+import { Clock, Context, Effect, Layer } from "effect";
+import {
+  Forbidden,
+  type KeptReady,
+  NotFound,
+  type RecordingViewer,
+  type SourceStreams,
+  type StreamUse,
+} from "@slipstream/api";
 import {
   ChannelId,
   PlaybackSessionId,
@@ -17,14 +24,21 @@ import {
   type User,
   UserId,
 } from "@slipstream/domain";
+import { requireAdmin } from "../auth/service.ts";
 import { Db } from "../db/client.ts";
 import { toInstant } from "../db/codec.ts";
-import { recordings, sources, users } from "../db/schema.ts";
+import { playbackSessions, playbackStates, recordings, sources, users } from "../db/schema.ts";
 import { KeptShows } from "../kept/service.ts";
 import { loadViewer, seesChannel } from "../household/viewer.ts";
 import { type LiveSession, Playback } from "../playback/service.ts";
 import { type UpstreamStream, Recorder } from "../recorder/engine.ts";
 import { retainedStartSql } from "../recordings/store.ts";
+
+/**
+ * How long after a player last gave a sign it still counts as playing a recording. Players save
+ * their position every `progressSaveIntervalMs`; the video itself is fetched without a word.
+ */
+export const PLAYING_MILLIS = 2 * 60_000;
 
 /** A source row with what the overview needs. */
 interface SourceRow {
@@ -182,7 +196,72 @@ const makeStreams = Effect.gen(function* () {
       );
     });
 
-  return { list, stopWatching };
+  /**
+   * Who is playing a recording, newest first, for admins: a stored session (so a restart forgets
+   * nobody) that just started, or whose person's position in the recording was just saved.
+   */
+  const recordingViewers = (actor: User) =>
+    Effect.gen(function* () {
+      yield* requireAdmin(actor);
+      const since = (yield* Clock.currentTimeMillis) - PLAYING_MILLIS;
+      const rows = yield* read
+        .select({
+          recordingId: recordings.id,
+          title: recordings.title,
+          userId: playbackSessions.userId,
+          deviceName: playbackSessions.deviceName,
+          createdAt: playbackSessions.createdAt,
+        })
+        .from(playbackSessions)
+        .innerJoin(
+          recordings,
+          eq(recordings.id, sql`json_extract(${playbackSessions.request}, '$.source.recordingId')`),
+        )
+        .leftJoin(
+          playbackStates,
+          and(
+            eq(playbackStates.userId, playbackSessions.userId),
+            eq(playbackStates.targetKind, "Recording"),
+            eq(playbackStates.targetId, recordings.id),
+          ),
+        )
+        .where(
+          or(
+            gte(playbackSessions.createdAt, since),
+            // A watched or unwatched mark writes the row too, always at position 0.
+            and(gte(playbackStates.updatedAt, since), gt(playbackStates.positionMillis, 0)),
+          ),
+        )
+        .orderBy(desc(playbackSessions.createdAt))
+        .pipe(Effect.orDie);
+      // A player that went away without a word leaves its session behind: the newest one counts.
+      const seen = new Set<string>();
+      return rows.flatMap((row): Array<RecordingViewer> => {
+        const key = `${row.userId}/${row.recordingId}`;
+        if (seen.has(key)) return [];
+        seen.add(key);
+        return [
+          {
+            recordingId: RecordingId.make(row.recordingId),
+            title: row.title,
+            userId: UserId.make(row.userId),
+            ...(row.deviceName === null ? {} : { deviceName: row.deviceName }),
+            since: toInstant(row.createdAt),
+          },
+        ];
+      });
+    });
+
+  /** The channels that run on after their last viewer, for admins. */
+  const keptReady = (actor: User) =>
+    Effect.gen(function* () {
+      yield* requireAdmin(actor);
+      return (yield* recorder.streams).flatMap(({ channelId, keptReadyOn }): Array<KeptReady> =>
+        keptReadyOn === undefined ? [] : [{ sourceId: keptReadyOn, channelId }],
+      );
+    });
+
+  return { keptReady, list, recordingViewers, stopWatching };
 });
 
 /** The stream budget overview. */

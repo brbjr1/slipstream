@@ -20,6 +20,7 @@ const stream = (
 ) => ({
   channelId: channelId as ChannelId,
   sourceId: sourceId as never,
+  keptReadyOn: undefined,
   startedAtMs: 1000,
   consumers: kinds.map((kind, index) => ({ id: `${channelId}-${kind}-${index}`, kind })),
 });

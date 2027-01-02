@@ -44,16 +44,46 @@ export const SourceStreams = Schema.Struct({
 }).annotate({ identifier: "SourceStreams" });
 export type SourceStreams = typeof SourceStreams.Type;
 
+/** Someone playing a recording right now, which uses no upstream stream. */
+export const RecordingViewer = Schema.Struct({
+  recordingId: RecordingId,
+  title: Schema.String,
+  userId: UserId,
+  /** Absent for browsers, as in `StreamUse`. */
+  deviceName: Schema.optionalKey(Schema.String),
+  since: Instant,
+}).annotate({ identifier: "RecordingViewer" });
+export type RecordingViewer = typeof RecordingViewer.Type;
+
+/**
+ * A channel that runs on after its last viewer (Settings › Recording › Live TV). Its stream is
+ * anyone's who needs one, so `SourceStreams` counts it nowhere.
+ */
+export const KeptReady = Schema.Struct({
+  sourceId: SourceId,
+  channelId: ChannelId,
+}).annotate({ identifier: "KeptReady" });
+export type KeptReady = typeof KeptReady.Type;
+
 /**
  * Streams: what the Server strip ("4 of 4 streams · 2 recording, 2 watching · 2 kept for
  * recordings"), Settings › Sources and the player's "No free stream for watching" error read.
  * Every signed-in profile may list them (the error names who watches); guests see other
  * people's uses without `userId`. Household profiles may stop any household viewer's stream,
  * guests only their own (`Forbidden`). Refetch on `ServerEvent.CaptureChanged`.
+ * `recordingViewers` and `keptReady` are for admins; nothing announces a change of them.
  */
 export class StreamsGroup extends HttpApiGroup.make("streams")
   .add(
     HttpApiEndpoint.get("list", "/", { success: Schema.Array(SourceStreams) }),
+    HttpApiEndpoint.get("recordingViewers", "/recordings", {
+      success: Schema.Array(RecordingViewer),
+      error: Forbidden,
+    }),
+    HttpApiEndpoint.get("keptReady", "/kept-ready", {
+      success: Schema.Array(KeptReady),
+      error: Forbidden,
+    }),
     HttpApiEndpoint.post("stopWatching", "/watching/:playbackSessionId/stop", {
       params: { playbackSessionId: PlaybackSessionId },
       success: HttpApiSchema.NoContent,
