@@ -103,8 +103,7 @@ const byStart = (a: { readonly start: Instant }, b: { readonly start: Instant })
 
 /**
  * Runs every rule over the guide, on the channels its owner sees, and returns what to schedule
- * (§5.2). A programme several rules
- * match is planned once, with the padded ranges merged to the widest; an airing not marked as new
+ * (§5.2). A programme several rules match is planned once, with the padded ranges merged to the widest; an airing not marked as new
  * is skipped first, as `NotNew`, for each rule set to `onlyNew`; duplicates of existing
  * recordings and duplicate guide entries are skipped and reported. Each matching rule set to
  * `skipRepeats` decides on its own whether its owner already has the episode (an existing copy

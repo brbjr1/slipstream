@@ -54,8 +54,8 @@ web app and an Android app for phones and Android TV.
 
 - HLS everywhere; stored recordings are the original stream, never re-encoded
 - Per-session playback decision from what the device can decode; hardware encoders (NVENC,
-  Quick Sync, VAAPI) are detected at startup. Converting on the fly is not finished yet: today
-  everything plays direct
+  Quick Sync, VAAPI) are detected at startup and convert the picture on the fly when a device
+  needs it, with the CPU as fallback
 
 **People and devices**
 
@@ -78,8 +78,8 @@ web app and an Android app for phones and Android TV.
 
 Slipstream is early, pre-1.0 software under active development. Expect breaking changes, read
 the [release notes](https://github.com/byzeni/slipstream/releases) and back up `/config` before
-updating. Xtream Codes and single-URL sources, exporting recordings to files,
-and on-the-fly transcoding are designed but not implemented.
+updating. Xtream Codes and single-URL sources, and exporting recordings to files, are designed
+but not implemented.
 
 ## Getting started
 

@@ -8,7 +8,12 @@ import { mockBufferMillis } from "~/api/mock/playback.ts";
 import { LivePlayerPage, RangePlayerPage, RecordingPlayerPage } from "./watch-page.tsx";
 
 let rendered: Rendered | undefined;
-beforeEach(() => localStorage.clear());
+beforeEach(() => {
+  localStorage.clear();
+  // The sample data lies around now and is filed by year: a fixed day keeps the weekend in one.
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-11-22T17:30:00Z"));
+});
 afterEach(async () => {
   await rendered?.unmount();
   rendered = undefined;
@@ -39,8 +44,6 @@ describe("the recording player", () => {
   });
 
   it("opens the panel with I on the weekend's sessions and closes it with Esc", async () => {
-    // Recordings are filed by year: around New Year the weekend is in two folders.
-    vi.useFakeTimers({ toFake: ["Date"], now: Date.UTC(2026, 10, 22, 17, 30) });
     rendered = await renderWithApi(
       <RecordingPlayerPage id={RecordingId.make("weekend-3")} search={{}} />,
     );

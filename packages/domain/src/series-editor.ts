@@ -548,7 +548,8 @@ export const goesToView = <C extends Pick<Collection, "id" | "name" | "follows">
 
 /**
  * How many of the preview's matches get recorded: all but the episodes the owner already has or
- * has scheduled and the airings not marked as new. The same airing scheduled by hand or by another series recording still is.
+ * has scheduled and the airings not marked as new. The same airing scheduled by hand or by another
+ * series recording still is.
  */
 export const recordedCount = (
   matches: ReadonlyArray<{ readonly skip?: RuleMatchSkip | undefined }>,
@@ -559,8 +560,8 @@ export const recordedCount = (
  * How a preview row is marked when the series recording would not record it itself (§3.2),
  * before it is put in words (`seriesSkipMark` in i18n): the same airing as a scheduled recording
  * (said only for a new draft: a saved one scheduled most of its matches itself), a guide entry
- * listed twice, an airing not marked as new, or an episode the owner already has or has scheduled, with when, in the
- * household's zone. `state` is how every client phrases that copy (`repeatKind`).
+ * listed twice, an airing not marked as new, or an episode the owner already has or has scheduled,
+ * with when, in the household's zone. `state` is how every client phrases that copy (`repeatKind`).
  */
 export type SkipMarkParts =
   | { readonly kind: "same" }

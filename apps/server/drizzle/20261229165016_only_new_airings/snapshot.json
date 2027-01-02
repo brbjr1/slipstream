@@ -1,9 +1,9 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "c9490f6e-3a58-4677-a0eb-28d81721b37d",
+  "id": "1235a667-3e70-47c8-b29a-9f2bfdea0c5d",
   "prevIds": [
-    "a6327d14-c307-44c0-bd4f-911e13b1cc5f"
+    "81fe8304-6b64-4f5c-b307-e4eb0c1e7ddc"
   ],
   "ddl": [
     {
@@ -355,6 +355,16 @@
     {
       "table": "channels",
       "name": "number",
+      "type": "integer",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "channels",
+      "name": "sub_number",
       "type": "integer",
       "notNull": false,
       "autoincrement": false,
@@ -2425,6 +2435,16 @@
     {
       "table": "sources",
       "name": "auto_add_new",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "false",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "sources",
+      "name": "use_source_numbers",
       "type": "integer",
       "notNull": true,
       "autoincrement": false,
