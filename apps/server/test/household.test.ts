@@ -683,9 +683,10 @@ describe("how far ahead series are scheduled", () => {
     const settings = await readRecording();
     await saveRecording({ ...settings, planAheadDays: 1 });
     const oneDay = await starts();
-    expect(oneDay.length).toBeGreaterThan(0);
+    // None at all when today's airing is the one recorded by hand above and tomorrow's is over a day off.
+    const dayEnd = Date.now() + 24 * 3_600_000;
+    expect(new Set(oneDay)).toEqual(new Set(before.filter((start) => start < dayEnd)));
     expect(oneDay.length).toBeLessThan(before.length);
-    expect(Math.max(...oneDay)).toBeLessThan(Date.now() + 24 * 3_600_000);
     await saveRecording(settings);
     expect(new Set(await starts())).toEqual(new Set(before));
     await admin.request("DELETE", `/api/rules/${ruleId}`);

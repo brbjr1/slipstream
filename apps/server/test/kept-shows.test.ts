@@ -458,9 +458,9 @@ describe("going on with a kept show", () => {
   });
 });
 
-describe("a kept show nobody comes back to", () => {
-  const sweep = (server: TestServer) => server.run(server.service(KeptShows).dropDone);
+const sweep = (server: TestServer) => server.run(server.service(KeptShows).dropDone);
 
+describe("a kept show nobody comes back to", () => {
   it("is done in its last minute, but stays while it plays", async () => {
     const { server, admin, now, pause } = await setUp();
     const { kept } = await pause(admin, now - 40 * MINUTE);
