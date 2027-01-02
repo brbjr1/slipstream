@@ -30,7 +30,12 @@ export const ChannelArt = ({
   return (
     <View
       pointerEvents="none"
-      style={[StyleSheet.absoluteFill, { alignItems: "center", justifyContent: "center" }]}
+      style={[
+        StyleSheet.absoluteFill,
+        { alignItems: "center", justifyContent: "center" },
+        // The dark themes' own ground already suits a logo.
+        colors.raised === colors.logoBg ? undefined : { backgroundColor: colors.logoBg },
+      ]}
     >
       {logo === undefined ? (
         <Text
@@ -38,7 +43,7 @@ export const ChannelArt = ({
           style={{
             fontFamily: fonts.fDisplay,
             fontSize: height * 0.75,
-            color: colors.fg3,
+            color: colors.logoFg,
           }}
         >
           {channel === undefined ? "" : channelMark(channel.name)}

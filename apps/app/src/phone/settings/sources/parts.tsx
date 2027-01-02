@@ -68,7 +68,7 @@ export const ChannelLogo = ({
         width,
         height: size,
         borderRadius: radii.rM,
-        backgroundColor: colors.raised,
+        backgroundColor: colors.logoBg,
         alignItems: "center",
         justifyContent: "center",
         overflow: "hidden",
@@ -77,7 +77,7 @@ export const ChannelLogo = ({
       {logo === undefined ? (
         <Text
           numberOfLines={1}
-          style={{ fontFamily: fonts.fDisplay, fontSize: size * 0.5, color: colors.fg3 }}
+          style={{ fontFamily: fonts.fDisplay, fontSize: size * 0.5, color: colors.logoFg }}
         >
           {channelMark(name)}
         </Text>

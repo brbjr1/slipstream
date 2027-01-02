@@ -37,11 +37,15 @@ export interface Palette {
   readonly tlPlayed: string;
   readonly scrim: string;
   readonly media: string;
+  /** Under a channel's logo or mark: dark in every theme, as on the web; many logos are white. */
+  readonly logoBg: string;
+  readonly logoFg: string;
 }
 
 /** Flattens a token theme into the palette components use. */
 export const paletteOf = (theme: TokenTheme): Palette => {
   const { colors, components } = theme;
+  const logo = theme === themes.light ? themes.dark.colors : colors;
   return {
     bg: colors.bg.canvas,
     surface: colors.bg.surface,
@@ -69,6 +73,8 @@ export const paletteOf = (theme: TokenTheme): Palette => {
     tlPlayed: colors.timeline.played,
     scrim: colors.overlay.scrim,
     media: colors.overlay.media,
+    logoBg: logo.bg.raised,
+    logoFg: logo.fg.subtle,
   };
 };
 

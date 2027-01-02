@@ -364,7 +364,7 @@ const Cell = memo(function Cell({
               }}
             >
               {programme.isNew === true ? (
-                <Text style={{ fontFamily: fonts.fUiSemiBold, color: colors.brand }}>
+                <Text style={{ fontFamily: fonts.fUiSemiBold, color: colors.brandText }}>
                   {`${m.guide_badge_new()} · `}
                 </Text>
               ) : null}

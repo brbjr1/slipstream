@@ -30,6 +30,17 @@ describe("paletteOf", () => {
   });
 });
 
+describe("the ground under a channel's logo", () => {
+  it("is dark in every theme, as on the web: many logos are white", () => {
+    for (const name of ["light", "dark"] as const) {
+      const palette = paletteOf(tokenTheme(name));
+      expect(palette.logoBg).toBe(themes.dark.colors.bg.raised);
+      expect(palette.logoFg).toBe(themes.dark.colors.fg.subtle);
+    }
+    expect(paletteOf(tokenTheme("tv")).logoBg).toBe(themes.tv.colors.bg.raised);
+  });
+});
+
 describe("motionFor", () => {
   it("uses the reduced durations and no focus scale when motion is reduced", () => {
     expect(motionFor(false).tFocus).toBeGreaterThan(motionFor(true).tFocus);
