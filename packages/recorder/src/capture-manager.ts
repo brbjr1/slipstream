@@ -71,6 +71,14 @@ const RANK: Record<ConsumerKind, number> = { recording: 0, live: 1 };
 const LINGERING = Number.POSITIVE_INFINITY;
 /** How long a provider may go on counting a stream we freed; no other is taken meanwhile. */
 const FREED_GRACE_MS = 5000;
+/** How long a live viewer waits for a stream that is about to free up. */
+const LIVE_WAIT_MS = 10_000;
+/** How many streams a recording takes from others before its own channel delivers anything. */
+const MAX_TAKEN = 2;
+/** When a refused stream is asked again while the channel has no other; its slot stays claimed. */
+const REFUSED_RETRY_MS = [1000, 2000, 5000];
+/** How often after that, and after failing for good; others may have the slot meanwhile. */
+const ONLY_STREAM_RETRY_MS = 10_000;
 
 /** One consumer of a channel capture. Ids are unique per channel. */
 export interface Consumer {
@@ -162,12 +170,17 @@ export interface CaptureManagerOptions {
    * to 10 s, 3 retries.
    */
   readonly reconnect?: ReconnectOptions;
-  /** How long a refused or failed stream is skipped. Default 60 s. */
+  /** How long a refused or failed stream is skipped when the channel has another. Default 60 s. */
   readonly cooldownMs?: number;
   /** How often a channel without a stream looks again (it also wakes when a stream frees). Default 5 s. */
   readonly retryDelayMs?: number;
   /** Pause after freeing a stream at the provider before asking it again. Default 1 s. */
   readonly preemptRetryMs?: number;
+  /**
+   * How long providers go on counting a stream after it closed (not tuners). On a source with a
+   * stream limit the slot stays taken that long, so no connection goes past the limit. Default 0.
+   */
+  readonly releaseMs?: number;
   /** How far back live viewers can rewind. Default 4 hours. */
   readonly dvrWindowMs?: number;
 }
@@ -323,12 +336,15 @@ const makeCaptureManager = Effect.fnUntraced(function* (options: CaptureManagerO
   const cooldownMs = options.cooldownMs ?? 60_000;
   const retryDelayMs = options.retryDelayMs ?? 5000;
   const preemptRetryMs = options.preemptRetryMs ?? 1000;
+  const releaseMs = options.releaseMs ?? 0;
   const reconnect = options.reconnect ?? { baseMs: 1000, maxMs: 10_000, maxRetries: 3 };
 
   const lock = yield* Semaphore.make(1);
   const sessions = new Map<ChannelId, Session>();
   /** Sessions being shut down still hold their stream until ffmpeg is gone. */
   const closing = new Set<Session>();
+  /** Closed streams their provider may still count. */
+  let released: ReadonlyArray<{ readonly sourceId: SourceId; readonly untilMs: number }> = [];
   const cooldowns = new Map<SourceStreamId, Cooldown>();
   const streamFreed = yield* PubSub.unbounded<void>();
   const dvrWindow = yield* Ref.make(options.dvrWindowMs ?? REWIND_WINDOW_MS);
@@ -405,11 +421,27 @@ const makeCaptureManager = Effect.fnUntraced(function* (options: CaptureManagerO
   const holders = (sourceId: SourceId) =>
     [...sessions.values(), ...closing].filter((session) => session.slot?.sourceId === sourceId);
 
+  /** Until when the provider of a source may still count each stream that closed. */
+  const releasedOn = (sourceId: SourceId, now: number) => {
+    released = released.filter((stream) => stream.untilMs > now);
+    return released
+      .filter((stream) => stream.sourceId === sourceId)
+      .map((stream) => stream.untilMs);
+  };
+
+  const inUse = (sourceId: SourceId, now: number) =>
+    holders(sourceId).length + releasedOn(sourceId, now).length;
+
   /** True when the free streams of a source are spoken for by better-ranked waiting channels. */
-  const reservedForBetter = (snapshot: LineupSnapshot, sourceId: SourceId, session: Session) => {
+  const reservedForBetter = (
+    snapshot: LineupSnapshot,
+    sourceId: SourceId,
+    session: Session,
+    now: number,
+  ) => {
     const limit = limitOf(snapshot, sourceId);
     if (limit === undefined) return false;
-    const free = limit - holders(sourceId).length;
+    const free = limit - inUse(sourceId, now);
     const rank = bestRank(session);
     const waiting = [...sessions.values()].filter(
       (other) =>
@@ -421,10 +453,30 @@ const makeCaptureManager = Effect.fnUntraced(function* (options: CaptureManagerO
     return free <= waiting.length;
   };
 
-  const hasRoom = (snapshot: LineupSnapshot, sourceId: SourceId) => {
+  const hasRoom = (snapshot: LineupSnapshot, sourceId: SourceId, now: number) => {
     const limit = limitOf(snapshot, sourceId);
-    return limit === undefined || holders(sourceId).length < limit;
+    return limit === undefined || inUse(sourceId, now) < limit;
   };
+
+  /** Whether the channel gets a stream once those that closed are no longer counted. */
+  const roomSoon = (snapshot: LineupSnapshot, channelId: ChannelId, now: number) =>
+    streamsOf(snapshot, channelId).some(({ sourceId }) => {
+      const held = [...sessions.values()].filter((other) => other.slot?.sourceId === sourceId);
+      const limit = limitOf(snapshot, sourceId);
+      return limit !== undefined && held.length < limit && inUse(sourceId, now) >= limit;
+    });
+
+  /** Waits until the provider no longer counts the stream a claimed slot was taken from. */
+  const awaitRelease = (sourceId: SourceId) =>
+    Effect.gen(function* () {
+      while (true) {
+        const limit = limitOf(yield* lineup.snapshot, sourceId);
+        const now = yield* Clock.currentTimeMillis;
+        const counted = releasedOn(sourceId, now);
+        if (limit === undefined || counted.length === 0 || inUse(sourceId, now) <= limit) return;
+        yield* Effect.sleep(Math.min(...counted) - now);
+      }
+    });
 
   /** Removes a session from the active set and tells its consumers why. Call under the lock. */
   const evict = (victim: Session, reason: CaptureReason, now: number) =>
@@ -471,8 +523,8 @@ const makeCaptureManager = Effect.fnUntraced(function* (options: CaptureManagerO
       );
       const free = usable.find(
         (stream) =>
-          hasRoom(snapshot, stream.sourceId) &&
-          !reservedForBetter(snapshot, stream.sourceId, session),
+          hasRoom(snapshot, stream.sourceId, now) &&
+          !reservedForBetter(snapshot, stream.sourceId, session, now),
       );
       if (free !== undefined) {
         session.slot = free;
@@ -505,7 +557,12 @@ const makeCaptureManager = Effect.fnUntraced(function* (options: CaptureManagerO
         Scope.close(session.scope, Exit.void).pipe(
           Effect.andThen(
             lock.withPermit(
-              Effect.sync(() => {
+              Effect.map(Clock.currentTimeMillis, (now) => {
+                const slot = session.slot;
+                const connected = session.run?.open === true && slot?.tuner !== true;
+                if (releaseMs > 0 && slot !== undefined && connected) {
+                  released = [...released, { sourceId: slot.sourceId, untilMs: now + releaseMs }];
+                }
                 closing.delete(session);
                 session.slot = undefined;
               }),
@@ -689,6 +746,7 @@ const makeCaptureManager = Effect.fnUntraced(function* (options: CaptureManagerO
         .run({
           captureId,
           directory,
+          releaseMs: stream.tuner === true ? 0 : releaseMs,
           url: stream.url,
           ...(stream.userAgent === undefined ? {} : { userAgent: stream.userAgent }),
           ...(stream.headers === undefined ? {} : { headers: stream.headers }),
@@ -717,6 +775,8 @@ const makeCaptureManager = Effect.fnUntraced(function* (options: CaptureManagerO
   const supervise = (session: Session, wake: PubSub.Subscription<void>) =>
     Effect.gen(function* () {
       let askAgainUntilMs = 0;
+      let refusals = 0;
+      let taken = 0;
       while (true) {
         if (session.slot === undefined) {
           const now = yield* Clock.currentTimeMillis;
@@ -741,27 +801,40 @@ const makeCaptureManager = Effect.fnUntraced(function* (options: CaptureManagerO
           if (claimed.stream === undefined) {
             yield* setUnavailable(session, claimed.reason);
             session.problem ??= claimed.reason;
-            const nextCooldown = Math.min(
-              ...[...cooldowns.values()]
-                .map((cooldown) => cooldown.untilMs)
+            const nextChance = Math.min(
+              ...[...cooldowns.values(), ...released]
+                .map((waiting) => waiting.untilMs)
                 .filter((until) => until > now),
             );
-            const delay = Math.max(1, Math.min(retryDelayMs, nextCooldown - now));
+            const delay = Math.max(1, Math.min(retryDelayMs, nextChance - now));
             yield* Effect.raceFirst(Effect.sleep(delay), PubSub.take(wake));
             continue;
           }
         }
         const stream = session.slot;
         if (stream === undefined) continue;
+        yield* awaitRelease(stream.sourceId);
         const run = yield* newRun(session, stream);
         yield* setState(session, run, "starting");
+        const lastSegment = session.lastSegmentEndMs;
         const outcome = yield* runStream(session, run);
+        if (session.lastSegmentEndMs !== lastSegment) {
+          refusals = 0;
+          taken = 0;
+        }
+        // Asked anew: a refresh may have changed the stream's address.
+        const [next, ...others] = streamsOf(yield* lineup.snapshot, session.channelId);
+        const only = others.length === 0 && next?.sourceId === stream.sourceId ? next : undefined;
+        const askAgainMs =
+          outcome._tag === "Refused" && only !== undefined && session.consumers.size > 0
+            ? REFUSED_RETRY_MS[refusals]
+            : undefined;
         yield* lock.withPermit(
           Effect.sync(() => {
-            session.slot = undefined;
+            session.slot = askAgainMs === undefined ? undefined : only;
           }),
         );
-        yield* PubSub.publish(streamFreed, undefined);
+        if (askAgainMs === undefined) yield* PubSub.publish(streamFreed, undefined);
         if (outcome._tag === "Ended") {
           yield* closeRun(session, "stopped");
           continue;
@@ -799,7 +872,9 @@ const makeCaptureManager = Effect.fnUntraced(function* (options: CaptureManagerO
           // one of a lingering channel.
           const freed = yield* lock.withPermit(
             Effect.gen(function* () {
-              if (now < askAgainUntilMs) return [];
+              if (now < askAgainUntilMs || taken >= MAX_TAKEN) return [];
+              // The provider may still count this channel's own connection that dropped.
+              if (askAgainMs !== undefined && session.lastSegmentEndMs !== undefined) return [];
               const rank = bestRank(session);
               const victim = victimOn(stream.sourceId, rank);
               if (victim === undefined) return [];
@@ -808,6 +883,7 @@ const makeCaptureManager = Effect.fnUntraced(function* (options: CaptureManagerO
             }),
           );
           if (freed.length > 0) {
+            taken += 1;
             yield* shutDown(freed);
             askAgainUntilMs = (yield* Clock.currentTimeMillis) + FREED_GRACE_MS;
           }
@@ -815,6 +891,12 @@ const makeCaptureManager = Effect.fnUntraced(function* (options: CaptureManagerO
             yield* Effect.sleep(preemptRetryMs);
             continue;
           }
+        }
+        if (only !== undefined) {
+          refusals += 1;
+          yield* setUnavailable(session, reason);
+          yield* Effect.sleep(askAgainMs ?? ONLY_STREAM_RETRY_MS);
+          continue;
         }
         cooldowns.set(stream.sourceStreamId, { untilMs: now + cooldownMs, reason });
       }
@@ -915,11 +997,13 @@ const makeCaptureManager = Effect.fnUntraced(function* (options: CaptureManagerO
       const wait = acquireOptions?.wait ?? consumer.kind === "recording";
       const live = consumer.kind !== "recording";
       const snapshot = yield* lineup.snapshot;
-      const now = yield* Clock.currentTimeMillis;
       const keptMs = live ? yield* keepBufferMs : 0;
       const entry: Entry = { consumer, dropped: yield* Deferred.make<CaptureReason>() };
-      const joined = yield* lock.withPermit(
+      const giveUpAtMs = (yield* Clock.currentTimeMillis) + LIVE_WAIT_MS;
+      /** Joins or starts the channel; undefined while a stream it could have is on its way out. */
+      const enter = lock.withPermit(
         Effect.gen(function* () {
+          const now = yield* Clock.currentTimeMillis;
           const existing = sessions.get(channelId);
           if (existing !== undefined) {
             settleLinger(existing, now);
@@ -954,6 +1038,7 @@ const makeCaptureManager = Effect.fnUntraced(function* (options: CaptureManagerO
           const claimed = yield* claim(session, snapshot, now);
           if (claimed.stream === undefined && !wait) {
             yield* Scope.close(session.scope, Exit.void);
+            if (now < giveUpAtMs && roomSoon(snapshot, channelId, now)) return undefined;
             return yield* new NoStreamAvailable({
               channelId,
               reason: claimed.reason ?? "sourceLimit",
@@ -964,6 +1049,11 @@ const makeCaptureManager = Effect.fnUntraced(function* (options: CaptureManagerO
           return { session, created: true, victims: claimed.victims };
         }),
       );
+      let joined = yield* enter;
+      while (joined === undefined) {
+        yield* Effect.sleep(250);
+        joined = yield* enter;
+      }
       const { session } = joined;
       yield* Scope.addFinalizer(yield* Effect.scope, release(channelId, consumer.id, entry));
       const subscription = yield* PubSub.subscribe(session.pubsub);

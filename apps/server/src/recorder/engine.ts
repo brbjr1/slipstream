@@ -417,7 +417,10 @@ const makeRecorder = Effect.gen(function* () {
           Effect.sync(() => {
             // A newer acquire for the same holder may have replaced this one already.
             if (liveHolds.get(holderId) === entry) liveHolds.delete(holderId);
-          }),
+          }).pipe(
+            // Let go while it still waited for a stream: whoever asked must hear of it.
+            Effect.andThen(Deferred.fail(ready, new RecorderFailed({ reason: "sourceLimit" }))),
+          ),
         ),
       );
       liveHolds.set(holderId, entry);
@@ -606,6 +609,7 @@ export class Recorder extends Context.Service<Recorder, Effect.Success<typeof ma
       ).pipe(Layer.provideMerge(RecorderEvents.layer));
       const manager = CaptureManager.layer({
         root,
+        releaseMs: config.streamReleaseMs ?? 0,
         ...(tuning.segmentSeconds === undefined ? {} : { segmentSeconds: tuning.segmentSeconds }),
         ...(tuning.dvrWindowMs === undefined ? {} : { dvrWindowMs: tuning.dvrWindowMs }),
       }).pipe(

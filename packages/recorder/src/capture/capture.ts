@@ -67,6 +67,8 @@ export interface CaptureOptions extends InputOptions {
   readonly minHealthyRunMs?: number;
   /** End the capture when ffmpeg exits cleanly (end of a file input) instead of reconnecting. */
   readonly stopOnCleanExit?: boolean;
+  /** How long the provider goes on counting a stream we closed. Default 0. */
+  readonly releaseMs?: number;
   /** How often the segment list is checked for new lines. Default 250 ms. */
   readonly pollIntervalMs?: number;
 }
@@ -361,6 +363,8 @@ const runCapture = (
         const outcome = yield* Effect.scoped(runOnce({ options, ffmpeg, runIndex, index, emit }));
         const { run } = outcome;
         lastRun = run;
+        // We closed it ourselves, so the provider may count it a while longer.
+        if (run.endReason === "stalled") yield* Effect.sleep(options.releaseMs ?? 0);
         const finished = outcome.cleanExit && options.stopOnCleanExit === true;
         const lastedMs = (run.endedAtMs ?? run.startedAtMs) - run.startedAtMs;
         if (run.segments === 0 || (!finished && lastedMs < minHealthyRunMs)) {

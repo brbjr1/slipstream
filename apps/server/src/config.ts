@@ -76,6 +76,8 @@ export interface ServerSettings {
   readonly comskipPath: string | undefined;
   /** Free space the disk guard keeps in the cache: DVR windows shrink first, then retention. */
   readonly freeSpaceFloorBytes: number;
+  /** How long providers go on counting a stream after it closed (`releaseMs` of the recorder). */
+  readonly streamReleaseMs?: number;
   /** Announce the server on the local network (mDNS / DNS-SD `_slipstream._tcp`). */
   readonly advertise: boolean;
   /** Run the ffmpeg self-check and hardware encoder detection in the background on startup. */
@@ -151,6 +153,7 @@ const fromEnv = () =>
     freeSpaceFloorGb: Config.Number("SLIPSTREAM_FREE_SPACE_FLOOR_GB").pipe(
       Config.withDefault(DEFAULT_FREE_SPACE_FLOOR_BYTES / 1024 ** 3),
     ),
+    streamFreeSeconds: Config.Number("SLIPSTREAM_STREAM_FREE_SECONDS").pipe(Config.withDefault(0)),
     advertise: Config.Boolean("SLIPSTREAM_MDNS").pipe(Config.withDefault(true)),
     startupChecks: Config.Boolean("SLIPSTREAM_STARTUP_CHECKS").pipe(Config.withDefault(true)),
     releasesBaseUrl: optional(Config.schema(PublicUrl, "SLIPSTREAM_RELEASES_URL")),
@@ -173,6 +176,7 @@ const fromEnv = () =>
       ffprobePath: raw.ffprobePath ?? siblingFfprobe(raw.ffmpegPath),
       comskipPath: raw.comskipPath,
       freeSpaceFloorBytes: Math.max(0, Math.round(raw.freeSpaceFloorGb * 1024 ** 3)),
+      streamReleaseMs: Math.max(0, Math.round(raw.streamFreeSeconds * 1000)),
       advertise: raw.advertise,
       startupChecks: raw.startupChecks,
       releasesBaseUrl: raw.releasesBaseUrl,

@@ -112,10 +112,12 @@ one rung's media playlist in it (`original`, or a conversion variant such as `co
 - **Streams in fallback order.** A channel can have several streams (from one or more sources).
   The capture picks the best one whose source has room and falls back to the next when a source
   refuses (HTTP 403/429/509, or a connection closed before the first byte) or keeps failing.
+  A channel's only stream is asked again after 1, 2 and 5 seconds, then every 10.
 - **Stream limits with priorities.** Each source has a maximum number of concurrent streams.
   Recordings come first: a recording that finds every stream busy takes one from a channel only
   live viewers are using; live viewers never take a stream from a recording. Conflicts are shown
-  when scheduling.
+  when scheduling. A provider that goes on counting a closed stream for a while
+  (`SLIPSTREAM_STREAM_FREE_SECONDS`) is given that time before the next one opens.
 - **Live TV waits for its viewers.** A live viewer counts as gone after 60 s without fetching
   anything. The channel then keeps running for a while (Settings › Recording › Live TV: 10
   minutes by default, up to an hour, or until the programme on air ends, at most 4 hours), so a

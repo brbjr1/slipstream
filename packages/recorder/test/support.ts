@@ -159,15 +159,18 @@ export type Behaviour =
   | { readonly _tag: "Refuse"; readonly status: number }
   /** Answers 509 on the first `times` connections, then delivers. */
   | { readonly _tag: "RefuseFirst"; readonly times: number }
+  /** Delivers for `afterMs`, then answers 403 and on the next `times - 1` connections too. */
+  | { readonly _tag: "DropThenRefuse"; readonly afterMs: number; readonly times: number }
   /** Connection refused on every attempt, until the reconnect schedule gives up. */
   | { readonly _tag: "Down" }
   /** Delivers for `afterMs`, goes silent for `outageMs`, then delivers again. */
   | { readonly _tag: "Drop"; readonly afterMs: number; readonly outageMs: number }
   /**
    * A provider that allows `max` connections across every URL on the same host and answers 509
-   * past that, whatever Slipstream believes the limit is.
+   * past that, whatever Slipstream believes the limit is. It goes on counting a closed connection
+   * for `lateMs`.
    */
-  | { readonly _tag: "ProviderLimit"; readonly max: number };
+  | { readonly _tag: "ProviderLimit"; readonly max: number; readonly lateMs?: number };
 
 /** What the fake capture has done, for assertions. */
 export interface CaptureLog {
@@ -177,6 +180,8 @@ export interface CaptureLog {
   readonly active: Map<string, number>;
   /** The most captures that ever ran at the same time on one URL. */
   readonly peak: Map<string, number>;
+  /** When each capture was closed. */
+  readonly closed: Array<{ readonly host: string; readonly atMs: number }>;
 }
 
 const SEGMENT_MS = 6000;
@@ -200,10 +205,13 @@ export const fakeCapture = (behaviours: Readonly<Record<string, Behaviour>>, log
             const running = (log.active.get(url) ?? 0) + 1;
             log.active.set(url, running);
             log.peak.set(url, Math.max(log.peak.get(url) ?? 0, running));
-            yield* Effect.addFinalizer(() =>
-              Effect.sync(() => log.active.set(url, (log.active.get(url) ?? 1) - 1)),
-            );
             const host = new URL(url).host;
+            yield* Effect.addFinalizer(() =>
+              Effect.map(now(), (atMs) => {
+                log.active.set(url, (log.active.get(url) ?? 1) - 1);
+                log.closed.push({ host, atMs });
+              }),
+            );
             const behaviour = behaviours[url] ?? behaviours[host] ?? { _tag: "Live" };
             // Includes this connection.
             const connectionsOnHost = [...log.active]
@@ -310,10 +318,19 @@ export const fakeCapture = (behaviours: Readonly<Record<string, Behaviour>>, log
                 return log.started.filter((started) => started === url).length <= behaviour.times
                   ? yield* refuse(509)
                   : yield* deliver(Number.POSITIVE_INFINITY);
-              case "ProviderLimit":
-                return connectionsOnHost > behaviour.max
+              case "DropThenRefuse": {
+                const nth = log.started.filter((started) => started === url).length;
+                if (nth > behaviour.times) return yield* deliver(Number.POSITIVE_INFINITY);
+                if (nth === 1) yield* deliver((yield* now()) + behaviour.afterMs);
+                return yield* refuse(403);
+              }
+              case "ProviderLimit": {
+                const since = (yield* now()) - (behaviour.lateMs ?? 0);
+                const late = log.closed.filter((c) => c.host === host && c.atMs > since).length;
+                return connectionsOnHost + late > behaviour.max
                   ? yield* refuse(509)
                   : yield* deliver(Number.POSITIVE_INFINITY);
+              }
               case "Down":
                 for (let attempt = 0; attempt < 3; attempt += 1) {
                   yield* failedRun("Error opening input files: Connection refused");
@@ -341,6 +358,7 @@ export const makeCaptureLog = (): CaptureLog => ({
   started: [],
   active: new Map(),
   peak: new Map(),
+  closed: [],
 });
 
 const afterYield = <A>(effect: Effect.Effect<A>) => Effect.andThen(Effect.yieldNow, effect);

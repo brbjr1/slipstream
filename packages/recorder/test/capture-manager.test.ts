@@ -297,6 +297,178 @@ describe("CaptureManager", () => {
     }),
   );
 
+  describe("a provider that goes on counting a closed stream", () => {
+    const late = {
+      lineup: singleSource(1),
+      behaviours: { "tvproxy.test": { _tag: "ProviderLimit", max: 1, lateMs: 4000 } as const },
+      manager: { releaseMs: 4000 },
+    };
+
+    it.effect("lets the next viewer wait for the stream that just closed", () =>
+      Effect.gen(function* () {
+        const { harness, managerLayer } = yield* makeHarness(late);
+        yield* Effect.gen(function* () {
+          const first = yield* lease(prosieben, "sofa", "live");
+          yield* advance(0.2);
+          yield* first.close;
+          const next = yield* lease(daserste, "sofa", "live").pipe(Effect.forkScoped);
+          yield* advance(3 / 60);
+          assert.deepStrictEqual(harness.log.started, [url(prosieben)]);
+          yield* advance(2 / 60);
+          assert.isTrue(Exit.isSuccess((yield* Fiber.join(next)).exit));
+          assert.strictEqual(harness.log.active.get(url(daserste)), 1);
+          assert.strictEqual((yield* eventsOf("SourceRefused")).length, 0);
+        }).pipe(Effect.scoped, Effect.provide(managerLayer));
+      }),
+    );
+
+    it.effect("starts a recording only once the stream it took is free", () =>
+      Effect.gen(function* () {
+        const { harness, managerLayer } = yield* makeHarness(late);
+        yield* Effect.gen(function* () {
+          yield* lease(prosieben, "sofa", "live");
+          yield* advance(0.2);
+          yield* lease(skyF1, "race", "recording");
+          yield* advance(3 / 60);
+          assert.strictEqual(harness.log.active.get(url(prosieben)), 0);
+          assert.deepStrictEqual(harness.log.started, [url(prosieben)]);
+          yield* advance(8 / 60);
+          assert.strictEqual((yield* stateOf(skyF1))?.state, "running");
+          assert.strictEqual((yield* eventsOf("SourceRefused")).length, 0);
+        }).pipe(Effect.provide(managerLayer));
+      }),
+    );
+
+    it.effect("tells a viewer after 10 seconds that there is no stream", () =>
+      Effect.gen(function* () {
+        const { managerLayer } = yield* makeHarness({ ...late, manager: { releaseMs: 60_000 } });
+        yield* Effect.gen(function* () {
+          const first = yield* lease(prosieben, "sofa", "live");
+          yield* advance(0.2);
+          yield* first.close;
+          const next = yield* lease(daserste, "sofa", "live").pipe(Effect.forkScoped);
+          yield* advance(9 / 60);
+          assert.isUndefined(next.pollUnsafe());
+          yield* advance(2 / 60);
+          assert.isTrue(Exit.isFailure((yield* Fiber.join(next)).exit));
+        }).pipe(Effect.scoped, Effect.provide(managerLayer));
+      }),
+    );
+
+    it.effect("does not wait for a tuner", () =>
+      Effect.gen(function* () {
+        const { harness, managerLayer } = yield* makeHarness({
+          lineup: {
+            channels: [prosieben, daserste].map((channelId) => ({
+              channelId,
+              streams: [{ ...stream(channelId, tvproxy), tuner: true }],
+            })),
+            sources: [{ id: tvproxy, maxStreams: 1 }],
+          },
+          manager: { releaseMs: 4000 },
+        });
+        yield* Effect.gen(function* () {
+          const first = yield* lease(prosieben, "sofa", "live");
+          yield* advance(0.2);
+          yield* first.close;
+          yield* lease(daserste, "sofa", "live");
+          yield* settle;
+          assert.strictEqual(harness.log.active.get(url(daserste)), 1);
+        }).pipe(Effect.provide(managerLayer));
+      }),
+    );
+  });
+
+  it.effect("asks a channel's only stream again soon after a refusal", () =>
+    Effect.gen(function* () {
+      const { harness, managerLayer } = yield* makeHarness({
+        behaviours: { [url(skyF1)]: { _tag: "RefuseFirst", times: 3 } },
+      });
+      yield* Effect.gen(function* () {
+        yield* lease(skyF1, "race", "recording");
+        // After 1, 2 and 5 seconds.
+        yield* advance(7 / 60);
+        assert.strictEqual(harness.log.started.length, 3);
+        yield* advance(8 / 60);
+        assert.strictEqual(harness.log.started.length, 4);
+        assert.strictEqual((yield* stateOf(skyF1))?.state, "running");
+      }).pipe(Effect.provide(managerLayer));
+    }),
+  );
+
+  it.effect("does not go on taking viewers' streams for a channel that is always refused", () =>
+    Effect.gen(function* () {
+      const { harness, managerLayer } = yield* makeHarness({
+        behaviours: { [url(skyF1)]: { _tag: "Refuse", status: 403 } },
+      });
+      yield* Effect.gen(function* () {
+        yield* lease(prosieben, "sofa", "live");
+        yield* lease(arte, "kitchen", "live");
+        yield* lease(daserste, "bedroom", "live");
+        yield* advance(0.2);
+        yield* lease(skyF1, "race", "recording");
+        yield* advance(3);
+        const watched = [prosieben, arte, daserste].filter(
+          (id) => harness.log.active.get(url(id)) === 1,
+        );
+        assert.strictEqual(watched.length, 1);
+      }).pipe(Effect.provide(managerLayer));
+    }),
+  );
+
+  it.effect("waits for its own dropped connection before it takes a viewer's stream", () =>
+    Effect.gen(function* () {
+      const { harness, managerLayer } = yield* makeHarness({
+        behaviours: { [url(skyF1)]: { _tag: "DropThenRefuse", afterMs: 30_000, times: 2 } },
+      });
+      yield* Effect.gen(function* () {
+        yield* lease(prosieben, "sofa", "live");
+        yield* lease(skyF1, "race", "recording");
+        yield* advance(1);
+        assert.strictEqual(harness.log.active.get(url(prosieben)), 1);
+        assert.strictEqual(harness.log.started.length, 4);
+        assert.strictEqual((yield* stateOf(skyF1))?.state, "running");
+      }).pipe(Effect.provide(managerLayer));
+    }),
+  );
+
+  it.effect("keeps its slot for the first refusals, then leaves it to others", () =>
+    Effect.gen(function* () {
+      const { harness, managerLayer } = yield* makeHarness({
+        lineup: singleSource(1),
+        behaviours: { [url(skyF1)]: { _tag: "Refuse", status: 403 } },
+      });
+      yield* Effect.gen(function* () {
+        yield* lease(skyF1, "race", "recording");
+        yield* lease(daserste, "tatort", "recording");
+        yield* advance(7 / 60);
+        assert.isUndefined(harness.log.active.get(url(daserste)));
+        yield* advance(3 / 60);
+        assert.strictEqual(harness.log.active.get(url(daserste)), 1);
+      }).pipe(Effect.provide(managerLayer));
+    }),
+  );
+
+  for (const behaviour of [{ _tag: "Refuse", status: 403 }, { _tag: "Down" }] as const) {
+    it.effect(`keeps asking a channel's only stream every 10 seconds (${behaviour._tag})`, () =>
+      Effect.gen(function* () {
+        const { harness, managerLayer } = yield* makeHarness({
+          behaviours: { [url(skyF1)]: behaviour },
+        });
+        yield* Effect.gen(function* () {
+          yield* lease(skyF1, "race", "recording");
+          yield* advance(1);
+          const before = harness.log.started.length;
+          yield* advance(1);
+          const perMinute = harness.log.started.length - before;
+          assert.isAtLeast(perMinute, 4);
+          assert.isAtMost(perMinute, 6);
+          assert.strictEqual((yield* stateOf(skyF1))?.state, "failed");
+        }).pipe(Effect.provide(managerLayer));
+      }),
+    );
+  }
+
   it.effect("reports a gap with its reason after the upstream drops and comes back", () =>
     Effect.gen(function* () {
       const { managerLayer } = yield* makeHarness({
