@@ -12,6 +12,7 @@ import {
   type User,
 } from "@slipstream/domain";
 import { mockPin } from "~/api/mock/household.ts";
+import { makeMockServer } from "~/api/mock/server.ts";
 import type { OverlayComponentProps } from "~/shell/overlay-host.tsx";
 import { defaultPrefs, prefKeys, readPrefs, savePrefs } from "~/modules/watch/player-prefs.ts";
 import { autosaveDelay } from "./use-autosave.ts";
@@ -340,6 +341,28 @@ describe("Users & devices", () => {
     await view.waitFor(() => expect(view.text()).toContain("sees tvproxy"));
   });
 
+  it("limits a profile to a group and leaves another out", async () => {
+    const kim = UserId.make("kim");
+    const view = await mountWithMock(
+      <UsersSection me={alex} channels={makeMockServer().data.channels} collections={[]} />,
+      "/?dlg=profile:kim",
+    );
+    cleanup = view.cleanup;
+    await view.waitFor(() => expect(addAccess()).toBeDefined());
+    await pickOption(addAccess(), "Local");
+    await view.waitFor(() => expect(button("Remove Local")).toBeDefined());
+    await pickOption(addExcept(), "Sport");
+    await view.waitFor(() => expect(button("Remove Sport")).toBeDefined());
+    await view.click(button("Save"));
+    await view.waitFor(() =>
+      expect(view.server.data.household.access.get(kim)).toMatchObject({
+        groups: ["Local"],
+        exceptGroups: ["Sport"],
+      }),
+    );
+    await view.waitFor(() => expect(view.text()).toContain("except Sport"));
+  });
+
   it("shows a profile's own sign-in and takes it away when switched off", async () => {
     const view = await mountWithMock(
       <UsersSection me={alex} channels={[]} collections={[]} />,
@@ -454,7 +477,8 @@ describe("Users & devices", () => {
   });
 });
 
-const addAccess = () => selectTrigger(document, "Add a source, channel or collection");
+const addAccess = () => selectTrigger(document, "Add a source, group, channel or collection");
+const addExcept = () => selectTrigger(document, "Add a group to leave out");
 const startEarly = () => selectTrigger(document, "Start early");
 
 const planAhead = () => selectTrigger(document, "Schedule series recordings ahead");

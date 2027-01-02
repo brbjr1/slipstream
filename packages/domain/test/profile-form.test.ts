@@ -15,6 +15,7 @@ import {
   inviteDaysLeft,
   isPin,
   isRestricted,
+  ownAccess,
   pinChange,
   pinInput,
   pinLength,
@@ -33,17 +34,20 @@ describe("access", () => {
     { list: [], unknown: "" },
   );
 
+  /** What a form without sources and groups says: none, never nothing. */
+  const none = { sourceIds: [], groups: [], exceptGroups: [] };
+
   it("turns tokens into a policy with lists only for restricted halves", () => {
     const tokens = addToken([], { kind: "collection", id: formel1 });
     expect(accessFromTokens(tokens, { mayRecord: false, maxStreams: 1 })).toEqual({
-      sourceIds: [],
+      ...none,
       collectionIds: [formel1],
       mayRecord: false,
       maxStreams: 1,
     });
-    expect(accessFromTokens([], { mayRecord: true })).toEqual({ sourceIds: [], mayRecord: true });
+    expect(accessFromTokens([], { mayRecord: true })).toEqual({ ...none, mayRecord: true });
     expect(accessFromTokens([], { ownRecordingsOnly: true, mayRecord: true })).toEqual({
-      sourceIds: [],
+      ...none,
       ownRecordingsOnly: true,
       mayRecord: true,
     });
@@ -53,11 +57,50 @@ describe("access", () => {
     const local = SourceId.make("local");
     const tokens = addToken([{ kind: "channel", id: f1 }], { kind: "source", id: local });
     const access = accessFromTokens(tokens, { mayRecord: true });
-    expect(access).toEqual({ sourceIds: [local], channelIds: [f1], mayRecord: true });
+    expect(access).toEqual({ ...none, sourceIds: [local], channelIds: [f1], mayRecord: true });
     expect(accessTokens(access).map((token) => token.kind)).toEqual(["source", "channel"]);
     expect(isRestricted({ sourceIds: [local], mayRecord: true })).toBe(true);
     expect(isRestricted({ sourceIds: [], mayRecord: true })).toBe(false);
     expect(freeTokens(tokens, [], [], [{ id: local }]).sources).toEqual([]);
+  });
+
+  it("picks groups and leaves groups out", () => {
+    const tokens = [
+      { kind: "group", id: "Kids" },
+      { kind: "except", id: "Adult" },
+    ] as const;
+    const access = accessFromTokens(tokens, { mayRecord: true });
+    expect(access).toEqual({
+      sourceIds: [],
+      groups: ["Kids"],
+      exceptGroups: ["Adult"],
+      mayRecord: true,
+    });
+    expect(accessTokens(access)).toEqual(tokens);
+    const summary = summariseAccess(access, names);
+    expect(summary.sees).toEqual(["Kids"]);
+    expect(summary.except).toEqual(["Adult"]);
+  });
+
+  it("offers each group of the lineup once, by name, until it is picked either way", () => {
+    const channels = ["News", "Adult", undefined, "News", "Kids", "10s"].map((group, index) => ({
+      id: ChannelId.make(`c${index}`),
+      // A hidden channel's group can still be left out.
+      hidden: group === "Adult",
+      ...(group === undefined ? {} : { group }),
+    }));
+    expect(freeTokens([], channels, [], []).groups).toEqual(["10s", "Adult", "Kids", "News"]);
+    const taken = [
+      { kind: "group", id: "Kids" },
+      { kind: "except", id: "Adult" },
+    ] as const;
+    expect(freeTokens(taken, channels, [], []).groups).toEqual(["10s", "News"]);
+  });
+
+  it("doesn't tell someone which groups they are kept from", () => {
+    const access = { groups: ["Kids"], exceptGroups: ["Adult"], mayRecord: true };
+    expect(ownAccess(access)).toEqual({ groups: ["Kids"], mayRecord: true });
+    expect(isRestricted(ownAccess({ exceptGroups: ["Adult"], mayRecord: true }))).toBe(false);
   });
 
   it("names a source from the list, and one it can't name in words, once", () => {

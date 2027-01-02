@@ -9,6 +9,8 @@ import { m } from "./runtime.ts";
 export interface AccessWords {
   /** Names the policy is limited to; empty when it sees everything. */
   readonly sees: readonly string[];
+  /** Names of the channel groups left out. */
+  readonly except: readonly string[];
   /** Limited to the recordings it owns. */
   readonly ownRecordingsOnly: boolean;
   readonly mayRecord: boolean;
@@ -51,6 +53,10 @@ export const inviteExpiryLabel = (expiry: InviteExpiryWord): string => {
   }
 };
 
+/** What the policy shows, with the groups left out after it: "sees everything except Adult". */
+const sight = ({ except }: AccessWords, sees: string): string =>
+  except.length === 0 ? sees : `${sees} ${m.access_except({ names: except.join(", ") })}`;
+
 /**
  * The line under a household profile's name: its role, what it sees when restricted, that it
  * can't record, and the PIN ("Watch and record · sees KiKA · can't record · PIN").
@@ -64,7 +70,15 @@ export const profileLine = (profile: {
 }): string => {
   const parts = [profile.admin ? m.profile_admin() : m.account_kind_household()];
   if (!profile.admin && profile.restricted) {
-    parts.push(m.access_sees({ names: profile.access.sees.join(", ") }));
+    const { access } = profile;
+    parts.push(
+      sight(
+        access,
+        access.sees.length === 0 && access.except.length > 0
+          ? m.access_sees_everything_lower()
+          : m.access_sees({ names: access.sees.join(", ") }),
+      ),
+    );
   }
   if (!profile.admin && profile.access.ownRecordingsOnly) parts.push(m.access_own_only_lower());
   if (!profile.admin && !profile.access.mayRecord) parts.push(m.access_cant_record());
@@ -75,9 +89,12 @@ export const profileLine = (profile: {
 /** A guest's access as badges in one line ("Sees Formel 1 · Can't record · 1 stream"). */
 export const guestAccessLine = (access: AccessWords): string =>
   [
-    access.sees.length === 0
-      ? m.access_sees_everything()
-      : m.access_sees_badge({ names: access.sees.join(", ") }),
+    sight(
+      access,
+      access.sees.length === 0
+        ? m.access_sees_everything()
+        : m.access_sees_badge({ names: access.sees.join(", ") }),
+    ),
     access.mayRecord ? m.access_may_record() : m.access_cant_record_badge(),
     ...(access.maxStreams === undefined
       ? []
@@ -97,9 +114,12 @@ export const inviteLine = (invite: {
     invite.daysLeft === undefined
       ? m.invite_until_used()
       : m.invite_expires_in({ days: invite.daysLeft }),
-    invite.access.sees.length === 0
-      ? m.access_sees_everything_lower()
-      : m.access_sees({ names: invite.access.sees.join(", ") }),
+    sight(
+      invite.access,
+      invite.access.sees.length === 0
+        ? m.access_sees_everything_lower()
+        : m.access_sees({ names: invite.access.sees.join(", ") }),
+    ),
     invite.access.mayRecord ? m.access_may_record_lower() : m.access_cant_record(),
     ...(invite.access.maxStreams === undefined
       ? []

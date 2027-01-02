@@ -1,4 +1,4 @@
-import { accessNames, isRestricted, summariseAccess } from "@slipstream/domain";
+import { accessNames, isRestricted, ownAccess, summariseAccess } from "@slipstream/domain";
 import { m, profileLine } from "@slipstream/i18n";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
@@ -24,10 +24,10 @@ const PageLoading = ({ title }: { readonly title?: string | undefined }) => {
   );
 };
 
-/** The channels and collections the access field names and offers. */
+/** What the access field names and offers; hidden channels too, for their groups. */
 const useAccessLists = () => {
   const queries = useApiQueries();
-  const channels = useQuery(queries.channels());
+  const channels = useQuery(queries.allChannels());
   const collections = useQuery(queries.collections());
   return {
     channels: channels.data ?? [],
@@ -119,10 +119,10 @@ export const PhoneYourProfile = () => {
   const profile = mine.data;
   const line = profileLine({
     admin: profile.role === "admin",
-    restricted: isRestricted(profile.access),
+    restricted: isRestricted(ownAccess(profile.access)),
     // Only admins may list the sources.
     access: summariseAccess(
-      profile.access,
+      ownAccess(profile.access),
       accessNames(lists.channels, lists.collections, {
         list: [],
         unknown: m.access_sources_chosen(),

@@ -1,4 +1,5 @@
 import {
+  type AccessNames,
   accessNames,
   type AccessToken,
   addToken,
@@ -11,7 +12,7 @@ import {
 } from "@slipstream/domain";
 import { m } from "@slipstream/i18n";
 import * as Haptics from "expo-haptics";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { useAccessSources } from "./access-sources.ts";
 import { useTheme } from "../../../theme/theme.ts";
@@ -19,7 +20,7 @@ import { OptionRow } from "../../../ui/OptionRow.tsx";
 import { Icon } from "../../../ui/Icon.tsx";
 import { Sheet } from "../../../ui/Sheet.tsx";
 
-/** A heading inside the Add sheet ("Sources", "Collections", "Channels"). */
+/** A heading inside the Add sheet ("Sources", "Groups", "Collections", "Channels"). */
 const SheetHeading = ({ title }: { readonly title: string }) => {
   const { colors, em, fonts } = useTheme();
   return (
@@ -39,9 +40,9 @@ const SheetHeading = ({ title }: { readonly title: string }) => {
 };
 
 /**
- * "What they see" (SPEC §8.7) on a phone: sources, channels and collections as tokens with a
- * remove button each, and Add, which opens a sheet listing what isn't there yet (sources,
- * collections, then channels). With no tokens it says "Everything".
+ * "What they see" (SPEC §8.7) on a phone: sources, groups, channels and collections as tokens with
+ * a remove button each, and Add, which opens a sheet listing what isn't there yet. With no tokens
+ * it says "Everything". Under it, when the lineup has groups, the same for the groups left out.
  */
 export const AccessField = ({
   tokens,
@@ -54,25 +55,96 @@ export const AccessField = ({
   readonly channels: readonly Channel[];
   readonly collections: readonly Collection[];
 }) => {
-  const { colors, em, fonts, radii } = useTheme();
-  const [adding, setAdding] = useState(false);
   const sources = useAccessSources();
   const names = accessNames(channels, collections, sources);
   const free = freeTokens(tokens, channels, collections, sources.list);
-  const freeCollections = free.collections;
-  const freeChannels = free.channels;
+  const except = tokens.filter((token) => token.kind === "except");
+  const shared = {
+    names,
+    onAdd: (token: AccessToken) => onChange(addToken(tokens, token)),
+    onRemove: (token: AccessToken) => onChange(removeToken(tokens, token)),
+  };
+  return (
+    <>
+      <TokenField
+        {...shared}
+        label={m.access_label()}
+        addLabel={m.access_add_label()}
+        empty={m.access_everything()}
+        tokens={tokens.filter((token) => token.kind !== "except")}
+        offers={[
+          {
+            title: m.stream_add_sources(),
+            tokens: free.sources.map(({ id }) => ({ kind: "source", id })),
+          },
+          {
+            title: m.guide_groups_list(),
+            tokens: free.groups.map((id) => ({ kind: "group", id })),
+          },
+          {
+            title: m.library_collections(),
+            tokens: free.collections.map(({ id }) => ({ kind: "collection", id })),
+          },
+          {
+            title: m.channels_heading(),
+            tokens: free.channels.map(({ id }) => ({ kind: "channel", id })),
+          },
+        ]}
+      />
+      {free.groups.length + except.length === 0 ? null : (
+        <TokenField
+          {...shared}
+          label={m.access_except_label()}
+          addLabel={m.access_except_add_label()}
+          tokens={except}
+          offers={[
+            {
+              title: m.guide_groups_list(),
+              tokens: free.groups.map((id) => ({ kind: "except", id })),
+            },
+          ]}
+        />
+      )}
+    </>
+  );
+};
+
+/** Tokens with a remove button each, and Add, which opens a sheet with what is offered. */
+const TokenField = ({
+  label,
+  addLabel,
+  empty,
+  tokens,
+  offers,
+  names,
+  onAdd,
+  onRemove,
+}: {
+  readonly label: string;
+  readonly addLabel: string;
+  /** What no tokens mean. */
+  readonly empty?: string;
+  readonly tokens: readonly AccessToken[];
+  readonly offers: readonly { readonly title: string; readonly tokens: readonly AccessToken[] }[];
+  readonly names: AccessNames;
+  readonly onAdd: (token: AccessToken) => void;
+  readonly onRemove: (token: AccessToken) => void;
+}) => {
+  const { colors, em, fonts, radii } = useTheme();
+  const [adding, setAdding] = useState(false);
+  const shown = offers.filter((offer) => offer.tokens.length > 0);
   const add = (token: AccessToken) => {
     void Haptics.selectionAsync();
-    onChange(addToken(tokens, token));
+    onAdd(token);
     setAdding(false);
   };
   return (
     <View style={{ gap: 0.4 * em, paddingHorizontal: em, paddingVertical: 0.8 * em }}>
       <Text style={{ fontFamily: fonts.fUiSemiBold, fontSize: 0.98 * em, color: colors.fg }}>
-        {m.access_label()}
+        {label}
       </Text>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 0.45 * em }}>
-        {tokens.length === 0 ? (
+        {tokens.length === 0 && empty !== undefined ? (
           <Text
             style={{
               fontFamily: fonts.fUi,
@@ -82,7 +154,7 @@ export const AccessField = ({
               paddingRight: 0.3 * em,
             }}
           >
-            {m.access_everything()}
+            {empty}
           </Text>
         ) : null}
         {tokens.map((token) => {
@@ -110,7 +182,7 @@ export const AccessField = ({
                 accessibilityRole="button"
                 accessibilityLabel={m.access_remove({ name })}
                 hitSlop={0.4 * em}
-                onPress={() => onChange(removeToken(tokens, token))}
+                onPress={() => onRemove(token)}
                 style={({ pressed }) => ({
                   width: 1.7 * em,
                   height: 1.7 * em,
@@ -128,10 +200,10 @@ export const AccessField = ({
             </View>
           );
         })}
-        {free.sources.length + freeCollections.length + freeChannels.length === 0 ? null : (
+        {shown.length === 0 ? null : (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={m.access_add_label()}
+            accessibilityLabel={addLabel}
             onPress={() => setAdding(true)}
             style={({ pressed }) => ({
               flexDirection: "row",
@@ -153,30 +225,18 @@ export const AccessField = ({
         )}
       </View>
       {adding ? (
-        <Sheet label={m.access_add_label()} onClose={() => setAdding(false)}>
-          {free.sources.length === 0 ? null : <SheetHeading title={m.stream_add_sources()} />}
-          {free.sources.map((source) => (
-            <OptionRow
-              key={source.id}
-              title={source.name}
-              onPress={() => add({ kind: "source", id: source.id })}
-            />
-          ))}
-          {freeCollections.length === 0 ? null : <SheetHeading title={m.library_collections()} />}
-          {freeCollections.map((collection) => (
-            <OptionRow
-              key={collection.id}
-              title={collection.name}
-              onPress={() => add({ kind: "collection", id: collection.id })}
-            />
-          ))}
-          {freeChannels.length === 0 ? null : <SheetHeading title={m.channels_heading()} />}
-          {freeChannels.map((channel) => (
-            <OptionRow
-              key={channel.id}
-              title={channel.name}
-              onPress={() => add({ kind: "channel", id: channel.id })}
-            />
+        <Sheet label={addLabel} onClose={() => setAdding(false)}>
+          {shown.map((offer) => (
+            <Fragment key={offer.title}>
+              <SheetHeading title={offer.title} />
+              {offer.tokens.map((token) => (
+                <OptionRow
+                  key={tokenKey(token)}
+                  title={tokenName(token, names)}
+                  onPress={() => add(token)}
+                />
+              ))}
+            </Fragment>
           ))}
         </Sheet>
       ) : null}

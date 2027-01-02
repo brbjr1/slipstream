@@ -5,6 +5,7 @@ import {
   type Channel,
   type Collection,
   isRestricted,
+  ownAccess,
   summariseAccess,
   type User,
 } from "@slipstream/domain";
@@ -47,8 +48,8 @@ export function ProfileSection({
         : m.account_kind_household()
       : profileLine({
           admin: me.role === "admin",
-          restricted: isRestricted(profile.access),
-          access: summariseAccess(profile.access, names),
+          restricted: isRestricted(ownAccess(profile.access)),
+          access: summariseAccess(ownAccess(profile.access), names),
           hasPin: profile.hasPin,
         });
 

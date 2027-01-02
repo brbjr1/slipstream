@@ -61,7 +61,7 @@ const PhoneUsersPage = () => {
   const profiles = useQuery(queries.profiles());
   const guests = useQuery(queries.guests());
   const invites = useQuery(queries.invites());
-  const channels = useQuery(queries.channels());
+  const channels = useQuery(queries.allChannels());
   const collections = useQuery(queries.collections());
   const devices = useQuery(queries.devices());
   const [open, setOpen] = useState<GuestInvite | undefined>(undefined);

@@ -1,4 +1,5 @@
 import {
+  type AccessNames,
   accessNames,
   type AccessToken,
   addToken,
@@ -17,9 +18,9 @@ import { CloseIcon } from "~/ui/icons.ts";
 import { Select } from "~/ui/primitives/select.tsx";
 
 /**
- * "What they see" (SPEC §8.7): sources, channels and collections as tokens with a remove button
- * each, and an "Add…" picker that lists what isn't there yet (sources, collections, then channels). The
- * native picker keeps it usable on phones and with a keyboard.
+ * "What they see" (SPEC §8.7): sources, groups, channels and collections as tokens with a remove
+ * button each, and an "Add…" picker that lists what isn't there yet. Under it, when the lineup has
+ * groups, the same for the groups left out.
  */
 export function AccessField({
   label,
@@ -34,10 +35,83 @@ export function AccessField({
   channels: readonly Channel[];
   collections: readonly Collection[];
 }) {
-  const id = useId();
   const sources = useAccessSources();
   const names = accessNames(channels, collections, sources);
   const free = freeTokens(tokens, channels, collections, sources.list);
+  const picked = tokens.filter((token) => token.kind !== "except");
+  const except = tokens.filter((token) => token.kind === "except");
+  const shared = {
+    names,
+    onAdd: (token: AccessToken) => onChange(addToken(tokens, token)),
+    onRemove: (token: AccessToken) => onChange(removeToken(tokens, token)),
+  };
+  return (
+    <>
+      <TokenField
+        {...shared}
+        label={label}
+        addLabel={m.access_add_label()}
+        hint={picked.length === 0 ? m.access_everything() : undefined}
+        tokens={picked}
+        offers={[
+          {
+            label: m.stream_add_sources(),
+            tokens: free.sources.map(({ id }) => ({ kind: "source", id })),
+          },
+          {
+            label: m.guide_groups_list(),
+            tokens: free.groups.map((id) => ({ kind: "group", id })),
+          },
+          {
+            label: m.library_collections(),
+            tokens: free.collections.map(({ id }) => ({ kind: "collection", id })),
+          },
+          {
+            label: m.channels_heading(),
+            tokens: free.channels.map(({ id }) => ({ kind: "channel", id })),
+          },
+        ]}
+      />
+      {free.groups.length + except.length === 0 ? null : (
+        <TokenField
+          {...shared}
+          label={m.access_except_label()}
+          addLabel={m.access_except_add_label()}
+          hint={m.access_except_hint()}
+          tokens={except}
+          offers={[
+            {
+              label: m.guide_groups_list(),
+              tokens: free.groups.map((id) => ({ kind: "except", id })),
+            },
+          ]}
+        />
+      )}
+    </>
+  );
+}
+
+/** A row of tokens with a native-style picker for more, usable on phones and with a keyboard. */
+function TokenField({
+  label,
+  addLabel,
+  hint,
+  tokens,
+  offers,
+  names,
+  onAdd,
+  onRemove,
+}: {
+  label: string;
+  addLabel: string;
+  hint: string | undefined;
+  tokens: readonly AccessToken[];
+  offers: readonly { readonly label: string; readonly tokens: readonly AccessToken[] }[];
+  names: AccessNames;
+  onAdd: (token: AccessToken) => void;
+  onRemove: (token: AccessToken) => void;
+}) {
+  const id = useId();
   return (
     <div className="field">
       <span className="field-label" id={`${id}-label`}>
@@ -63,7 +137,7 @@ export function AccessField({
                 type="button"
                 className="hit relative grid size-5.5 flex-none place-items-center rounded-[6px] text-fg-3 fine:hover:bg-press fine:hover:text-fg"
                 aria-label={m.access_remove({ name })}
-                onClick={() => onChange(removeToken(tokens, token))}
+                onClick={() => onRemove(token)}
               >
                 <Icon icon={CloseIcon} size={14} />
               </button>
@@ -73,62 +147,27 @@ export function AccessField({
         <Select
           quiet
           className="min-w-[96px] flex-1"
-          aria-label={m.access_add_label()}
+          aria-label={addLabel}
           placeholder={m.field_value_more()}
           value={null}
-          onChange={(picked) => {
-            const [kind, value] = picked.split(/:(.*)/su);
-            const source = sources.list.find((s) => s.id === value);
-            const channel = channels.find((c) => c.id === value);
-            const collection = collections.find((c) => c.id === value);
-            const token: AccessToken | undefined =
-              kind === "source" && source
-                ? { kind: "source", id: source.id }
-                : kind === "channel" && channel
-                  ? { kind: "channel", id: channel.id }
-                  : kind === "collection" && collection
-                    ? { kind: "collection", id: collection.id }
-                    : undefined;
-            if (token) onChange(addToken(tokens, token));
+          onChange={(key) => {
+            const token = offers
+              .flatMap((offer) => offer.tokens)
+              .find((offered) => tokenKey(offered) === key);
+            if (token) onAdd(token);
           }}
-          groups={[
-            ...(free.sources.length > 0
-              ? [
-                  {
-                    label: m.stream_add_sources(),
-                    options: free.sources.map((source) => ({
-                      value: `source:${source.id}`,
-                      label: source.name,
-                    })),
-                  },
-                ]
-              : []),
-            ...(free.collections.length > 0
-              ? [
-                  {
-                    label: m.library_collections(),
-                    options: free.collections.map((collection) => ({
-                      value: `collection:${collection.id}`,
-                      label: collection.name,
-                    })),
-                  },
-                ]
-              : []),
-            ...(free.channels.length > 0
-              ? [
-                  {
-                    label: m.channels_heading(),
-                    options: free.channels.map((channel) => ({
-                      value: `channel:${channel.id}`,
-                      label: channel.name,
-                    })),
-                  },
-                ]
-              : []),
-          ]}
+          groups={offers
+            .filter((offer) => offer.tokens.length > 0)
+            .map((offer) => ({
+              label: offer.label,
+              options: offer.tokens.map((token) => ({
+                value: tokenKey(token),
+                label: tokenName(token, names),
+              })),
+            }))}
         />
       </div>
-      {tokens.length === 0 ? <span className="field-hint">{m.access_everything()}</span> : null}
+      {hint === undefined ? null : <span className="field-hint">{hint}</span>}
     </div>
   );
 }

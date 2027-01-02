@@ -5,22 +5,26 @@ import { DAY } from "./time.ts";
 
 /*
  * The logic of the profile and invite forms every client shares (SPEC §7.8): access policies as
- * one token field of sources, channels and collections (no source and no channel means every
- * channel, no collection the whole library),
+ * tokens (no source, group or channel means every channel, no collection the whole library),
  * the PIN part of the profile form, and a profile's initials.
  */
 
-/** One token of the "What they see" field. */
+/** One token of the "What they see" field, or (`except`) of the groups left out under it. */
 export type AccessToken =
   | { readonly kind: "source"; readonly id: SourceId }
+  /** A channel group, by its name. */
+  | { readonly kind: "group"; readonly id: string }
+  | { readonly kind: "except"; readonly id: string }
   | { readonly kind: "channel"; readonly id: ChannelId }
   | { readonly kind: "collection"; readonly id: CollectionId };
 
-/** The tokens a policy shows, sources first, then collections. */
+/** The tokens a policy shows, sources first, then groups and collections; those left out last. */
 export const accessTokens = (access: AccessPolicy): AccessToken[] => [
   ...(access.sourceIds ?? []).map((id) => ({ kind: "source" as const, id })),
+  ...(access.groups ?? []).map((id) => ({ kind: "group" as const, id })),
   ...(access.collectionIds ?? []).map((id) => ({ kind: "collection" as const, id })),
   ...(access.channelIds ?? []).map((id) => ({ kind: "channel" as const, id })),
+  ...(access.exceptGroups ?? []).map((id) => ({ kind: "except" as const, id })),
 ];
 
 /** A stable key for a token. */
@@ -28,8 +32,8 @@ export const tokenKey = (token: AccessToken): string => `${token.kind}:${token.i
 
 /**
  * The policy for a set of tokens: lists only for the halves that have tokens, so a guest with
- * just "Formel 1" sees every channel but only that collection. Sources are always said, none as
- * an empty list: leaving them out would keep the stored ones.
+ * just "Formel 1" sees every channel but only that collection. Sources and groups are always said,
+ * none as an empty list: leaving them out would keep the stored ones.
  */
 export const accessFromTokens = (
   tokens: readonly AccessToken[],
@@ -44,6 +48,8 @@ export const accessFromTokens = (
   const collectionIds = tokens.flatMap((token) => (token.kind === "collection" ? [token.id] : []));
   return {
     sourceIds,
+    groups: tokens.flatMap((token) => (token.kind === "group" ? [token.id] : [])),
+    exceptGroups: tokens.flatMap((token) => (token.kind === "except" ? [token.id] : [])),
     ...(channelIds.length > 0 ? { channelIds } : {}),
     ...(collectionIds.length > 0 ? { collectionIds } : {}),
     ...(rest.ownRecordingsOnly === true ? { ownRecordingsOnly: true } : {}),
@@ -60,10 +66,14 @@ export const addToken = (tokens: readonly AccessToken[], token: AccessToken): Ac
 
 /**
  * What Add still offers: the sources, the collections and the visible channels that are not tokens yet,
- * in the order given.
+ * in the order given, and the channels' groups that are neither picked nor left out, by name.
  */
 export const freeTokens = <
-  C extends { readonly id: ChannelId; readonly hidden: boolean },
+  C extends {
+    readonly id: ChannelId;
+    readonly hidden: boolean;
+    readonly group?: string | undefined;
+  },
   L extends { readonly id: CollectionId },
   S extends { readonly id: SourceId },
 >(
@@ -75,9 +85,13 @@ export const freeTokens = <
   readonly channels: readonly C[];
   readonly collections: readonly L[];
   readonly sources: readonly S[];
+  readonly groups: readonly string[];
 } => {
   const taken = new Set(tokens.map(tokenKey));
   return {
+    groups: [...new Set(channels.flatMap(({ group }) => (group === undefined ? [] : [group])))]
+      .filter((id) => !taken.has(`group:${id}`) && !taken.has(`except:${id}`))
+      .toSorted((a, b) => a.localeCompare(b)),
     sources: sources.filter((source) => !taken.has(tokenKey({ kind: "source", id: source.id }))),
     collections: collections.filter(
       (collection) => !taken.has(tokenKey({ kind: "collection", id: collection.id })),
@@ -99,21 +113,32 @@ export interface AccessNames {
   readonly collection: (id: CollectionId) => string;
 }
 
-/** The token's name. */
-export const tokenName = (token: AccessToken, names: AccessNames): string =>
-  token.kind === "source"
-    ? names.source(token.id)
-    : token.kind === "channel"
-      ? names.channel(token.id)
-      : names.collection(token.id);
+/** The token's name; a group's is its id. */
+export const tokenName = (token: AccessToken, names: AccessNames): string => {
+  switch (token.kind) {
+    case "source":
+      return names.source(token.id);
+    case "channel":
+      return names.channel(token.id);
+    case "collection":
+      return names.collection(token.id);
+    case "group":
+    case "except":
+      return token.id;
+  }
+};
+
+/** Someone's policy as their own profile's line tells it: without the groups they are kept from. */
+export const ownAccess = ({ exceptGroups: _, ...access }: AccessPolicy): AccessPolicy => access;
 
 /**
  * What a policy amounts to, for badges and one-line summaries: the names it is limited to (none
- * when unrestricted), whether it is limited to its own recordings, whether recording is allowed,
+ * when unrestricted), the groups left out, whether it is limited to its own recordings, whether recording is allowed,
  * and the stream limit.
  */
 export interface AccessSummary {
   readonly sees: readonly string[];
+  readonly except: readonly string[];
   readonly ownRecordingsOnly: boolean;
   readonly mayRecord: boolean;
   readonly maxStreams: number | undefined;
@@ -121,7 +146,14 @@ export interface AccessSummary {
 
 /** Summarises a policy with names. */
 export const summariseAccess = (access: AccessPolicy, names: AccessNames): AccessSummary => ({
-  sees: [...new Set(accessTokens(access).map((token) => tokenName(token, names)))],
+  sees: [
+    ...new Set(
+      accessTokens(access)
+        .filter((token) => token.kind !== "except")
+        .map((token) => tokenName(token, names)),
+    ),
+  ],
+  except: access.exceptGroups ?? [],
   ownRecordingsOnly: access.ownRecordingsOnly === true,
   mayRecord: access.mayRecord,
   maxStreams: access.maxStreams,

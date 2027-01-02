@@ -36,7 +36,9 @@ const press = async (element: Element) => {
 const openOptions = async (trigger: HTMLElement): Promise<HTMLElement[]> => {
   if (trigger.getAttribute("aria-expanded") !== "true") await press(trigger);
   for (let tries = 0; tries < 50; tries += 1) {
-    const options = [...document.querySelectorAll<HTMLElement>('[role="option"]')];
+    // Its own list: one picked from before may still hold its options.
+    const list = document.getElementById(trigger.getAttribute("aria-controls") ?? "") ?? document;
+    const options = [...list.querySelectorAll<HTMLElement>('[role="option"]')];
     if (options.length > 0) return options;
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 10));
