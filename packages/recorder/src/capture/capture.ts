@@ -9,9 +9,10 @@
  * healthy run (segments, and long enough) resets the backoff. Playlists mark run boundaries as
  * discontinuities; the capture manager reports the gaps.
  */
-import { mkdir, open, stat } from "node:fs/promises";
+import { mkdir, open, readFile, rename, stat, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
+  Cause,
   Clock,
   Context,
   Data,
@@ -37,8 +38,17 @@ import { openInput } from "./hls.ts";
 import type { CaptureEvent, CaptureRun, LogLevel } from "./model.ts";
 import { spawnScoped } from "./process.ts";
 import {
+  findRepeat,
+  newPart,
+  newStreamMemory,
+  remember,
+  type Repeat,
+  type StreamMemory,
+} from "./resent.ts";
+import {
   indexEntry,
   initialIndexState,
+  type ListEntry,
   parseListLine,
   startRun,
   type IndexState,
@@ -67,6 +77,8 @@ export interface CaptureOptions extends InputOptions {
   readonly minHealthyRunMs?: number;
   /** End the capture when ffmpeg exits cleanly (end of a file input) instead of reconnecting. */
   readonly stopOnCleanExit?: boolean;
+  /** What earlier captures of this stream left behind, to recognise what is sent again. */
+  readonly memory?: StreamMemory;
   /** How long the provider goes on counting a stream we closed. Default 0. */
   readonly releaseMs?: number;
   /** How often the segment list is checked for new lines. Default 250 ms. */
@@ -103,6 +115,8 @@ class RunFailed extends Data.TaggedError("RunFailed")<{
 }> {}
 
 const DEFAULT_MIN_HEALTHY_RUN_MS = 30_000;
+/** How far ahead of real time video that was stored before must come to be left out. */
+const BURST_LEAD_MS = 1000;
 
 interface RunOutcome {
   readonly run: CaptureRun;
@@ -150,13 +164,14 @@ interface RunContext {
   readonly ffmpeg: string;
   readonly runIndex: number;
   readonly index: Ref.Ref<IndexState>;
+  readonly memory: StreamMemory;
   readonly emit: (event: CaptureEvent) => Effect.Effect<unknown>;
 }
 
 /** One ffmpeg process from spawn to exit or stall. Never fails; the outcome says how it went. */
 const runOnce = (ctx: RunContext): Effect.Effect<RunOutcome, never, Scope.Scope> =>
   Effect.gen(function* () {
-    const { options, emit } = ctx;
+    const { options, emit, memory } = ctx;
     // Playback waits for the first segment, which a tuner takes as long to send as it lasts.
     const segmentSeconds = options.segmentSeconds ?? (options.tuner === true ? 1 : 6);
     const stallTimeoutMs = options.stallTimeoutMs ?? Math.max(20_000, segmentSeconds * 4000);
@@ -177,6 +192,8 @@ const runOnce = (ctx: RunContext): Effect.Effect<RunOutcome, never, Scope.Scope>
       lastSegmentAt: startedAtMs,
       listOffset: 0,
       listCarry: "",
+      /** What the run sends again; null once it is past that, undefined before the first segment. */
+      repeat: undefined as Repeat | null | undefined,
     };
     const runRecord = (
       ended: Pick<CaptureRun, "endedAtMs" | "endReason" | "exitCode"> | null,
@@ -278,6 +295,53 @@ const runOnce = (ctx: RunContext): Effect.Effect<RunOutcome, never, Scope.Scope>
       ),
     );
 
+    /** The segment without what an earlier run stored already; null (and deleted) when that is all. */
+    const leaveOutRepeat = (entry: ListEntry, ranMs: number) =>
+      Effect.gen(function* () {
+        const { clock } = summary;
+        if (live.repeat === null || clock === undefined) return entry;
+        const path = join(options.directory, entry.file);
+        const file = yield* Effect.promise(() => readFile(path));
+        live.repeat ??= yield* Effect.promise(() =>
+          findRepeat(memory, file, clock, entry.startSec),
+        );
+        if (live.repeat === null) return entry;
+        const left = newPart(file, live.repeat);
+        // What is sent again comes in a burst; a film that starts over for everyone plays on.
+        const inBurst = ranMs < entry.endSec * 1000 - BURST_LEAD_MS;
+        if (left === null) {
+          if (!inBurst) return entry;
+          yield* Effect.promise(() => unlink(path));
+          return null;
+        }
+        live.repeat = null;
+        if (!inBurst) return entry;
+        if (left.cutSec > 0) {
+          yield* Effect.promise(async () => {
+            await writeFile(`${path}.part`, left.file);
+            await rename(`${path}.part`, path);
+          });
+        }
+        const startSec = entry.startSec + left.cutSec;
+        // It carries on where the last segment ended, whenever it came.
+        yield* Ref.update(ctx.index, (state) => ({
+          ...state,
+          anchorMs: memory.endMs - startSec * 1000,
+          previousEndMs: memory.endMs,
+        }));
+        return { ...entry, startSec };
+      }).pipe(
+        // Not worth a recording: what can't be compared is kept.
+        Effect.catchCause((cause) =>
+          Cause.hasInterruptsOnly(cause)
+            ? Effect.failCause(cause)
+            : Effect.sync(() => {
+                live.repeat = null;
+                return entry;
+              }),
+        ),
+      );
+
     const drainList = Effect.gen(function* () {
       const appended = yield* readAppended(join(options.directory, listFile), live.listOffset);
       if (appended.length === 0) return;
@@ -285,18 +349,26 @@ const runOnce = (ctx: RunContext): Effect.Effect<RunOutcome, never, Scope.Scope>
       const lines = (live.listCarry + appended.toString("utf8")).split("\n");
       live.listCarry = lines.pop() ?? "";
       for (const line of lines) {
-        const entry = parseListLine(line);
-        if (!entry) continue;
+        const listed = parseListLine(line);
+        if (!listed) continue;
         const observedAtMs = yield* Clock.currentTimeMillis;
+        live.segments += 1;
+        live.lastSegmentAt = observedAtMs;
+        const entry = yield* leaveOutRepeat(listed, observedAtMs - startedAtMs);
+        if (entry === null) continue;
         const bytes = yield* fileSize(join(options.directory, entry.file));
         const indexed = yield* Ref.modify(ctx.index, (state) => {
           const result = indexEntry(state, entry, observedAtMs, bytes, entry.file);
           return [result, result.state] as const;
         });
-        live.segments += 1;
+        const { startMs, durationMs } = indexed.segment;
+        if (summary.clock !== undefined) {
+          const path = join(options.directory, entry.file);
+          const { startSec, endSec } = entry;
+          remember(memory, { path, clock: summary.clock, startSec, endSec }, startMs + durationMs);
+        }
         live.totalBytes += bytes;
         live.mediaMs += indexed.segment.durationMs;
-        live.lastSegmentAt = observedAtMs;
         yield* emit({ _tag: "SegmentAdded", segment: indexed.segment });
         yield* emit({
           _tag: "Stats",
@@ -353,6 +425,7 @@ const runCapture = (
       const emit = (event: CaptureEvent) => Queue.offer(queue, event);
       yield* Effect.promise(() => mkdir(options.directory, { recursive: true }));
       const index = yield* Ref.make(initialIndexState(options.captureId, ""));
+      const memory = options.memory ?? newStreamMemory();
       const minHealthyRunMs = options.minHealthyRunMs ?? DEFAULT_MIN_HEALTHY_RUN_MS;
       let runIndex = 0;
       let failures = 0;
@@ -360,7 +433,9 @@ const runCapture = (
 
       const attempt = Effect.gen(function* () {
         runIndex += 1;
-        const outcome = yield* Effect.scoped(runOnce({ options, ffmpeg, runIndex, index, emit }));
+        const outcome = yield* Effect.scoped(
+          runOnce({ options, ffmpeg, runIndex, index, memory, emit }),
+        );
         const { run } = outcome;
         lastRun = run;
         // We closed it ourselves, so the provider may count it a while longer.

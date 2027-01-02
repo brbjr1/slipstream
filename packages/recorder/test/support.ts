@@ -5,6 +5,7 @@
 import { Capture } from "../src/capture/capture.ts";
 import { CaptureFailed } from "../src/capture/errors.ts";
 import { type CaptureEvent, type CaptureRun } from "../src/capture/model.ts";
+import type { StreamMemory } from "../src/capture/resent.ts";
 import {
   ChannelId,
   emptyMatcher,
@@ -180,6 +181,8 @@ export interface CaptureLog {
   readonly active: Map<string, number>;
   /** The most captures that ever ran at the same time on one URL. */
   readonly peak: Map<string, number>;
+  /** What each capture was told of earlier ones, in the order of `started`. */
+  readonly memories: Array<StreamMemory | undefined>;
   /** When each capture was closed. */
   readonly closed: Array<{ readonly host: string; readonly atMs: number }>;
 }
@@ -202,6 +205,7 @@ export const fakeCapture = (behaviours: Readonly<Record<string, Behaviour>>, log
           return Effect.gen(function* () {
             const url = options.url;
             log.started.push(url);
+            log.memories.push(options.memory);
             const running = (log.active.get(url) ?? 0) + 1;
             log.active.set(url, running);
             log.peak.set(url, Math.max(log.peak.get(url) ?? 0, running));
@@ -359,6 +363,7 @@ export const makeCaptureLog = (): CaptureLog => ({
   active: new Map(),
   peak: new Map(),
   closed: [],
+  memories: [],
 });
 
 const afterYield = <A>(effect: Effect.Effect<A>) => Effect.andThen(Effect.yieldNow, effect);

@@ -137,6 +137,8 @@ export interface InputSummary {
   readonly phase: "before" | "input" | "done";
   /** The programme whose tracks are being listed, when the input has programmes. */
   readonly program?: number;
+  /** The stream's own time where the run's time starts, in seconds. */
+  readonly clock?: number;
   readonly info: ProbedStream;
 }
 
@@ -163,9 +165,15 @@ export const summarizeInput = (
   }
   if (summary.phase !== "input") return summary;
   if (/^Stream mapping:|^Output #/.test(message)) return { ...summary, phase: "done" };
-  const duration = /^\s*Duration: .*bitrate: (\d+) kb\/s/.exec(message);
-  if (duration)
-    return { ...summary, info: { ...summary.info, bitrate: Number(duration[1]) * 1000 } };
+  if (/^\s*Duration: /.test(message)) {
+    const clock = /, start: (-?[\d.]+)/.exec(message);
+    const bitrate = /bitrate: (\d+) kb\/s/.exec(message);
+    return {
+      ...summary,
+      ...(clock ? { clock: Number(clock[1]) } : {}),
+      ...(bitrate ? { info: { ...summary.info, bitrate: Number(bitrate[1]) * 1000 } } : {}),
+    };
+  }
   const listed = /^\s*Program (\d+)/.exec(message);
   if (listed) return { ...summary, program: Number(listed[1]) };
   const track = parseStreamLine(message);

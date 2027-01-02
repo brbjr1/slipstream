@@ -10,7 +10,7 @@
 const PACKET = 188;
 /** Timestamps count 90,000 a second in 33 bits. */
 const WRAP = 2 ** 33;
-const SECOND = 90_000;
+export const SECOND = 90_000;
 
 const PMT_PID = 0x1000;
 const OUT_PID = { video: 0x100, audio: 0x101 } as const;
@@ -45,14 +45,14 @@ const OFFSETS_KEPT = 4;
 
 const wrap = (time: number) => ((time % WRAP) + WRAP) % WRAP;
 
-const pidOf = (packet: Buffer) => packet.readUInt16BE(1) & 0x1fff;
-const startsUnit = (packet: Buffer) => (packet[1]! & 0x40) !== 0;
-const hasAdaptation = (packet: Buffer) => (packet[3]! & 0x20) !== 0;
-const hasPayload = (packet: Buffer) => (packet[3]! & 0x10) !== 0;
-const payloadOf = (packet: Buffer) =>
+export const pidOf = (packet: Buffer) => packet.readUInt16BE(1) & 0x1fff;
+export const startsUnit = (packet: Buffer) => (packet[1]! & 0x40) !== 0;
+export const hasAdaptation = (packet: Buffer) => (packet[3]! & 0x20) !== 0;
+export const hasPayload = (packet: Buffer) => (packet[3]! & 0x10) !== 0;
+export const payloadOf = (packet: Buffer) =>
   packet.subarray(hasAdaptation(packet) ? Math.min(5 + packet[4]!, PACKET) : 4);
 
-function* packetsOf(file: Buffer): Generator<Buffer> {
+export function* packetsOf(file: Buffer): Generator<Buffer> {
   for (let at = 0; at + PACKET <= file.length; at += PACKET) {
     const packet = file.subarray(at, at + PACKET);
     if (packet[0] !== 0x47) throw new Error("a piece of the channel is not MPEG-TS");
@@ -107,7 +107,7 @@ export const readTracks = (file: Buffer): TsTracks => {
   throw new Error("a piece of the channel names no tracks");
 };
 
-const readTime = (at: Buffer) =>
+export const readTime = (at: Buffer) =>
   ((at[0]! >> 1) & 7) * 2 ** 30 + (at.readUInt16BE(1) >> 1) * 2 ** 15 + (at.readUInt16BE(3) >> 1);
 
 const writeTime = (at: Buffer, time: number) => {
@@ -117,7 +117,7 @@ const writeTime = (at: Buffer, time: number) => {
 };
 
 /** The timestamp fields of a packet that starts a unit; null when it has none. */
-const timesOf = (packet: Buffer): { readonly pts: Buffer; readonly dts: Buffer } | null => {
+export const timesOf = (packet: Buffer): { readonly pts: Buffer; readonly dts: Buffer } | null => {
   if (!startsUnit(packet) || !hasPayload(packet)) return null;
   const unit = payloadOf(packet);
   // ponytail: needs the times in the unit's first packet, where every muxer puts them.

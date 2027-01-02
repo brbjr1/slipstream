@@ -396,6 +396,30 @@ describe("CaptureManager", () => {
     }),
   );
 
+  it.effect("lets the next capture of a stream know what the last one stored", () =>
+    Effect.gen(function* () {
+      const one = yield* makeHarness({
+        behaviours: { [url(skyF1)]: { _tag: "RefuseFirst", times: 1 } },
+      });
+      yield* Effect.gen(function* () {
+        yield* lease(skyF1, "race", "recording");
+        yield* advance(0.1);
+        const [first, second] = one.harness.log.memories;
+        assert.isDefined(first);
+        assert.strictEqual(second, first);
+      }).pipe(Effect.provide(one.managerLayer));
+      // Another stream has another clock.
+      const two = yield* twoStreams({ [url(skyF1)]: { _tag: "Refuse", status: 403 } });
+      yield* Effect.gen(function* () {
+        yield* lease(skyF1, "race", "recording");
+        yield* advance(0.1);
+        const [first, second] = two.harness.log.memories;
+        assert.isDefined(second);
+        assert.notStrictEqual(second, first);
+      }).pipe(Effect.provide(two.managerLayer));
+    }),
+  );
+
   it.effect("does not go on taking viewers' streams for a channel that is always refused", () =>
     Effect.gen(function* () {
       const { harness, managerLayer } = yield* makeHarness({

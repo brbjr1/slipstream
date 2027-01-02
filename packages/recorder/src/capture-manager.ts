@@ -20,6 +20,7 @@ import { join } from "node:path";
 import { Capture, reconnectSchedule, type ReconnectOptions } from "./capture/capture.ts";
 import { toStreamInfo, type CaptureEvent } from "./capture/model.ts";
 import { GAP_TOLERANCE_MS } from "./capture/playlist.ts";
+import { newStreamMemory, type StreamMemory } from "./capture/resent.ts";
 import {
   type CaptureError,
   CaptureId,
@@ -683,7 +684,7 @@ const makeCaptureManager = Effect.fnUntraced(function* (options: CaptureManagerO
     });
 
   /** Runs one capture until it is refused, fails for good or ends. */
-  const runStream = (session: Session, run: Run) =>
+  const runStream = (session: Session, run: Run, memory: StreamMemory) =>
     Effect.gen(function* () {
       const { captureId, directory, stream } = run;
       const channelId = session.channelId;
@@ -746,6 +747,7 @@ const makeCaptureManager = Effect.fnUntraced(function* (options: CaptureManagerO
         .run({
           captureId,
           directory,
+          memory,
           releaseMs: stream.tuner === true ? 0 : releaseMs,
           url: stream.url,
           ...(stream.userAgent === undefined ? {} : { userAgent: stream.userAgent }),
@@ -777,6 +779,8 @@ const makeCaptureManager = Effect.fnUntraced(function* (options: CaptureManagerO
       let askAgainUntilMs = 0;
       let refusals = 0;
       let taken = 0;
+      /** What is known of the stream it is on; another stream has another clock. */
+      let known = { of: "", memory: newStreamMemory() };
       while (true) {
         if (session.slot === undefined) {
           const now = yield* Clock.currentTimeMillis;
@@ -817,7 +821,10 @@ const makeCaptureManager = Effect.fnUntraced(function* (options: CaptureManagerO
         const run = yield* newRun(session, stream);
         yield* setState(session, run, "starting");
         const lastSegment = session.lastSegmentEndMs;
-        const outcome = yield* runStream(session, run);
+        if (known.of !== stream.sourceStreamId) {
+          known = { of: stream.sourceStreamId, memory: newStreamMemory() };
+        }
+        const outcome = yield* runStream(session, run, known.memory);
         if (session.lastSegmentEndMs !== lastSegment) {
           refusals = 0;
           taken = 0;
