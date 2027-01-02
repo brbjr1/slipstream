@@ -156,6 +156,10 @@ describe("arguments", () => {
     ]);
   });
 
+  it("gives up on a connection that stays silent for 12 seconds", () => {
+    expect(inputArgs({ url: "http://tv.local/1.ts" }).join(" ")).toContain("-rw_timeout 12000000 ");
+  });
+
   it("limits every input that names a protocol to the network ones", () => {
     for (const url of ["file:///srv/x.ts", "concat:/srv/a.ts|/srv/b.ts", "data:,x"]) {
       const args = inputArgs({ url });

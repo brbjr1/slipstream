@@ -15,7 +15,10 @@ export interface InputOptions {
   readonly userAgent?: string;
   /** Extra HTTP request headers, such as a referer or an auth token. */
   readonly headers?: Readonly<Record<string, string>>;
-  /** Network read/write timeout; ffmpeg gives up on a silent socket after this. Default 15 s. */
+  /**
+   * Network read/write timeout. By default ffmpeg gives up on a silent socket after 12 s, and our
+   * own HLS reader on a file that takes longer than 15 s.
+   */
   readonly ioTimeoutMs?: number;
   /**
    * The stream comes straight from a TV tuner: one MPEG-TS programme, sent in real time. ffmpeg
@@ -51,7 +54,7 @@ export const inputArgs = (input: InputOptions): Array<string> => {
   const args: Array<string> = [];
   if (SCHEME.test(input.url)) {
     args.push("-protocol_whitelist", INPUT_PROTOCOLS);
-    args.push("-rw_timeout", String(Math.round((input.ioTimeoutMs ?? 15_000) * 1000)));
+    args.push("-rw_timeout", String(Math.round((input.ioTimeoutMs ?? 12_000) * 1000)));
     if (input.userAgent) args.push("-user_agent", input.userAgent);
     const headers = Object.entries(input.headers ?? {});
     if (headers.length > 0) {
