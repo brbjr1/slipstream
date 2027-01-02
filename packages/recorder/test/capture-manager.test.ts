@@ -297,6 +297,31 @@ describe("CaptureManager", () => {
     }),
   );
 
+  it.effect("reconnects to the source's new address, and keeps its place meanwhile", () =>
+    Effect.gen(function* () {
+      const lineup = singleSource(1);
+      const moved = "http://moved.test/sky.ts";
+      const { harness, managerLayer } = yield* makeHarness({
+        lineup,
+        behaviours: { [url(skyF1)]: { _tag: "Drop", afterMs: 60_000, outageMs: 1000 } },
+      });
+      yield* Effect.gen(function* () {
+        yield* lease(skyF1, "sofa", "live");
+        yield* lease(daserste, "kitchen", "live", true).pipe(Effect.forkScoped);
+        yield* advance(0.5);
+        // The source was edited: the same stream, somewhere else.
+        const [sky] = lineup.channels;
+        Object.assign(sky!, { streams: [{ ...sky!.streams[0]!, url: moved }] });
+        yield* advance(0.3);
+        assert.deepStrictEqual(harness.log.started, [url(skyF1)]);
+        yield* advance(0.5);
+        assert.deepStrictEqual(harness.log.started, [url(skyF1), moved]);
+        assert.strictEqual(harness.log.active.get(url(skyF1)), 0);
+        assert.strictEqual((yield* stateOf(skyF1))?.state, "running");
+      }).pipe(Effect.scoped, Effect.provide(managerLayer));
+    }),
+  );
+
   describe("a provider that goes on counting a closed stream", () => {
     const late = {
       lineup: singleSource(1),

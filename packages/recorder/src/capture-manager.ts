@@ -242,8 +242,12 @@ interface Cooldown {
 
 class Refusal extends Data.TaggedError("Refusal")<{ readonly httpStatus: number | undefined }> {}
 
+/** The stream's address changed (its source was edited or refreshed) while it was connected. */
+class Moved extends Data.TaggedError("Moved")<{ readonly to: StreamCandidate }> {}
+
 type Outcome =
   | { readonly _tag: "Ended" }
+  | { readonly _tag: "Moved"; readonly to: StreamCandidate }
   | { readonly _tag: "Refused"; readonly httpStatus: number | undefined }
   | { readonly _tag: "Failed"; readonly lastError: string | null };
 
@@ -689,7 +693,7 @@ const makeCaptureManager = Effect.fnUntraced(function* (options: CaptureManagerO
       const { captureId, directory, stream } = run;
       const channelId = session.channelId;
       let httpStatus: number | undefined;
-      const handle = (event: CaptureEvent): Effect.Effect<void, Refusal> => {
+      const handle = (event: CaptureEvent): Effect.Effect<void, Refusal | Moved> => {
         switch (event._tag) {
           case "RunStarted":
             return Effect.sync(() => {
@@ -740,7 +744,13 @@ const makeCaptureManager = Effect.fnUntraced(function* (options: CaptureManagerO
           }
           case "Reconnecting":
             session.retries += 1;
-            return setState(session, run, "reconnecting");
+            return Effect.gen(function* () {
+              yield* setState(session, run, "reconnecting");
+              const to = streamsOf(yield* lineup.snapshot, channelId).find(
+                ({ sourceStreamId }) => sourceStreamId === stream.sourceStreamId,
+              );
+              if (to !== undefined && to.url !== stream.url) return yield* new Moved({ to });
+            });
         }
       };
       return yield* capture
@@ -767,6 +777,7 @@ const makeCaptureManager = Effect.fnUntraced(function* (options: CaptureManagerO
           Effect.catchTags({
             Refusal: (refusal) =>
               Effect.succeed<Outcome>({ _tag: "Refused", httpStatus: refusal.httpStatus }),
+            Moved: ({ to }) => Effect.succeed<Outcome>({ _tag: "Moved", to }),
             CaptureFailed: (failed) =>
               Effect.succeed<Outcome>({ _tag: "Failed", lastError: failed.lastError }),
           }),
@@ -828,6 +839,15 @@ const makeCaptureManager = Effect.fnUntraced(function* (options: CaptureManagerO
         if (session.lastSegmentEndMs !== lastSegment) {
           refusals = 0;
           taken = 0;
+        }
+        if (outcome._tag === "Moved") {
+          yield* lock.withPermit(
+            Effect.sync(() => {
+              session.slot = outcome.to;
+            }),
+          );
+          yield* closeRun(session, "stopped");
+          continue;
         }
         // Asked anew: a refresh may have changed the stream's address.
         const [next, ...others] = streamsOf(yield* lineup.snapshot, session.channelId);
