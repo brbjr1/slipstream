@@ -2,7 +2,7 @@
  * Source refresh against a running `@slipstream/fake-source`, then the guide, rules,
  * collections and recordings built on what it imported, all through the HTTP API.
  */
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
@@ -482,6 +482,16 @@ describe("channel numbers and logos", () => {
     expect(await logos()).toEqual({ ...guided, c: "http://logo/c.png" });
     await patch({ logoFrom: "playlist" });
     expect(await logos()).toEqual({ ...playlistLogos, d: "http://hand/d.png" });
+    // The playlist gives its channels other logos: they follow, the one set by hand stays.
+    const entries = await readFile(playlist, "utf8");
+    await writeFile(playlist, entries.replaceAll("http://logo/", "http://better/"));
+    await refresh();
+    expect(await logos()).toEqual({
+      a: "http://better/a.png",
+      b: "http://better/b.png",
+      c: "http://better/c.png",
+      d: "http://hand/d.png",
+    });
 
     // Without a guide the source still works.
     await patch({ config: { _tag: "M3u", guideFile: null, noGuide: true } });

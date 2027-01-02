@@ -438,6 +438,24 @@ const makeSources = Effect.gen(function* () {
           });
         } else {
           yield* tx.update(sourceStreams).set(values).where(eq(sourceStreams.id, known.id));
+          // Its channels took the logo over; one that still shows it gets the new one.
+          if (known.logoUrl !== null && known.logoUrl !== values.logoUrl) {
+            yield* tx
+              .update(channels)
+              .set({ logoUrl: values.logoUrl })
+              .where(
+                and(
+                  eq(channels.logoUrl, known.logoUrl),
+                  inArray(
+                    channels.id,
+                    tx
+                      .select({ id: channelStreams.channelId })
+                      .from(channelStreams)
+                      .where(eq(channelStreams.sourceStreamId, known.id)),
+                  ),
+                ),
+              );
+          }
         }
       }
       for (const batch of chunks(created, ROWS_PER_INSERT)) {
