@@ -689,6 +689,17 @@ describe("how far ahead series are scheduled", () => {
     await saveRecording(settings);
     expect(new Set(await starts())).toEqual(new Set(before));
     await admin.request("DELETE", `/api/rules/${ruleId}`);
+    // An airing on right now is being recorded already, and outlives its rule.
+    const left = (await admin.request("GET", "/api/recordings")).json as Array<{
+      id: string;
+      title: string;
+      state: string;
+    }>;
+    for (const { id } of left.filter(
+      (entry) => entry.title === upcoming.title && entry.state === "recording",
+    )) {
+      expect((await admin.request("DELETE", `/api/recordings/${id}`)).status).toBeLessThan(300);
+    }
   });
 });
 
